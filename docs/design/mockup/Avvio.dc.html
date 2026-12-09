@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Avvio del gioco</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4ADE80}a:hover{color:#22C55E}
+.scan{background-color:#224734;background-image:repeating-linear-gradient(0deg,rgba(0,0,0,.12) 0 1px,transparent 1px 3px)}
+.hazard{background:repeating-linear-gradient(-45deg,#E49B22 0 28px,#000 28px 56px)}
+.glow{text-shadow:0 0 12px rgba(74,222,128,.55)}
+@keyframes run{from{transform:translateX(-100%)}to{transform:translateX(320%)}}
+@keyframes blink{50%{opacity:0}}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+.runner{position:absolute;top:0;bottom:0;width:30%;background:#4ADE80;box-shadow:0 0 18px #4ADE80;animation:run 1.4s cubic-bezier(.6,0,.4,1) infinite}
+.cursor{animation:blink 1s steps(1) infinite}
+.rise{animation:rise .5s ease-out both}
+</style>
+</helmet>
+<div class="scan" style="width: 1920px; height: 1080px; box-sizing: border-box; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; color: #D1D5DB; overflow: hidden">
+  <div class="hazard" style="height: 16px"></div>
+  <main style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 44px">
+    <div class="rise" style="display: flex; flex-direction: column; align-items: center; gap: 12px">
+      <span style="font-family: 'Share Tech Mono', monospace; font-size: 26px; color: #94A3B8; letter-spacing: 4px">01 · EPIC GAMES</span>
+      <h1 class="glow" style="margin: 0; font-family: 'Share Tech Mono', monospace; font-weight: 400; font-size: 120px; color: #4ADE80; letter-spacing: 6px">FORTNITE</h1>
+    </div>
+
+    <div style="width: 900px; display: flex; flex-direction: column; gap: 16px">
+      <div style="display: flex; justify-content: space-between; font-family: 'Share Tech Mono', monospace; font-size: 26px">
+        <span style="color: #D1D5DB">❯ AVVIO IN CORSO<span class="cursor">_</span></span>
+        <span style="color: #94A3B8">può richiedere fino a un minuto</span>
+      </div>
+      <div style="position: relative; height: 12px; background: #000; border: 2px solid #0D5F2D; border-radius: 6px; overflow: hidden"><div class="runner"></div></div>
+    </div>
+
+    <div style="width: 900px; background: #000; border-radius: 10px; padding: 28px 36px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; font-family: 'Share Tech Mono', monospace; font-size: 26px">
+      <div style="display: flex; justify-content: space-between"><span>1 · Apertura di Epic Games</span><span style="color: #4ADE80">FATTO</span></div>
+      <div style="display: flex; justify-content: space-between"><span>2 · Controllo aggiornamenti del launcher</span><span style="color: #F4DD16">IN CORSO</span></div>
+      <div style="display: flex; justify-content: space-between; color: #94A3B8"><span>3 · Avvio del gioco</span><span>IN ATTESA</span></div>
+    </div>
+
+    <div style="width: 900px; display: flex; flex-direction: column; gap: 10px; font-size: 22px; line-height: 1.4; color: #94A3B8">
+      <span><span style="color: #F4DD16">Il tempo non è ancora partito:</span> parte quando il gioco si apre.</span>
+      <span>Se il launcher chiede di accedere, usa il tuo account: a fine sessione viene scollegato e cancellato dalla postazione.</span>
+    </div>
+  </main>
+  <footer style="height: 80px; background: #000; display: flex; align-items: center; justify-content: space-between; padding: 0 64px; font-family: 'Share Tech Mono', monospace; font-size: 22px">
+    <a href="Main.dc.html" style="display: flex; gap: 12px; align-items: center; color: #D1D5DB; text-decoration: none"><span style="width: 36px; height: 36px; border-radius: 50%; border: 2px solid #94A3B8; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center">B</span>Annulla e torna alla home</a>
+    <span style="color: #94A3B8">POSTAZIONE 04</span>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1920,"height":1080}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Pannello gestore – Catalogo giochi</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0D2717}
+a{color:#D1D5DB}a:hover{color:#4ADE80}
+.hazard{background:repeating-linear-gradient(-45deg,#E49B22 0 18px,#000 18px 36px)}
+.glow{text-shadow:0 0 10px rgba(74,222,128,.5)}
+.btn{min-height:44px;padding:0 18px;border-radius:8px;font:600 15px Inter,sans-serif;cursor:pointer}
+.in{width:100%;box-sizing:border-box;min-height:44px;background:#0F0F0F;border:1px solid #0D5F2D;border-radius:8px;color:#D1D5DB;font:15px Inter,sans-serif;padding:0 12px}
+.lb{font-size:13px;font-weight:600;color:#94A3B8;letter-spacing:.5px}
+@keyframes pop{from{opacity:0;transform:translateY(16px) scale(.98)}to{opacity:1;transform:none}}
+.pop{animation:pop .22s ease-out both}
+td,th{padding:10px 14px;text-align:left;border-bottom:1px solid #0D5F2D}
+</style>
+</helmet>
+<div style="position: relative; min-height: 100vh; background: #0D2717; font-family: Inter, system-ui, sans-serif; color: #D1D5DB">
+  <header style="background: #000; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 32px">
+    <div style="display: flex; align-items: center; gap: 16px">
+      <img src="../assets/underdome-logo.png" alt="Underdome Gamer's Vault" style="height: 44px">
+      <span class="glow" style="font-family: 'Share Tech Mono', monospace; font-size: 20px; color: #4ADE80">PANNELLO GESTIONE</span>
+    </div>
+    <nav style="display: flex; flex-wrap: wrap; gap: 4px; font-family: 'Share Tech Mono', monospace; font-size: 17px">
+      <a href="Gestore.dc.html" style="padding: 12px 14px; text-decoration: none">POSTAZIONI</a>
+      <a href="GestoreAggiornamenti.dc.html" style="padding: 12px 14px; text-decoration: none">AGGIORNAMENTI</a>
+      <a href="GestoreCatalogo.dc.html" style="padding: 12px 14px; color: #4ADE80; border-bottom: 3px solid #22C55E; text-decoration: none">CATALOGO</a>
+      <a href="#" style="padding: 12px 14px; text-decoration: none">CASSA</a>
+      <a href="#" style="padding: 12px 14px; text-decoration: none">IMPOSTAZIONI</a>
+    </nav>
+    <span style="font-family: 'Share Tech Mono', monospace; font-size: 15px; color: #94A3B8">Operatore: Max · 14:20</span>
+  </header>
+  <div class="hazard" style="height: 8px"></div>
+
+  <main style="max-width: 1400px; margin: 0 auto; padding: 24px 32px 40px; display: flex; flex-direction: column; gap: 18px">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+      <h1 style="margin: 0; font-family: 'Share Tech Mono', monospace; font-weight: 400; font-size: 26px">❯ ❯ CATALOGO · 4 GIOCHI, 5 LAUNCHER E APP</h1>
+      <button class="btn" onClick="{{open}}" style="background: #22C55E; color: #000; border: none">+ Aggiungi gioco</button>
+    </div>
+
+    <div style="background: #000; border: 2px solid #F4DD16; border-radius: 10px; padding: 12px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+      <span style="font-size: 15px"><span style="font-family: 'Share Tech Mono', monospace; color: #F4DD16">DA APPROVARE ·</span> Nuovo gioco scaricato da un cliente sulla postazione 05: <strong>[NOME GIOCO]</strong> (Steam)</span>
+      <div style="display: flex; gap: 10px">
+        <button class="btn" onClick="{{open}}" style="background: #000; color: #4ADE80; border: 2px solid #22C55E">Aggiungi al catalogo</button>
+        <button class="btn" style="background: transparent; color: #D1D5DB; border: 2px solid #475569">Ignora</button>
+      </div>
+    </div>
+
+    <div style="background: #000; border-radius: 10px; overflow-x: auto">
+      <table style="width: 100%; border-collapse: collapse; font-size: 15px">
+        <thead><tr style="font-family: 'Share Tech Mono', monospace; color: #94A3B8; font-size: 14px"><th>#</th><th>COPERTINA</th><th>NOME</th><th>TIPO</th><th>LAUNCHER</th><th>POSTAZIONI</th><th></th></tr></thead>
+        <tbody>
+          <sc-for list="{{items}}" as="it" hint-placeholder-count="9">
+            <tr>
+              <td style="font-family: 'Share Tech Mono', monospace; color: #94A3B8">{{it.ord}}</td>
+              <td><div style="width: 72px; height: 40px; background: #0F0F0F; border: 1px dashed #0D5F2D; border-radius: 4px"></div></td>
+              <td style="font-weight: 600">{{it.name}}</td>
+              <td>{{it.kind}}</td>
+              <td style="color: #94A3B8">{{it.launcher}}</td>
+              <td>{{it.pcs}}</td>
+              <td><button class="btn" style="background: #0F0F0F; color: #D1D5DB; border: 1px solid #0D5F2D; font-size: 14px">Modifica</button></td>
+            </tr>
+          </sc-for>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+  <sc-if value="{{modal}}" hint-placeholder-val="{{true}}">
+    <div style="position: absolute; inset: 0; background: rgba(0,0,0,.7); display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px; box-sizing: border-box">
+      <div class="pop" role="dialog" aria-label="Aggiungi gioco" style="width: 100%; max-width: 760px; background: #000; border: 2px solid #22C55E; border-radius: 12px; overflow: hidden">
+        <div style="height: 6px; background: #22C55E"></div>
+        <div style="padding: 24px 28px; display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <h2 class="glow" style="margin: 0; font-family: 'Share Tech Mono', monospace; font-weight: 400; font-size: 24px; color: #4ADE80">❯ ❯ AGGIUNGI GIOCO</h2>
+            <button class="btn" onClick="{{close}}" aria-label="Chiudi" style="background: none; border: none; color: #94A3B8; padding: 0 8px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
+            <label style="display: flex; flex-direction: column; gap: 6px"><span class="lb">NOME</span><input class="in" placeholder="Come appare nella home"></label>
+            <div style="display: flex; flex-direction: column; gap: 6px"><span class="lb">TIPO</span>
+              <div style="display: flex; gap: 6px">
+                <button class="btn" style="flex: 1; background: #0D2717; color: #4ADE80; border: 2px solid #4ADE80">Gioco</button>
+                <button class="btn" style="flex: 1; background: #0F0F0F; color: #D1D5DB; border: 1px solid #0D5F2D">Launcher</button>
+                <button class="btn" style="flex: 1; background: #0F0F0F; color: #D1D5DB; border: 1px solid #0D5F2D">App</button>
+              </div>
+            </div>
+            <label style="display: flex; flex-direction: column; gap: 6px"><span class="lb">LAUNCHER</span><select class="in"><option>Steam</option><option>Epic Games</option><option>Riot Client</option><option>Battle.net</option><option>Nessuno</option></select></label>
+            <label style="display: flex; flex-direction: column; gap: 6px"><span class="lb">COMANDO DI AVVIO</span><input class="in" placeholder="steam://rungameid/… oppure percorso .exe"></label>
+          </div>
+
+          <label style="display: flex; flex-direction: column; gap: 6px"><span class="lb">ESEGUIBILE DEL GIOCO</span><input class="in" placeholder="D:\Giochi\…\gioco.exe"><span style="font-size: 13px; color: #94A3B8">Serve a riconoscere il gioco in esecuzione e a far partire il tempo.</span></label>
+          <label style="display: flex; flex-direction: column; gap: 6px"><span class="lb">DESCRIZIONE BREVE</span><input class="in" placeholder="Una riga sotto il nome nella card"></label>
+
+          <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
+            <button style="height: 110px; background: #0F0F0F; border: 2px dashed #0D5F2D; border-radius: 8px; color: #94A3B8; font: 14px Inter, sans-serif; cursor: pointer">Copertina · trascina o scegli un'immagine (16:9)</button>
+            <button style="height: 110px; background: #0F0F0F; border: 2px dashed #0D5F2D; border-radius: 8px; color: #94A3B8; font: 14px Inter, sans-serif; cursor: pointer">Logo · PNG trasparente</button>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <span class="lb">POSTAZIONI DOVE COMPARE</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px">
+              <sc-for list="{{chips}}" as="c" hint-placeholder-count="11">
+                <button onClick="{{c.toggle}}" style="{{c.style}}">{{c.num}}</button>
+              </sc-for>
+            </div>
+          </div>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; padding: 16px 28px; background: #0F0F0F">
+          <button class="btn" onClick="{{close}}" style="background: transparent; color: #D1D5DB; border: 2px solid #475569">Annulla</button>
+          <button class="btn" onClick="{{close}}" style="background: #22C55E; color: #000; border: none">Salva nel catalogo</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { modal: true, off: { 10: true } }; }
+  renderVals() {
+    const rows = [
+      ['Fortnite', 'Gioco', 'Epic Games', '01–11'], ['Rocket League', 'Gioco', 'Epic Games', '01–11'],
+      ['League of Legends', 'Gioco', 'Riot Client', '01–11'], ['Call of Duty: Warzone', 'Gioco', 'Battle.net', '01–11'],
+      ['Steam', 'Launcher', '—', '01–11'], ['Epic Games', 'Launcher', '—', '01–11'],
+      ['Riot Client', 'Launcher', '—', '01–11'], ['Battle.net', 'Launcher', '—', '01–11'], ['Discord', 'App', '—', '01–11']
+    ];
+    const items = rows.map((r, i) => ({ ord: i + 1, name: r[0], kind: r[1], launcher: r[2], pcs: r[3] }));
+    const chips = [];
+    for (let i = 0; i < 11; i++) {
+      const on = !this.state.off[i];
+      chips.push({
+        num: (i < 9 ? '0' : '') + (i + 1),
+        style: 'min-width:52px;min-height:44px;border-radius:8px;cursor:pointer;font:16px "Share Tech Mono",monospace;' + (on ? 'background:#0D2717;color:#4ADE80;border:2px solid #4ADE80' : 'background:#0F0F0F;color:#94A3B8;border:1px solid #0D5F2D'),
+        toggle: () => { const off = Object.assign({}, this.state.off); off[i] = on; this.setState({ off: off }); }
+      });
+    }
+    return {
+      items: items, chips: chips, modal: this.state.modal,
+      open: () => this.setState({ modal: true }),
+      close: () => this.setState({ modal: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

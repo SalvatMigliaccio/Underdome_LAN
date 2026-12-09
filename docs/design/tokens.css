@@ -1,0 +1,41 @@
+/* Underdome design tokens – fonte: docs/design/design-system.md
+   Valori campionati dal sito underdomegv.it (coincidono con la palette Tailwind). */
+:root {
+  /* Colori */
+  --ud-green-phosphor: #4ade80;   /* primario: titoli, focus, voce attiva */
+  --ud-green-accent:   #22c55e;   /* bordi card, barre di sezione, CTA */
+  --ud-green-dim:      #0d5f2d;   /* disattivato, bordi secondari */
+  --ud-green-military: #224734;   /* sfondo hero, schermata di blocco, home */
+  --ud-green-night:    #0d2717;   /* sfondo pagine e pannello */
+  --ud-black:          #000000;   /* barre, card, overlay */
+  --ud-black-raised:   #0f0f0f;   /* pulsanti e card non selezionate */
+  --ud-yellow:         #f4dd16;   /* logo, tempo e importo, richieste */
+  --ud-hazard:         #e49b22;   /* strisce di pericolo, avvisi, azioni distruttive */
+  --ud-text:           #d1d5db;   /* testo principale su nero */
+  --ud-text-muted:     #94a3b8;   /* testo secondario */
+  --ud-slate:          #475569;   /* spento, offline */
+
+  /* Font */
+  --ud-font-mono: "Share Tech Mono", ui-monospace, monospace; /* da confermare dal CSS del sito */
+  --ud-font-sans: "Inter", system-ui, sans-serif;
+
+  /* Forme */
+  --ud-radius: 10px;
+  --ud-radius-sm: 6px;
+  --ud-section-bar: 6px;
+
+  /* Effetti */
+  --ud-glow-text: 0 0 12px rgba(74, 222, 128, .55);
+  --ud-glow-box: 0 0 36px rgba(74, 222, 128, .35);
+  --ud-scanlines: repeating-linear-gradient(0deg, rgba(0,0,0,.12) 0 1px, transparent 1px 3px);
+  --ud-hazard-stripes: repeating-linear-gradient(-45deg, #e49b22 0 28px, #000 28px 56px);
+
+  /* Movimento */
+  --ud-ease: cubic-bezier(.2, .8, .2, 1);
+  --ud-dur-fast: 150ms;
+  --ud-dur: 220ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --ud-dur-fast: 0ms; --ud-dur: 0ms; }
+}

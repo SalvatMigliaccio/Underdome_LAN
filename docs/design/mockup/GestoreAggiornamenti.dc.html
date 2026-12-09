@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Pannello gestore – Aggiornamenti</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0D2717}
+a{color:#D1D5DB}a:hover{color:#4ADE80}
+.hazard{background:repeating-linear-gradient(-45deg,#E49B22 0 18px,#000 18px 36px)}
+.glow{text-shadow:0 0 10px rgba(74,222,128,.5)}
+.btn{min-height:44px;padding:0 18px;border-radius:8px;font:600 15px Inter,sans-serif;cursor:pointer}
+@keyframes stripes{from{background-position:0 0}to{background-position:28px 0}}
+.live{background-image:repeating-linear-gradient(-45deg,rgba(0,0,0,.25) 0 7px,transparent 7px 14px);background-size:28px 100%;animation:stripes .8s linear infinite}
+td,th{padding:14px 16px;text-align:left;border-bottom:1px solid #0D5F2D}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0D2717; font-family: Inter, system-ui, sans-serif; color: #D1D5DB">
+  <header style="background: #000; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 32px">
+    <div style="display: flex; align-items: center; gap: 16px">
+      <img src="../assets/underdome-logo.png" alt="Underdome Gamer's Vault" style="height: 44px">
+      <span class="glow" style="font-family: 'Share Tech Mono', monospace; font-size: 20px; color: #4ADE80">PANNELLO GESTIONE</span>
+    </div>
+    <nav style="display: flex; flex-wrap: wrap; gap: 4px; font-family: 'Share Tech Mono', monospace; font-size: 17px">
+      <a href="Gestore.dc.html" style="padding: 12px 14px; text-decoration: none">POSTAZIONI</a>
+      <a href="GestoreAggiornamenti.dc.html" style="padding: 12px 14px; color: #4ADE80; border-bottom: 3px solid #22C55E; text-decoration: none">AGGIORNAMENTI</a>
+      <a href="GestoreCatalogo.dc.html" style="padding: 12px 14px; text-decoration: none">CATALOGO</a>
+      <a href="#" style="padding: 12px 14px; text-decoration: none">CASSA</a>
+      <a href="#" style="padding: 12px 14px; text-decoration: none">IMPOSTAZIONI</a>
+    </nav>
+    <span style="font-family: 'Share Tech Mono', monospace; font-size: 15px; color: #94A3B8">Operatore: Max · 14:06</span>
+  </header>
+  <div class="hazard" style="height: 8px"></div>
+
+  <main style="max-width: 1400px; margin: 0 auto; padding: 24px 32px 40px; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font-family: 'Share Tech Mono', monospace; font-weight: 400; font-size: 26px">❯ ❯ AGGIORNAMENTI GIOCHI</h1>
+        <span style="font-size: 14px; color: #94A3B8">Ultimo controllo: oggi alle 14:02 · 2 giochi da aggiornare</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px">
+        <button class="btn" style="background: #000; color: #D1D5DB; border: 2px solid #475569">Controlla ora</button>
+        <button class="btn" onClick="{{toggle}}" style="background: #22C55E; color: #000; border: none">{{mainLabel}}</button>
+      </div>
+    </div>
+
+    <div style="background: #000; border-radius: 10px; padding: 14px 20px; display: flex; flex-wrap: wrap; gap: 28px; font-size: 15px">
+      <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked style="width: 20px; height: 20px; accent-color: #22C55E">Accendi le postazioni spente (Wake-on-LAN)</label>
+      <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked style="width: 20px; height: 20px; accent-color: #22C55E">Salta le postazioni con una sessione in corso</label>
+      <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" style="width: 20px; height: 20px; accent-color: #22C55E">Spegni le postazioni a fine aggiornamento</label>
+    </div>
+
+    <div style="background: #000; border-radius: 10px; overflow-x: auto">
+      <table style="width: 100%; border-collapse: collapse; font-size: 15px">
+        <thead><tr style="font-family: 'Share Tech Mono', monospace; color: #94A3B8; font-size: 14px"><th>GIOCO</th><th>LAUNCHER</th><th>STATO</th><th>COME SI CONTROLLA</th><th>POSTAZIONI</th><th></th></tr></thead>
+        <tbody>
+          <tr><td style="font-weight: 600">Call of Duty: Warzone</td><td>Battle.net</td><td><span style="color: #E49B22; font-weight: 600">Aggiornamento disponibile</span></td><td style="color: #94A3B8">Client aperto su postazione 05</td><td>01–11</td><td><button class="btn" style="background: #000; color: #4ADE80; border: 2px solid #22C55E">Aggiorna</button></td></tr>
+          <tr><td style="font-weight: 600">Fortnite</td><td>Epic Games</td><td><span style="color: #E49B22; font-weight: 600">Aggiornamento disponibile</span></td><td style="color: #94A3B8">Riga di comando, senza aprire Epic</td><td>01–11</td><td><button class="btn" style="background: #000; color: #4ADE80; border: 2px solid #22C55E">Aggiorna</button></td></tr>
+          <tr><td style="font-weight: 600">Rocket League</td><td>Epic Games</td><td><span style="color: #4ADE80">Aggiornato</span></td><td style="color: #94A3B8">Riga di comando, senza aprire Epic</td><td>01–11</td><td style="color: #475569">—</td></tr>
+          <tr><td style="font-weight: 600">League of Legends</td><td>Riot Client</td><td><span style="color: #4ADE80">Aggiornato</span></td><td style="color: #94A3B8">Client aperto su postazione 05</td><td>01–11</td><td style="color: #475569">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <sc-if value="{{running}}" hint-placeholder-val="{{true}}">
+      <div style="background: #000; border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px">
+          <span style="font-family: 'Share Tech Mono', monospace; font-size: 20px; color: #4ADE80">❯ AVANZAMENTO · WARZONE E FORTNITE</span>
+          <span style="font-size: 14px; color: #94A3B8">Postazioni in manutenzione: i clienti vedono "Postazione in aggiornamento"</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px 24px">
+          <sc-for list="{{rows}}" as="r" hint-placeholder-count="11">
+            <div style="display: flex; flex-direction: column; gap: 6px">
+              <div style="display: flex; justify-content: space-between; font-size: 14px"><span><span style="font-family: 'Share Tech Mono', monospace; font-size: 16px">{{r.num}}</span> · {{r.label}}</span><span style="color: {{r.color}}">{{r.pct}}</span></div>
+              <div style="height: 10px; background: #0F0F0F; border-radius: 5px; overflow: hidden"><div class="{{r.cls}}" style="height: 100%; width: {{r.width}}; background: {{r.color}}"></div></div>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { running: true }; }
+  renderVals() {
+    const G = '#4ADE80', O = '#E49B22', S = '#475569';
+    const data = [
+      ['Warzone', 92, O], ['Warzone', 88, O], ['Warzone', 85, O], ['Warzone', 80, O],
+      ['Completato', 100, G], ['In coda', 0, S], ['In coda', 0, S], ['Accensione (Wake-on-LAN)', 0, S],
+      ['Warzone', 40, O], ['Warzone', 64, O], ['Warzone · account personale', 12, O]
+    ];
+    const rows = data.map((d, i) => ({
+      num: (i < 9 ? '0' : '') + (i + 1),
+      label: d[0],
+      pct: d[1] === 100 ? 'FATTO' : (d[1] === 0 ? '—' : d[1] + '%'),
+      width: d[1] + '%',
+      color: d[2],
+      cls: d[1] > 0 && d[1] < 100 ? 'live' : ''
+    }));
+    return {
+      rows: rows,
+      running: this.state.running,
+      mainLabel: this.state.running ? 'Interrompi aggiornamento' : 'Aggiorna tutto (2 giochi)',
+      toggle: () => this.setState({ running: !this.state.running })
+    };
+  }
+}
+</script>
+</body>
+</html>

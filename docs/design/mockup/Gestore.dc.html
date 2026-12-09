@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Pannello gestore – Postazioni</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0D2717}
+a{color:#D1D5DB}a:hover{color:#4ADE80}
+.hazard{background:repeating-linear-gradient(-45deg,#E49B22 0 18px,#000 18px 36px)}
+.glow{text-shadow:0 0 10px rgba(74,222,128,.5)}
+@keyframes ring{0%,100%{box-shadow:0 0 0 0 rgba(244,221,22,.5)}50%{box-shadow:0 0 0 8px rgba(244,221,22,0)}}
+.ring{animation:ring 1.4s ease-in-out infinite}
+.btn{min-height:44px;padding:0 18px;border-radius:8px;font:600 15px Inter,sans-serif;cursor:pointer}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0D2717; font-family: Inter, system-ui, sans-serif; color: #D1D5DB">
+  <header style="background: #000; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 32px">
+    <div style="display: flex; align-items: center; gap: 16px">
+      <img src="../assets/underdome-logo.png" alt="Underdome Gamer's Vault" style="height: 44px">
+      <span class="glow" style="font-family: 'Share Tech Mono', monospace; font-size: 20px; color: #4ADE80">PANNELLO GESTIONE</span>
+    </div>
+    <nav style="display: flex; flex-wrap: wrap; gap: 4px; font-family: 'Share Tech Mono', monospace; font-size: 17px">
+      <a href="Gestore.dc.html" style="padding: 12px 14px; color: #4ADE80; border-bottom: 3px solid #22C55E; text-decoration: none">POSTAZIONI</a>
+      <a href="GestoreAggiornamenti.dc.html" style="padding: 12px 14px; text-decoration: none">AGGIORNAMENTI</a>
+      <a href="GestoreCatalogo.dc.html" style="padding: 12px 14px; text-decoration: none">CATALOGO</a>
+      <a href="#" style="padding: 12px 14px; text-decoration: none">CASSA</a>
+      <a href="#" style="padding: 12px 14px; text-decoration: none">IMPOSTAZIONI</a>
+    </nav>
+    <span style="font-family: 'Share Tech Mono', monospace; font-size: 15px; color: #94A3B8">Operatore: Max · 18:42</span>
+  </header>
+  <div class="hazard" style="height: 8px"></div>
+
+  <main style="max-width: 1400px; margin: 0 auto; padding: 24px 32px 40px; display: flex; flex-direction: column; gap: 20px">
+    <sc-if value="{{pending}}" hint-placeholder-val="{{true}}">
+      <div class="ring" style="background: #000; border: 2px solid #F4DD16; border-radius: 10px; padding: 14px 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+        <span style="font-family: 'Share Tech Mono', monospace; font-size: 20px; color: #F4DD16">❯ POSTAZIONE 07 CHIEDE L'ACCESSO · da 0:42</span>
+        <div style="display: flex; gap: 10px">
+          <button class="btn" onClick="{{accept}}" style="background: #22C55E; color: #000; border: none">Accetta</button>
+          <button class="btn" onClick="{{reject}}" style="background: transparent; color: #D1D5DB; border: 2px solid #475569">Rifiuta</button>
+        </div>
+      </div>
+    </sc-if>
+
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+      <h1 style="margin: 0; font-family: 'Share Tech Mono', monospace; font-weight: 400; font-size: 26px; color: #D1D5DB">❯ ❯ POSTAZIONI · 6 IN USO SU 11</h1>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px">
+        <button class="btn" style="background: #000; color: #4ADE80; border: 2px solid #22C55E">Accendi tutte</button>
+        <a href="GestoreAggiornamenti.dc.html" class="btn" style="background: #000; color: #D1D5DB; border: 2px solid #475569; display: inline-flex; align-items: center; text-decoration: none">Aggiorna giochi</a>
+        <button class="btn" style="background: #000; color: #E49B22; border: 2px solid #E49B22">Spegni libere</button>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px">
+      <sc-for list="{{pcs}}" as="p" hint-placeholder-count="11">
+        <div style="{{p.box}}">
+          <div style="height: 5px; background: {{p.color}}"></div>
+          <div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+            <div style="display: flex; justify-content: space-between; align-items: center">
+              <span style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #D1D5DB">{{p.num}}</span>
+              <span style="font-size: 13px; font-weight: 600; color: #000; background: {{p.color}}; border-radius: 4px; padding: 3px 8px">{{p.state}}</span>
+            </div>
+            <span style="font-size: 14px; color: #94A3B8; min-height: 18px">{{p.detail}}</span>
+            <div style="display: flex; justify-content: space-between; font-family: 'Share Tech Mono', monospace; font-size: 20px">
+              <span>{{p.time}}</span>
+              <span style="color: #F4DD16">{{p.amount}}</span>
+            </div>
+            <div style="display: flex; gap: 8px; margin-top: 4px">
+              <button class="btn" style="flex: 1; background: #0F0F0F; color: #D1D5DB; border: 1px solid #0D5F2D; font-size: 14px; padding: 0 8px">{{p.action}}</button>
+              <button class="btn" aria-label="Altre azioni" style="background: #0F0F0F; color: #D1D5DB; border: 1px solid #0D5F2D; padding: 0 12px">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#D1D5DB" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px">
+      <div style="background: #000; border-radius: 10px; padding: 16px 20px"><div style="font-size: 13px; color: #94A3B8">INCASSO OGGI</div><div style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #F4DD16">[€ OGGI]</div></div>
+      <div style="background: #000; border-radius: 10px; padding: 16px 20px"><div style="font-size: 13px; color: #94A3B8">SESSIONI CHIUSE</div><div style="font-family: 'Share Tech Mono', monospace; font-size: 30px">[N]</div></div>
+      <div style="background: #000; border-radius: 10px; padding: 16px 20px"><div style="font-size: 13px; color: #94A3B8">DA INCASSARE</div><div style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #E49B22">[N CONTI]</div></div>
+      <div style="background: #000; border-radius: 10px; padding: 16px 20px"><div style="font-size: 13px; color: #94A3B8">GIOCHI DA AGGIORNARE</div><a href="GestoreAggiornamenti.dc.html" style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #4ADE80; text-decoration: none">2 →</a></div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { pending: true, accepted: false }; }
+  renderVals() {
+    const G = '#4ADE80', Y = '#F4DD16', O = '#E49B22', S = '#475569', B = '#94A3B8';
+    const seven = this.state.accepted
+      ? { state: 'APERTA', color: B, detail: 'In attesa del primo gioco', time: '0:00', amount: 'min. 1,50 €', action: 'Termina' }
+      : this.state.pending
+        ? { state: 'RICHIESTA', color: Y, detail: 'Chiede l’accesso', time: '', amount: '', action: 'Accetta' }
+        : { state: 'PRONTA', color: '#22C55E', detail: 'Richiesta rifiutata', time: '', amount: '', action: 'Apri sessione' };
+    const list = [
+      { state: 'IN GIOCO', color: G, detail: 'Fortnite', time: '1:12', amount: '3,60 €', action: 'Termina' },
+      { state: 'IN GIOCO', color: G, detail: 'League of Legends', time: '0:45', amount: '2,25 €', action: 'Termina' },
+      { state: 'APERTA', color: B, detail: 'In attesa del primo gioco', time: '0:00', amount: 'min. 1,50 €', action: 'Termina' },
+      { state: 'IN GIOCO', color: G, detail: 'Call of Duty: Warzone', time: '2:05', amount: '6,25 €', action: 'Termina' },
+      { state: 'PRONTA', color: '#22C55E', detail: 'Schermata di blocco', time: '', amount: '', action: 'Apri sessione' },
+      { state: 'PRONTA', color: '#22C55E', detail: 'Schermata di blocco', time: '', amount: '', action: 'Apri sessione' },
+      seven,
+      { state: 'SPENTA', color: S, detail: '', time: '', amount: '', action: 'Accendi' },
+      { state: 'IN GIOCO', color: G, detail: 'Rocket League', time: '0:32', amount: '1,60 €', action: 'Termina' },
+      { state: 'AGGIORNAMENTO', color: O, detail: 'Warzone · 64%', time: '', amount: '', action: 'Dettagli' },
+      { state: 'IN GIOCO', color: G, detail: 'Simulatore · 4,00 €/h', time: '0:50', amount: '3,33 €', action: 'Termina' }
+    ];
+    const pcs = list.map((p, i) => Object.assign({}, p, {
+      num: (i < 9 ? '0' : '') + (i + 1),
+      box: 'background:#000;border-radius:10px;overflow:hidden;border:2px solid ' + (p.color === Y ? Y : '#0D5F2D')
+    }));
+    return {
+      pcs: pcs,
+      pending: this.state.pending,
+      accept: () => this.setState({ pending: false, accepted: true }),
+      reject: () => this.setState({ pending: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

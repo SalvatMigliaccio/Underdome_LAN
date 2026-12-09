@@ -1,0 +1,414 @@
+# Progettazione tecnica (M0)
+
+Stato: **approvato dall'utente il 2026-12-09**. Le modifiche architetturali successive vanno riportate qui.
+Le scelte che interpretavano o completavano la specifica sono segnate con **[interpretazione]**: sono state decise nella §8 e registrate in `03-decisioni.md` (D-19..D-25).
+
+Convenzioni valide in tutto il documento:
+- orari salvati in UTC (`DateTimeOffset`), mostrati in Europe/Rome;
+- importi in centesimi interi (`long`), tariffe in centesimi all'ora (`long`), mai `double`;
+- identificatori `Guid` (v7, ordinabili nel tempo) salvo dove indicato;
+- tutti i parametri (porte, percorsi, minimo, timeout, intervalli) vengono da configurazione o dalla tabella `Settings` (NF-09).
+
+---
+
+## 1. Struttura della soluzione: divisione client/server
+
+Il sistema ha due lati fisici e uno strato condiviso. Il server non apre connessioni verso le postazioni: è l'agente a collegarsi (SignalR cifrato, SC-13); il server invia solo il magic packet di Wake-on-LAN (WL-01).
+
+| Lato | Dove gira | Cartelle | Privilegi |
+| --- | --- | --- | --- |
+| **Server** | Tablet Surface Pro 5, servizio di Windows | `src/Underdome.Server`, `web/panel` | Servizio di Windows, solo LAN (SV-01, SV-04) |
+| **Client (postazione)** | Ognuno degli 11 PC | `src/Underdome.Agent`, `src/Underdome.Shell`, `web/client-ui`, `scripts/lockdown`, `installer` | Agente = SYSTEM; shell e frontend = utente standard (SC-01) |
+| **Condiviso** | Compilato in entrambi | `src/Underdome.Contracts`, `src/Underdome.Domain`, `web/design-system` | Nessuna dipendenza da infrastruttura |
+
+### Progetti .NET
+
+| Progetto | Target | Dipende da | Note |
+| --- | --- | --- | --- |
+| `Underdome.Contracts` | `net10.0` | — | DTO, messaggi, enum di protocollo. Nessuna logica |
+| `Underdome.Domain` | `net10.0` | `Contracts` | Macchina a stati, eventi di sessione, calcolo importo. Codice puro |
+| `Underdome.Server` | `net10.0` | `Contracts`, `Domain` | ASP.NET Core, SignalR, EF Core + SQLite, servizio di Windows |
+| `Underdome.Agent` | `net10.0-windows` | `Contracts`, `Domain` | Worker Service, servizio SYSTEM, P/Invoke solo API ammesse (AG-12) |
+| `Underdome.Shell` | `net10.0-windows` (WPF) | `Contracts` | Host WebView2 a schermo intero |
+| `Underdome.*.Tests` | come il progetto testato | — | xUnit, `[Trait("Req", "XX-NN")]` |
+
+### Dipendenze ammesse
+
+```mermaid
+flowchart LR
+    subgraph Condiviso
+        Contracts[Underdome.Contracts]
+        Domain[Underdome.Domain]
+        DS[web/design-system]
+    end
+    subgraph Server["Server (tablet)"]
+        Srv[Underdome.Server] --> Contracts
+        Srv --> Domain
+        Panel[web/panel] --> DS
+        Srv -. serve i file statici .-> Panel
+    end
+    subgraph Client["Client (postazione)"]
+        Agent[Underdome.Agent] --> Contracts
+        Agent --> Domain
+        Shell[Underdome.Shell] --> Contracts
+        UI[web/client-ui] --> DS
+        Shell -. ospita in WebView2 .-> UI
+    end
+    Agent <-- "SignalR su HTTPS, aperto dall'agente" --> Srv
+    Shell <-- "named pipe locale" --> Agent
+```
+
+Regole:
+- Server e client non si referenziano mai a vicenda: comunicano solo tramite i tipi di `Underdome.Contracts`.
+- `Underdome.Domain` serve al server come fonte di verità (SV-02, TR-02) e all'agente per contare in locale senza server (AG-02, TR-04). Il conto definitivo lo calcola solo il server; quello dell'agente è una stima da mostrare (TR-07).
+- `web/client-ui` non chiama il server direttamente: passa da shell → agente → server. La postazione ha un solo canale autenticato.
+- La shell non ha privilegi: ogni azione privilegiata è un comando a elenco chiuso validato dall'agente (SC-01).
+
+---
+
+## 2. Modello dei dati (SQLite, EF Core)
+
+Database unico `underdome.db` sul tablet, percorso da configurazione, migrazioni EF Core versionate (mai `EnsureCreated`). Modalità WAL per resistere ai crash (NF-04). Principio: **gli eventi non si modificano né si cancellano**, le correzioni sono nuovi eventi (CV-01, PN-09, NF-06).
+
+```mermaid
+erDiagram
+    StationProfile ||--o{ Station : "profilo"
+    Station ||--o{ StationRate : "tariffe nel tempo"
+    Station ||--o{ StationStateEvent : "cambi di stato"
+    Station ||--o{ AccessRequest : "richieste"
+    Station ||--o{ Session : "sessioni"
+    Session ||--o{ SessionEvent : "eventi"
+    Station ||--o{ Command : "comandi"
+    Station ||--o{ StationInstalledItem : "installati"
+    CatalogItem ||--o{ CatalogAssignment : ""
+    Station ||--o{ CatalogAssignment : ""
+    CatalogItem ||--o{ StationInstalledItem : ""
+    MediaFile ||--o{ CatalogItem : "copertina/logo"
+    Operator ||--o{ AuditEntry : "autore"
+    Station ||--o{ Alert : "avvisi"
+```
+
+### Configurazione
+
+| Tabella | Colonne principali | Requisiti |
+| --- | --- | --- |
+| `Settings` | `Key` (PK), `Value`, `UpdatedAt`, `UpdatedBy` | NF-09. Chiavi iniziali: `Billing.MinimumMinutes` = 30, `AccessRequest.TimeoutSeconds` = 300, `Panel.InactivityMinutes`, `Alerts.SessionHourly` = true, `Wake.TimeoutSeconds` = 180 |
+| `StationProfile` | `Id`, `Name` (`Normale`, `Simulatore`), `OverlayCombo`, `ExcludedInputDevicesJson` | PN-13, FE-07, FE-08 |
+| `Station` | `Id`, `Number` (unico), `DisplayName`, `ProfileId`, `MacAddress`, `LastIp`, `AgentTokenHash`, `TokenIssuedAt`, `IsEnabled`, `CurrentState`, `StateVersion`, `LastSeenAt`, `AgentVersion` | D-01, WL-01, SC-13, CV-01 |
+| `StationRate` | `Id`, `StationId`, `CentsPerHour`, `EffectiveFrom`, `CreatedBy` | TR-01, PN-12. La tariffa corrente è l'ultima con `EffectiveFrom ≤ ora` |
+| `WakeSchedule` | `Id`, `StationIdsJson` (vuoto = tutte), `LocalTime`, `DaysOfWeek`, `IsEnabled`, `ThenMaintenance` | WL-02 |
+
+Numero di postazioni, tariffe e profili vivono solo qui: 11 postazioni e 3,00/4,00 €/h sono **dati di seed**, non costanti nel codice (NF-09, D-06).
+
+### Postazioni, stato e richieste
+
+| Tabella | Colonne principali | Requisiti |
+| --- | --- | --- |
+| `StationStateEvent` | `Id`, `StationId`, `FromState`, `ToState`, `Trigger`, `OccurredAt`, `ActorType` (`Operator`/`Agent`/`System`/`Client`), `ActorId`, `Reason` | CV-01, NF-06 |
+| `AccessRequest` | `Id`, `StationId`, `RequestedAt`, `ExpiresAt`, `Status` (`Pending`/`Accepted`/`Rejected`/`Expired`/`Cancelled`), `HandledBy`, `HandledAt`, `SessionId` | CV-03, PN-02 |
+| `Command` | `Id`, `StationId`, `Type`, `PayloadJson`, `IssuedAt`, `ExpiresAt`, `IssuedBy`, `Status` (`Pending`/`Delivered`/`Succeeded`/`Failed`/`Expired`), `CompletedAt`, `ErrorCode` | AG-03, NF-02, NF-06 |
+| `Alert` | `Id`, `StationId?`, `SessionId?`, `Type`, `CreatedAt`, `AcknowledgedBy`, `AcknowledgedAt`, `DetailsJson` | PN-05, SC-10, TR-06, WL-03 |
+
+### Sessioni e conto
+
+| Tabella | Colonne principali | Requisiti |
+| --- | --- | --- |
+| `Session` | `Id`, `StationId`, `OpenedAt`, `OpenedVia` (`AccessRequest`/`Panel`), `OpenedBy`, `RateCentsPerHourSnapshot`, `MinimumMinutesSnapshot`, `Status` (`Open`/`Closed`), `ClosedAt`, `AmountCents` (cache del calcolo alla chiusura), `PaymentStatus` (`Unpaid`/`Paid`), `PaidAt`, `PaidBy` | TR-01, TR-02, PN-06, PN-07 |
+| `SessionEvent` | `Id` (generato da chi crea l'evento), `SessionId`, `StationId`, `Type`, `OccurredAt`, `Source` (`Server`/`Agent`), `AgentSequence?`, `ActorId?`, `PayloadJson`, `RecordedAt` | TR-03..06, PN-09 |
+
+Tipi di `SessionEvent`: `Opened`, `FirstGameStarted` (payload: `CatalogItemId`, processo), `GameStarted`/`GameStopped` (solo statistiche, non incidono sul conto), `Paused`, `Resumed`, `GapDetected` (payload: `From`, `To`), `GapResolved` (payload: `GapEventId`, `Billable`), `Adjusted` (payload: `Reason` obbligatorio, `NewStart?`, `NewEnd?`, `AmountOverrideCents?`), `CloseRequested`, `Closed`.
+
+Vincoli di idempotenza (TR-04, NF-04):
+- `SessionEvent.Id` è chiave primaria: un evento ripetuto con lo stesso `Id` viene ignorato.
+- Indice unico su (`StationId`, `AgentSequence`) per gli eventi dell'agente: la riconsegna dopo una riconnessione non crea duplicati.
+
+`MinimumMinutesSnapshot` **[interpretazione]**: come la tariffa (TR-01), anche il minimo in vigore all'apertura si congela nella sessione, così una modifica dal pannello non cambia i conti aperti.
+
+### Catalogo
+
+| Tabella | Colonne principali | Requisiti |
+| --- | --- | --- |
+| `CatalogItem` | `Id`, `Name`, `Kind` (`Game`/`Launcher`/`App`), `Launcher` (`Steam`/`Epic`/`Riot`/`BattleNet`/`None`), `LaunchCommand`, `LaunchArguments`, `ExecutableMatchersJson` (nomi/percorsi dei processi del gioco), `Description`, `CoverMediaId`, `LogoMediaId`, `Row`, `SortOrder`, `IsEnabled`, `Version` | FE-09, AG-07, AG-09, PN-10 |
+| `CatalogAssignment` | `CatalogItemId`, `StationId` (PK composta) | PN-10 |
+| `StationInstalledItem` | `StationId`, `CatalogItemId`, `IsInstalled`, `CheckedAt` | FE-10, AG-04 |
+| `MediaFile` | `Id`, `Sha256` (unico), `ContentType`, `RelativePath`, `Width`, `Height`, `UploadedAt` | FE-11 |
+
+`CatalogVersion` (in `Settings`) cresce a ogni modifica: l'agente confronta la versione e scarica solo se cambia.
+
+### Operatori e registro
+
+| Tabella | Colonne principali | Requisiti |
+| --- | --- | --- |
+| `Operator` | `Id`, `Name`, `PinHash` (PBKDF2-SHA256 con sale, ≥ 100 000 iterazioni), `Role` (`Admin`/`Operator`), `IsEnabled`, `FailedAttempts`, `LockedUntil` | PN-14, SC-14 |
+| `AuditEntry` | `Id`, `OccurredAt`, `ActorType`, `ActorId`, `Action`, `TargetType`, `TargetId`, `DetailsJson` | NF-06: conservazione ≥ 12 mesi, nessuna cancellazione prima |
+
+`AuditEntry` registra ogni comando e ogni modifica di configurazione; `StationStateEvent` e `SessionEvent` registrano stati e conteggio. Mai PIN, token o credenziali nei dettagli.
+
+### Fase 2 (solo previste, non nell'MVP)
+
+`MaintenanceAccount` (credenziali di sala cifrate con DPAPI `LocalMachine`, MN-02, MN-03), `UpdateCheck`, `UpdateJob`, `UpdateJobItem` (MN-08..11), `DiscoveredGame` (DL-01..03, PN-11), `AgentRelease` (NF-07).
+
+### Backup (SV-03)
+
+Ogni giorno, a orario configurabile, `VACUUM INTO` su un file con data nella cartella di backup configurata (chiavetta o cartella esterna), più la cartella `media/`. Rotazione con almeno 30 giorni (configurabile). Esito del backup nel registro e avviso se fallisce o se la destinazione manca.
+
+---
+
+## 3. Macchina a stati della postazione
+
+Implementata in `Underdome.Domain` come funzione pura `StationStateMachine.Apply(state, trigger) → Result<newState, error>`, usata dal server (autorità) e dall'agente (funzionamento offline). Gli stati sono quelli della specifica, più `Avvio` **[interpretazione]**.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Spenta
+    Spenta --> Avvio: accensione (WoL o manuale)
+    Avvio --> Pulizia: nessuna sessione aperta
+    Avvio --> SessioneAperta: sessione aperta, nessun gioco (TR-06)
+    Avvio --> InGioco: sessione aperta, tempo partito (TR-06)
+    Avvio --> Manutenzione: manutenzione richiesta
+    Manutenzione --> Pulizia: aggiornamenti finiti
+    Pronta --> Manutenzione: entra in manutenzione (gestore)
+    Pronta --> RichiestaAccesso: cliente preme "Richiedi accesso"
+    RichiestaAccesso --> Pronta: rifiutata / scaduta (5 min) / annullata
+    RichiestaAccesso --> SessioneAperta: gestore accetta
+    Pronta --> SessioneAperta: gestore apre dal pannello
+    SessioneAperta --> InGioco: primo gioco avviato (parte il tempo)
+    InGioco --> Chiusura: termina (cliente o gestore)
+    SessioneAperta --> Chiusura: termina (si paga il minimo)
+    Chiusura --> Pulizia: conto chiuso (vedi D1)
+    Pulizia --> Pronta: pulizia riuscita
+    Pulizia --> Bloccata: pulizia fallita (avviso)
+    Bloccata --> Pulizia: riprova (gestore)
+    Bloccata --> Manutenzione: manutenzione (gestore)
+    Pronta --> Spenta: spegni
+    Manutenzione --> Spenta: spegni
+    Bloccata --> Spenta: spegni
+```
+
+### Transizioni
+
+| Da | Trigger | A | Chi | Condizioni ed effetti |
+| --- | --- | --- | --- | --- |
+| Spenta | `AgentStarted` | Avvio | Agente | L'agente decide dal suo journal locale (sotto) |
+| Avvio | `BootCompleted(noSession)` | Pulizia | Agente | CV-02: si pulisce sempre prima di Pronta, anche dopo un crash |
+| Avvio | `BootCompleted(session)` | SessioneAperta / InGioco | Agente | TR-06: ripresa sessione, evento `GapDetected` |
+| Avvio | `BootCompleted(maintenance)` | Manutenzione | Agente | Se c'era un comando di manutenzione pendente o una sveglia programmata con manutenzione |
+| Pronta | `AccessRequested` | RichiestaAccesso | Cliente | Crea `AccessRequest` con scadenza (CV-03) |
+| RichiestaAccesso | `AccessRejected` / `AccessExpired` / `AccessCancelled` | Pronta | Gestore / Sistema / Cliente | La postazione mostra l'esito (CV-03) |
+| RichiestaAccesso | `AccessAccepted` | SessioneAperta | Gestore | Crea `Session` con snapshot di tariffa e minimo |
+| Pronta | `SessionOpened` | SessioneAperta | Gestore | Come sopra, `OpenedVia = Panel` |
+| SessioneAperta | `FirstGameStarted` | InGioco | Agente | Solo voci `Kind = Game` (TR-03) |
+| SessioneAperta / InGioco | `Paused` / `Resumed` | invariato | Gestore | Pausa come attributo della sessione, non come stato (TR-05) |
+| SessioneAperta / InGioco | `SessionEnded` | Chiusura | Cliente / Gestore | Calcolo del conto sul server (PN-06) |
+| Chiusura | `BillSettled` | Pulizia | Gestore / Sistema | Vedi domanda D1 |
+| Pulizia | `CleanupSucceeded` / `CleanupFailed` | Pronta / Bloccata | Agente | SC-10: fallimento = avviso, niente Pronta |
+| Bloccata | `RetryCleanup` / `EnterMaintenance` | Pulizia / Manutenzione | Gestore | **[interpretazione]** la specifica non dice come si esce da Bloccata |
+| Pronta / Manutenzione / Bloccata | `Shutdown` | Spenta | Gestore / Sistema | WL-05: chiusura ordinata |
+| Manutenzione | `MaintenanceCompleted` | Pulizia | Agente | MN-05: uscita dagli account di sala, poi pulizia |
+
+Ogni transizione rifiutata dalla macchina a stati restituisce un errore tipizzato, non viene applicata ed è registrata. Ogni transizione applicata produce uno `StationStateEvent` (CV-01).
+
+**Connettività** (`Online`, `Offline`, `WakingUp`) è un'informazione separata dallo stato del ciclo di vita: una postazione `InGioco` senza rete resta `InGioco` e conta il tempo in locale (AG-02). `WakingUp` dura dall'invio del magic packet al primo `Hello` o allo scadere di `Wake.TimeoutSeconds` (WL-03).
+
+### Riconciliazione dopo crash e disconnessioni (CV-02, TR-06, NF-04)
+
+L'agente tiene un **journal locale** (SQLite in `%ProgramData%\Underdome\agent.db`, ACL solo SYSTEM e Administrators) con: stato corrente, sessione aperta, eventi non ancora confermati dal server con il loro numero di sequenza, ultimo `CommandId` eseguito, flag `CleanupPending`, `LastAliveAt` aggiornato ogni 30 s (configurabile).
+
+| Guasto | Comportamento |
+| --- | --- |
+| Crash della **shell** | L'agente la riavvia entro 3 s (AG-08). Stato e tempo non cambiano: stanno nell'agente. |
+| Crash o riavvio del **servizio agente** | Al riavvio legge il journal e riprende dallo stesso stato. Se il processo è rimasto giù meno del timeout di heartbeat, nessun buco. |
+| **Spegnimento o mancanza di corrente** durante una sessione | Al riavvio: `GapDetected` con `From = LastAliveAt`, `To = avvio`. La sessione riprende (TR-06). Il gestore riceve un avviso e decide con `GapResolved`; di default il buco si fattura (skill `billing-rules`, regola 9). |
+| Spegnimento durante **Pulizia** o con `CleanupPending` | Al riavvio la pulizia si ripete prima di Pronta (CV-02). |
+| Crash del **server** | Lo stato è nel database. Al riavvio tutte le postazioni sono `Offline` finché non mandano `Hello`; le sessioni continuano perché il tempo si ricava dagli eventi, non da un contatore (TR-04). |
+| **Rete persa** | L'agente resta nello stato corrente, accoda gli eventi e si ricollega con backoff (1, 2, 5, 10, 30 s). Al `Hello` comunica l'ultima sequenza confermata e rimanda il resto. |
+| Comandi del pannello a postazione offline | Restano `Pending` fino a `ExpiresAt`, poi `Expired`. Il pannello disattiva i comandi che richiedono l'agente e lascia solo Wake-on-LAN. |
+| Sessione chiusa dal pannello mentre la postazione è offline | Il server registra `Closed` all'ora della chiusura. Gli eventi dell'agente con orario precedente si applicano; quelli successivi si scartano con avviso. Alla riconnessione l'agente riceve `EndSession`. |
+
+**Orologi.** Nel `Hello` il server restituisce la propria ora; l'agente calcola lo scarto e marca gli eventi con l'ora corretta. Il server rifiuta, con avviso, eventi con orari nel futuro oltre una tolleranza configurabile. Consigliata la sincronizzazione `w32time` delle postazioni sul tablet (da annotare nella checklist del pilota).
+
+---
+
+## 4. Protocollo agente ↔ server
+
+### Trasporto e sicurezza (SC-13)
+
+- **HTTPS** con Kestrel sulla porta configurata (default proposto `5443`, da confrontare con le porte di Pancafè sul tablet, SV-05). Il certificato è generato all'installazione del server; l'agente ne conosce l'impronta (pinning) dalla propria configurazione, scritta dall'installer. Niente HTTP in chiaro, neanche in LAN.
+- **Registrazione della postazione.** Dal pannello l'amministratore genera un codice monouso con scadenza (es. 10 minuti) per una postazione. L'agente lo presenta una volta a `POST /agent/enroll` con MAC e versione e riceve un token casuale da 256 bit. Il server salva solo l'hash SHA-256 del token; l'agente salva il token cifrato con DPAPI `LocalMachine` nel journal (leggibile solo da SYSTEM).
+- **Autenticazione.** Ogni richiesta e la connessione all'hub portano `Authorization: Bearer <token>`. Il server ricava la postazione dal token: un agente non può mai parlare per un'altra postazione. Il token si revoca e rigenera dal pannello.
+- Il server non si fida dei calcoli del client: riceve fatti (eventi) e ricalcola stato e importi.
+
+### Hub `/hubs/agent`
+
+**Agente → server**
+
+| Metodo | Contenuto | Risposta |
+| --- | --- | --- |
+| `Hello(AgentHello)` | `AgentVersion`, `MacAddress`, `LocalState`, `OpenSessionId?`, `LastAckedSequence`, `LastExecutedCommandId`, `CatalogVersion`, `BootedAt` | `HelloResponse`: `ServerTime`, `StationConfig` (numero, profilo, tariffa corrente e minimo per la stima, combinazione overlay, intervalli), `CatalogVersion`, comandi pendenti |
+| `ReportEvents(EventBatch)` | Eventi con `EventId`, `Sequence`, `Type`, `OccurredAt`, payload | `Ack(lastSequence)`; eventi rifiutati con motivo |
+| `CommandResult(CommandResult)` | `CommandId`, `Outcome` (`Succeeded`/`Failed`/`Rejected`/`Expired`), `ErrorCode` | — |
+| `Heartbeat(StationStatus)` | Stato, app in primo piano, voce del catalogo in esecuzione, uso CPU/RAM dell'agente | — (ogni 10 s, configurabile) |
+| `ReportInstalled(InstalledItems)` | Elenco `CatalogItemId` → installato sì/no | — (FE-10) |
+| `ReportAlert(AgentAlert)` | Chiamata staff, pulizia fallita, errori | — (PN-05, AG-04) |
+
+Tipi di evento dell'agente: `StateChanged`, `AccessRequested`, `AccessCancelled`, `FirstGameStarted`, `GameStarted`, `GameStopped`, `CloseRequested`, `CleanupStarted`, `CleanupSucceeded`, `CleanupFailed`, `GapDetected`, `MaintenanceCompleted`.
+
+**Server → agente**
+
+| Metodo | Contenuto |
+| --- | --- |
+| `ExecuteCommand(CommandEnvelope)` | `CommandId`, `Type`, `Payload`, `IssuedAt`, `ExpiresAt` |
+| `CatalogChanged(version)` | L'agente scarica `GET /agent/catalog` e le immagini mancanti da `GET /agent/media/{sha256}` |
+| `ConfigChanged(StationConfig)` | Tariffa, profilo, combinazione overlay |
+| `SessionUpdated(SessionView)` | Stato della sessione, inizio del tempo, pausa, importo calcolato dal server (per TR-07) |
+
+Tipi di comando (elenco chiuso, AG-03): `GrantAccess`, `DenyAccess`, `OpenSession`, `EndSession`, `PauseSession`, `ResumeSession`, `Lock`, `ShowMessage`, `CloseApp`, `Shutdown`, `Restart`, `EnterMaintenance`, `ExitMaintenance`, `RetryCleanup`.
+
+### Regole di consegna
+
+- **Comandi idempotenti**: l'agente ricorda gli ultimi `CommandId` eseguiti; un comando ripetuto restituisce lo stesso esito senza rieseguirlo. Un comando oltre `ExpiresAt` non si esegue (`Expired`). Scadenze predefinite configurabili: 30 s per i comandi interattivi, 10 minuti per `Shutdown`/`EnterMaintenance`.
+- **Eventi idempotenti**: numerati dall'agente con sequenza crescente persistita nel journal; il server li applica in ordine e scarta i duplicati (indice unico); l'agente li toglie dal journal solo dopo l'`Ack`.
+- **Reattività** (NF-02): i comandi viaggiano sulla connessione già aperta; obiettivo < 2 s, misurato in M7.
+
+---
+
+## 5. Protocollo shell ↔ agente
+
+- **Trasporto**: named pipe `\\.\pipe\Underdome.Shell` creata dall'agente (SYSTEM).
+- **Sicurezza della pipe**: ACL esplicita con SYSTEM (controllo completo) e il **SID dell'utente cliente** (lettura/scrittura); accesso negato a `NT AUTHORITY\NETWORK`; nessun altro gruppo. L'agente controlla anche il processo chiamante (`GetNamedPipeClientProcessId`): deve essere l'eseguibile della shell, dal percorso di installazione, nella sessione del cliente. Una sola connessione alla volta.
+- **Formato**: messaggi JSON UTF-8 con prefisso di lunghezza a 4 byte, dimensione massima 64 KB, campo `type` da un elenco chiuso; tutto il resto viene rifiutato e registrato.
+
+| Shell → agente (richieste) | Effetto |
+| --- | --- |
+| `GetSnapshot` | Stato, sessione, configurazione postazione, catalogo filtrato per installati (FE-09, FE-10) |
+| `RequestAccess` / `CancelAccessRequest` | Evento verso il server (CV-03, D-08) |
+| `LaunchItem(catalogItemId)` | L'agente cerca il comando nel **proprio** catalogo e lo avvia nella sessione del cliente con `CreateProcessAsUser`. La shell non passa mai comandi o percorsi (AG-07) |
+| `CloseItem(catalogItemId)` | Chiusura dell'applicazione (AG-10) |
+| `EndSession` | Il cliente termina la sessione |
+| `CallStaff` | Avviso al pannello (PN-05) |
+
+| Agente → shell (notifiche) | Uso |
+| --- | --- |
+| `StateChanged` | Cambio di schermata (Blocco, Home, Avvio, Fine sessione, Manutenzione) |
+| `SessionTick` | Tempo e importo stimato ogni secondo, solo come visualizzazione (TR-07) |
+| `CatalogChanged` | Ricarica del catalogo, immagini servite da disco locale (FE-11) |
+| `LaunchProgress` | Passaggi della schermata Avvio |
+| `ForegroundChanged` | Gioco in primo piano: il frontend sospende animazioni e polling (FE-04, NF-03) |
+| `ShowMessage` | Messaggio del gestore |
+
+**Shell ↔ frontend**: `window.chrome.webview.postMessage` con lo stesso elenco chiuso; la shell inoltra all'agente solo i tipi ammessi. Il frontend si carica da file locali (nessuna navigazione esterna; `NavigationStarting` bloccato fuori dalla cartella dell'app; DevTools e menu contestuale disattivati).
+
+**Overlay** (FE-08, AG-11): il frontend legge Select+Start con la Gamepad API mentre la shell è in secondo piano solo se WebView2 lo consente; altrimenti l'agente legge lo stato del controller con XInput in polling (API standard, nessun hook) e porta la shell in primo piano. Da verificare sul PC pilota (Fase 2).
+
+---
+
+## 6. API REST e hub del pannello
+
+### Autenticazione (PN-14, SC-14)
+
+- `POST /api/auth/login` con `operatorId` e PIN → cookie di sessione `HttpOnly`, `Secure`, `SameSite=Strict`, scadenza per inattività configurabile. `POST /api/auth/logout`.
+- Blocco dopo 5 tentativi errati (configurabile), con attesa crescente.
+- Protezione CSRF sulle richieste che modificano dati. Ruolo `Admin` per configurazione, operatori e registrazione delle postazioni.
+- Ogni chiamata che modifica qualcosa scrive un `AuditEntry` con l'operatore (PN-14, NF-06).
+
+### Endpoint REST
+
+| Area | Endpoint | Requisiti |
+| --- | --- | --- |
+| Postazioni | `GET /api/stations` · `GET /api/stations/{id}` | PN-01 |
+| Comandi | `POST /api/stations/{id}/commands` (`type`, `payload`) · `POST /api/stations/commands` (gruppo: `WakeAll`, `ShutdownIdle`, `MaintenanceIdle`) · `POST /api/stations/{id}/wake` | PN-03, PN-04, WL-02 |
+| Richieste di accesso | `GET /api/access-requests?status=Pending` · `POST /api/access-requests/{id}/accept` · `POST /api/access-requests/{id}/reject` | PN-02 |
+| Sessioni | `POST /api/stations/{id}/sessions` · `POST /api/sessions/{id}/end` · `/pause` · `/resume` · `/pay` · `/adjust` (motivo obbligatorio) · `/gaps/{eventId}/resolve` · `GET /api/sessions/{id}` (conto) | PN-06, PN-09, TR-05, TR-06 |
+| Cassa e storico | `GET /api/reports/daily?date=` · `GET /api/sessions?from=&to=` · `GET /api/sessions/export.csv?from=&to=` | PN-07, PN-08 |
+| Catalogo | `GET/POST /api/catalog` · `PUT/DELETE /api/catalog/{id}` · `PUT /api/catalog/order` · `PUT /api/catalog/{id}/stations` · `POST /api/media` (immagini, tipo e dimensione verificati) | PN-10, FE-11 |
+| Configurazione | `GET/PUT /api/stations/{id}/rate` · `GET/PUT /api/settings` · `GET/PUT /api/profiles` · `GET/POST/PUT /api/wake-schedules` | PN-12, PN-13, WL-02 |
+| Operatori | `GET/POST/PUT /api/operators` (Admin) | PN-14 |
+| Agenti | `POST /api/stations/{id}/enrollment-code` · `POST /api/stations/{id}/revoke-token` (Admin) | SC-13 |
+| Avvisi | `GET /api/alerts?open=true` · `POST /api/alerts/{id}/ack` | PN-05 |
+| Fase 2 | `/api/updates/*`, `/api/discovered-games/*` | MN-08..11, PN-11 |
+
+Endpoint per gli agenti (token di postazione, non cookie): `POST /agent/enroll`, `GET /agent/catalog`, `GET /agent/media/{sha256}`.
+
+### Hub `/hubs/panel`
+
+Solo notifiche dal server al pannello; i comandi passano dal REST, così autenticazione e registro sono in un solo punto.
+
+| Messaggio | Uso |
+| --- | --- |
+| `StationChanged(StationView)` | Mappa in tempo reale: stato, connettività, tempo, importo, gioco in corso (PN-01) |
+| `AccessRequestCreated` / `AccessRequestResolved` | Notifica con suono e rimozione (PN-02) |
+| `SessionClosed(BillView)` | Apertura del conto (PN-06) |
+| `AlertRaised` / `AlertAcknowledged` | Avvisi (PN-05) |
+| `CommandStatusChanged` | Esito dei comandi |
+
+Il pannello si serve dallo stesso host HTTPS; sul tablet e sul telefono del gestore va installato il certificato del server per evitare l'avviso del browser (da annotare nella guida di installazione).
+
+---
+
+## 7. Calcolo dell'importo (TR-01..06)
+
+Funzione pura in `Underdome.Domain`:
+
+```csharp
+BillingResult BillingCalculator.Calculate(
+    IReadOnlyCollection<SessionEvent> events,
+    BillingPolicy policy,            // RateCentsPerHour, MinimumMinutes (snapshot della sessione)
+    DateTimeOffset now);              // usato solo se la sessione è ancora aperta (TimeProvider a monte)
+```
+
+Algoritmo:
+1. Togli i duplicati per `EventId`, ordina per `OccurredAt` e poi per sequenza.
+2. `start` = primo `FirstGameStarted` (o `NewStart` dell'ultimo `Adjusted`). Se non c'è, i secondi effettivi sono 0.
+3. `end` = `Closed` (o `NewEnd` dell'ultimo `Adjusted`), altrimenti `now`.
+4. Secondi effettivi = durata di [`start`, `end`] meno le intersezioni con le pause (`Paused`→`Resumed`, una pausa aperta arriva fino a `end`) e meno i buchi risolti come non fatturabili.
+5. Secondi fatturati = max(secondi effettivi, `MinimumMinutes` × 60).
+6. `AmountCents = Math.Round(RateCentsPerHour × secondiFatturati / 3600m, 0, MidpointRounding.AwayFromZero)` in `decimal`.
+7. Se l'ultimo `Adjusted` ha `AmountOverrideCents`, quello vince (con motivo e operatore nel registro, PN-09).
+
+`BillingResult`: `EffectiveSeconds`, `BilledSeconds`, `MinimumApplied`, `AmountCents`, `PausedSeconds`, `UnresolvedGaps`, `IsOverridden`.
+
+### Casi di test obbligatori (`Underdome.Domain.Tests`, `[Trait("Req", "TR-02")]`)
+
+| # | Caso | Tariffa | Durata | Atteso |
+| --- | --- | --- | --- | --- |
+| 1 | Sotto il minimo | 3,00 €/h | 20 min | 150 c |
+| 2 | Sotto il minimo, simulatore | 4,00 €/h | 20 min | 200 c |
+| 3 | Esattamente il minimo | 3,00 €/h | 30 min | 150 c |
+| 4 | Normale | 3,00 €/h | 1 h 40 min | 500 c |
+| 5 | Simulatore con decimali | 4,00 €/h | 1 h 40 min | 667 c |
+| 6 | Simulatore | 4,00 €/h | 50 min | 333 c |
+| 7 | Normale | 3,00 €/h | 1 h 12 min | 360 c |
+| 8 | Normale | 3,00 €/h | 2 h 05 min | 625 c |
+| 9 | Nessun gioco avviato | 3,00 €/h | — | 150 c (minimo) |
+| 10 | Pausa esclusa (TR-05) | 3,00 €/h | 60 min, 15 in pausa | 225 c |
+| 11 | Tariffa cambiata durante la sessione (TR-01) | snapshot 3,00, poi 5,00 €/h | 60 min | 300 c |
+| 12 | Eventi duplicati dopo riconnessione (TR-04) | 3,00 €/h | 60 min con eventi ripetuti | 300 c |
+| 13 | Tempo prima del primo gioco (TR-03) | 3,00 €/h | 10 min attesa + 40 di gioco | 200 c |
+| 14 | Pausa iniziata prima del primo gioco | 3,00 €/h | pausa che si sovrappone all'inizio | solo la parte dopo `start` si sottrae |
+| 15 | Buco non fatturabile (TR-06) | 3,00 €/h | 60 min con 20 di buco escluso | 40 min → 200 c |
+| 16 | Buco non risolto | 3,00 €/h | 60 min con 20 di buco | 300 c, `UnresolvedGaps = 1` |
+| 17 | Correzione con importo (PN-09) | 3,00 €/h | qualsiasi | importo della correzione |
+| 18 | Sessione aperta | 3,00 €/h | `now` 45 min dopo l'inizio | 225 c |
+| 19 | Minuti con secondi | 3,00 €/h | 40 min 30 s | 202,5 → 203 c (arrotondamento a metà verso l'alto) |
+
+E per la macchina a stati (`[Trait("Req", "CV-01")]` ecc.): ogni transizione della tabella ammessa, ogni coppia non in tabella rifiutata, scadenza della richiesta (CV-03), ripresa dopo riavvio con sessione (TR-06), pulizia obbligatoria dopo riavvio senza sessione (CV-02).
+
+---
+
+## 8. Domande decise
+
+Tutte le proposte sono state approvate il 2026-12-09 e registrate in `03-decisioni.md` come D-19..D-25 (D1 → D-19, …, D7 → D-25).
+
+| # | Domanda | Decisione |
+| --- | --- | --- |
+| D1 | Il diagramma dice che si passa da Chiusura a Pulizia quando il **conto è pagato**, ma il resoconto del giorno prevede **sessioni non pagate** (PN-07). Se la pulizia aspetta il pagamento, una postazione resta ferma (e con gli account del cliente ancora dentro) finché il gestore non segna il conto. | La pulizia parte appena il gestore chiude il conto sul pannello: "Pagato" oppure "Da pagare dopo". Il pagamento resta registrato nella sessione, separato dallo stato della postazione. In alternativa, pulizia automatica dopo N minuti in Chiusura. |
+| D2 | "Da qualunque stato il gestore può spegnere": anche durante una sessione aperta? | Con una sessione aperta il pannello chiede conferma e fa "Termina sessione e spegni" (conto + pulizia + spegnimento). Lo spegnimento brusco resta solo per i guasti (TR-06). |
+| D3 | All'accensione la postazione passa sempre da Manutenzione (diagramma: Spenta → Manutenzione)? | Stato `Avvio`: si va in Manutenzione solo se richiesta (comando o sveglia programmata con manutenzione), altrimenti pulizia e poi Pronta. |
+| D4 | Come si esce da Bloccata? | Dal pannello: "Riprova pulizia", "Manutenzione" o "Spegni". |
+| D5 | Il minimo di fatturazione si congela all'apertura come la tariffa? | Sì (`MinimumMinutesSnapshot`). |
+| D6 | Certificato HTTPS autogenerato: il pannello sul telefono mostra un avviso finché non si installa il certificato del server. Va bene? | Sì: certificato installato una volta su tablet e telefono del gestore, impronta fissata negli agenti. |
+| D7 | Porta del server. | `5443` come proposta, da confrontare con le porte usate da Pancafè sul tablet prima di M2 (SV-05). |
+
+## 9. Prerequisiti per M1
+
+Sul PC di sviluppo mancano **.NET 10 SDK** e **PowerShell 7** (con Pester 5): vanno installati prima di creare la soluzione. Node.js è presente.

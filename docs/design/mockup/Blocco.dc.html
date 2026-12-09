@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Schermata di blocco</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4ADE80}a:hover{color:#22C55E}
+.scan{background-color:#224734;background-image:repeating-linear-gradient(0deg,rgba(0,0,0,.12) 0 1px,transparent 1px 3px)}
+.hazard{background:repeating-linear-gradient(-45deg,#E49B22 0 28px,#000 28px 56px)}
+.glow{text-shadow:0 0 12px rgba(74,222,128,.55)}
+</style>
+</helmet>
+<div class="scan" style="width: 1920px; height: 1080px; box-sizing: border-box; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; color: #D1D5DB; overflow: hidden">
+  <div class="hazard" style="height: 24px"></div>
+
+  <main style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 40px">
+    <img src="../assets/underdome-logo.png" alt="Underdome Gamer's Vault" style="width: 640px">
+    <div class="glow" style="font-family: 'Share Tech Mono', monospace; font-size: 44px; color: #4ADE80; letter-spacing: 6px">POSTAZIONE 04</div>
+
+    <sc-if value="{{idle}}" hint-placeholder-val="{{true}}">
+      <button onClick="{{request}}" style="background: #000; border: 3px solid #4ADE80; border-radius: 10px; box-shadow: 0 0 36px rgba(74,222,128,.35); padding: 28px 64px; display: flex; align-items: center; gap: 24px; cursor: pointer; font: inherit">
+        <span style="width: 52px; height: 52px; border-radius: 50%; background: #22C55E; color: #000; font-family: 'Share Tech Mono', monospace; font-size: 30px; display: inline-flex; align-items: center; justify-content: center">A</span>
+        <span class="glow" style="font-family: 'Share Tech Mono', monospace; font-size: 44px; color: #4ADE80; letter-spacing: 3px">❯ RICHIEDI ACCESSO ❮</span>
+      </button>
+    </sc-if>
+    <sc-if value="{{waiting}}" hint-placeholder-val="{{false}}">
+      <div style="background: #000; border: 3px solid #F4DD16; border-radius: 10px; padding: 28px 64px; display: flex; flex-direction: column; align-items: center; gap: 10px">
+        <span style="font-family: 'Share Tech Mono', monospace; font-size: 40px; color: #F4DD16; letter-spacing: 3px">RICHIESTA INVIATA</span>
+        <span style="font-size: 24px; color: #D1D5DB">Attendi: il gestore sta sbloccando la postazione</span>
+        <button onClick="{{cancel}}" style="margin-top: 8px; background: none; border: none; color: #94A3B8; font-family: 'Share Tech Mono', monospace; font-size: 20px; cursor: pointer">(B) Annulla richiesta</button>
+      </div>
+    </sc-if>
+
+    <div style="display: flex; gap: 48px; font-family: 'Share Tech Mono', monospace; font-size: 24px; color: #94A3B8">
+      <span>3,00 €/h</span>
+      <span style="color: #0D5F2D">|</span>
+      <span>Minimo 30 minuti</span>
+      <span style="color: #0D5F2D">|</span>
+      <span>Il tempo parte con il primo gioco</span>
+    </div>
+  </main>
+
+  <div style="height: 64px; background: #000; display: flex; align-items: center; justify-content: center; font-family: 'Share Tech Mono', monospace; font-size: 20px; color: #94A3B8; letter-spacing: 2px">Premi A sul controller oppure clicca per chiedere l'accesso</div>
+  <div class="hazard" style="height: 24px"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1920,"height":1080}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { waiting: false }; }
+  renderVals() {
+    return {
+      idle: !this.state.waiting,
+      waiting: this.state.waiting,
+      request: () => this.setState({ waiting: true }),
+      cancel: () => this.setState({ waiting: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

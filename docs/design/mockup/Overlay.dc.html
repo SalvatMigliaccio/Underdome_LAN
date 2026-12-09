@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Overlay durante il gioco</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4ADE80}a:hover{color:#22C55E}
+.hazard{background:repeating-linear-gradient(-45deg,#E49B22 0 28px,#000 28px 56px)}
+.glow{text-shadow:0 0 12px rgba(74,222,128,.55)}
+</style>
+</helmet>
+<div style="width: 1920px; height: 1080px; position: relative; overflow: hidden; background: #1a1d21; font-family: Inter, system-ui, sans-serif; color: #D1D5DB">
+  <div style="position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: flex-start; padding: 48px; box-sizing: border-box; font-family: 'Share Tech Mono', monospace; font-size: 22px; color: #475569">[ GIOCO IN CORSO SOTTO L'OVERLAY ]</div>
+  <div style="position: absolute; inset: 0; background: rgba(0,0,0,.72)"></div>
+
+  <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 760px; background: #000; border-radius: 12px; overflow: hidden; border: 2px solid #0D5F2D">
+    <div style="height: 6px; background: #22C55E"></div>
+    <div style="padding: 36px 44px 32px; display: flex; flex-direction: column; gap: 28px">
+      <h1 class="glow" style="margin: 0; font-family: 'Share Tech Mono', monospace; font-weight: 400; font-size: 38px; color: #4ADE80; letter-spacing: 2px">❯ ❯ MENU SESSIONE</h1>
+
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px">
+        <div style="background: #0F0F0F; border-radius: 8px; padding: 16px 20px; display: flex; flex-direction: column; gap: 4px">
+          <span style="font-family: 'Share Tech Mono', monospace; font-size: 16px; color: #94A3B8">POSTAZIONE</span>
+          <span style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #D1D5DB">04</span>
+        </div>
+        <div style="background: #0F0F0F; border-radius: 8px; padding: 16px 20px; display: flex; flex-direction: column; gap: 4px">
+          <span style="font-family: 'Share Tech Mono', monospace; font-size: 16px; color: #94A3B8">TEMPO</span>
+          <span style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #D1D5DB">1 h 12 min</span>
+        </div>
+        <div style="background: #0F0F0F; border-radius: 8px; padding: 16px 20px; display: flex; flex-direction: column; gap: 4px">
+          <span style="font-family: 'Share Tech Mono', monospace; font-size: 16px; color: #94A3B8">IMPORTO</span>
+          <span style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #F4DD16">3,60 €</span>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <sc-for list="{{items}}" as="it" hint-placeholder-count="5">
+          <button onClick="{{it.pick}}" style="{{it.style}}">
+            <span style="font-family: 'Share Tech Mono', monospace; font-size: 26px; color: {{it.color}}">{{it.label}}</span>
+            <span style="font-size: 18px; color: #94A3B8">{{it.hint}}</span>
+          </button>
+        </sc-for>
+      </div>
+    </div>
+    <div class="hazard" style="height: 10px"></div>
+    <div style="padding: 16px 44px; display: flex; justify-content: space-between; font-family: 'Share Tech Mono', monospace; font-size: 18px; color: #94A3B8">
+      <span>A Conferma · B Torna al gioco</span>
+      <span>Fortnite · Epic Games</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1920,"height":1080}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { picked: 0 }; }
+  renderVals() {
+    const list = [
+      { label: 'Torna al gioco', hint: 'Chiude il menu' },
+      { label: 'Torna alla home', hint: 'Il gioco resta aperto' },
+      { label: 'Passa a Discord', hint: 'Chat e chiamate vocali' },
+      { label: 'Chiudi gioco', hint: 'Il tempo continua' },
+      { label: 'Chiama lo staff', hint: 'Avviso sul tablet del gestore' },
+      { label: 'Termina sessione', hint: 'Si paga al banco' }
+    ];
+    const items = list.map((it, i) => {
+      const sel = this.state.picked === i;
+      const danger = i === list.length - 1;
+      return Object.assign({}, it, {
+        color: sel ? '#4ADE80' : (danger ? '#E49B22' : '#D1D5DB'),
+        style: 'display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-radius:8px;cursor:pointer;font:inherit;text-align:left;' + (sel ? 'background:#0D2717;border:2px solid #4ADE80;box-shadow:0 0 24px rgba(74,222,128,.25)' : 'background:#0F0F0F;border:2px solid transparent'),
+        pick: () => this.setState({ picked: i })
+      });
+    });
+    return { items: items };
+  }
+}
+</script>
+</body>
+</html>
