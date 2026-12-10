@@ -15,3 +15,16 @@ Dipende da: `Underdome.Contracts`, `Underdome.Domain`.
 Host (piano 007): `Program.cs` → `Hosting/ServerHostBuilder.cs` (servizio di Windows, regole "solo HTTPS", cartella dei dati) → `Hosting/HostRunner.cs` (codici di uscita 0/1/2/3).
 Configurazione: `Service:Name`, `Kestrel:Endpoints` (solo `https://`), `Storage:DataDirectory`, `Storage:RestrictAcl`; override locali in `appsettings.Local.json` (vedi `.example`, mai segreti). Niente User Secrets (MN-03).
 Installazione sul tablet: `docs/guides/server-install.md`.
+
+Persistenza (piano 009): `Persistence/UnderdomeDbContext.cs`, entità in `Persistence/Entities/`, configurazioni in `Persistence/Configurations/`, migrazioni in `Persistence/Migrations/`.
+All'avvio `Persistence/DatabaseInitializer.cs` crea la cartella del database, fa una copia `VACUUM INTO` in `Backup:LocalDirectory` (`pre-migration-<ultima>-<yyyyMMddHHmmss>.db`) se un file esistente ha migrazioni da applicare, applica le migrazioni (mai `EnsureCreated`), attiva WAL e applica `seed.json` solo se non esiste alcuna postazione. Qualunque errore ferma l'avvio (codice di uscita 3).
+Configurazione: `Storage:DatabaseFile` (relativo a `Storage:DataDirectory`), `Storage:SeedFile` (relativo alla cartella dell'eseguibile), `Backup:LocalDirectory`. Eventi di sessione, cambi di stato e registro sono in sola aggiunta (intercettore EF + trigger SQLite).
+
+Nuova migrazione (strumento locale `dotnet-ef`, stessa versione di EF Core):
+
+```powershell
+dotnet tool restore
+dotnet ef migrations add <Nome> --project src/Underdome.Server --output-dir Persistence/Migrations
+```
+
+Senza `--namespace`: con quell'opzione lo strumento scrive lo snapshot in una cartella ricavata dallo spazio dei nomi.

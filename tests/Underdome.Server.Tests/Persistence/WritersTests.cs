@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Time.Testing;
 using Underdome.Domain.Stations;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
@@ -15,7 +14,7 @@ public sealed class WritersTests
     public async Task AuditWriter_WritesEntryWithActorAndDetails()
     {
         await using var database = await TestDatabase.CreateAsync(TestContext.Current.CancellationToken);
-        var time = new FakeTimeProvider(TestData.T0);
+        var time = new FixedTimeProvider(TestData.T0);
         var operatorId = Guid.CreateVersion7();
         await using (var db = database.CreateContext())
         {
@@ -42,7 +41,7 @@ public sealed class WritersTests
     public async Task AlertWriter_RaisesUnacknowledgedAlert()
     {
         await using var database = await TestDatabase.CreateAsync(TestContext.Current.CancellationToken);
-        var time = new FakeTimeProvider(TestData.T0);
+        var time = new FixedTimeProvider(TestData.T0);
         Guid stationId;
         await using (var db = database.CreateContext())
         {

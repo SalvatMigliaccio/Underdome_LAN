@@ -15,6 +15,13 @@
   // "Storage": {
   //   // Cartella dei dati; ammette variabili d'ambiente e deve essere un percorso assoluto.
   //   "DataDirectory": "D:\\UnderdomeData\\Server",
-  //   "RestrictAcl": true
+  //   "RestrictAcl": true,
+  //   // Database (relativo a DataDirectory) e dati iniziali (relativo alla cartella dell'eseguibile).
+  //   "DatabaseFile": "db\\underdome.db",
+  //   "SeedFile": "seed.json"
+  // },
+  // "Backup": {
+  //   // Copie locali (anche quella prima delle migrazioni), relativa a DataDirectory.
+  //   "LocalDirectory": "backups"
   // }
 }

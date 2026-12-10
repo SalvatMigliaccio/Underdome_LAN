@@ -43,6 +43,9 @@ internal sealed class DatabaseInitializer : IHostedLifecycleService
         {
             PersistenceLog.DatabaseInitializationFailed(_logger, _location.DatabaseFile, ex);
 
+            // L'host non partira': StoppedAsync non verra' chiamato, il file va liberato subito.
+            ClearPool();
+
             // HostRunner (piano 007) traduce OptionsValidationException nel codice di uscita 3
             // ("configurazione non valida") con log Critical 1002: il servizio non parte.
             throw new OptionsValidationException(
@@ -121,10 +124,15 @@ internal sealed class DatabaseInitializer : IHostedLifecycleService
 
     public Task StoppedAsync(CancellationToken cancellationToken)
     {
-        // Chiude le connessioni del pool: SQLite fa il checkpoint del WAL e il file resta libero.
+        ClearPool();
+        return Task.CompletedTask;
+    }
+
+    // Chiude le connessioni del pool: SQLite fa il checkpoint del WAL e il file resta libero.
+    private void ClearPool()
+    {
         using var connection = new SqliteConnection(_location.ConnectionString);
         SqliteConnection.ClearPool(connection);
-        return Task.CompletedTask;
     }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
