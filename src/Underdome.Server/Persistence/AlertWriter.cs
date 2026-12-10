@@ -15,7 +15,7 @@ public interface IAlertWriter
 }
 
 // Req: PN-05, SC-10, TR-06, WL-03 - mai PIN, token, codici o credenziali in details.
-internal sealed class AlertWriter : IAlertWriter
+public sealed class AlertWriter : IAlertWriter
 {
     private readonly UnderdomeDbContext _db;
     private readonly TimeProvider _time;

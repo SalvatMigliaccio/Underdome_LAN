@@ -15,7 +15,7 @@ public interface ISettingsStore
 }
 
 // Req: NF-09
-internal sealed class SettingsStore : ISettingsStore
+public sealed class SettingsStore : ISettingsStore
 {
     private readonly UnderdomeDbContext _db;
 

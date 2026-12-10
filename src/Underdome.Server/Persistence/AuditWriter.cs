@@ -17,7 +17,7 @@ public interface IAuditWriter
 }
 
 // Req: NF-06, CV-01 - mai PIN, token, codici o credenziali in details.
-internal sealed class AuditWriter : IAuditWriter
+public sealed class AuditWriter : IAuditWriter
 {
     private readonly UnderdomeDbContext _db;
     private readonly TimeProvider _time;
