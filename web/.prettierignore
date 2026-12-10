@@ -1,0 +1,6 @@
+node_modules/
+dist/
+coverage/
+package-lock.json
+# Copia byte per byte di docs/design/tokens.css (Q19): non va riformattata.
+design-system/src/tokens.css

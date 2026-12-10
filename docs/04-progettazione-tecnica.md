@@ -409,6 +409,6 @@ Tutte le proposte sono state approvate il 2026-12-09 e registrate in `03-decisio
 | D6 | Certificato HTTPS autogenerato: il pannello sul telefono mostra un avviso finché non si installa il certificato del server. Va bene? | Sì: certificato installato una volta su tablet e telefono del gestore, impronta fissata negli agenti. |
 | D7 | Porta del server. | `5443` come proposta, da confrontare con le porte usate da Pancafè sul tablet prima di M2 (SV-05). |
 
-## 9. Prerequisiti per M1
+## 9. Prerequisiti di sviluppo
 
-Sul PC di sviluppo mancano **.NET 10 SDK** e **PowerShell 7** (con Pester 5): vanno installati prima di creare la soluzione. Node.js è presente.
+Verificati il 2026-12-09: .NET SDK 10.0.405, PowerShell 7.7, Pester 6.3 (minimo dichiarato: 6.0), Node.js 26, npm 11, Git, WebView2 Runtime. PSScriptAnalyzer è richiesto da `scripts/test.ps1`.

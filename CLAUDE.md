@@ -97,7 +97,7 @@ Prerequisiti: .NET 10 SDK, Node.js LTS, PowerShell 7, WebView2 Runtime. Se manca
 4. Esegui `./scripts/test.ps1`. Non dichiarare finito nulla con test rossi o non eseguiti.
 5. Prima di chiudere una funzionalità o una milestone che tocca agente, shell, lockdown o rete, fai passare il lavoro dal subagente `security-reviewer`.
 6. Aggiorna le caselle del piano di lavoro e, se cambia qualcosa di architetturale, `docs/04-progettazione-tecnica.md`.
-7. Commit piccoli, messaggio in inglese, con gli ID requisito: `feat(server): session billing with 30-min minimum [TR-02, TR-04]`.
+7. Commit piccoli, messaggio in inglese, con gli ID requisito: `feat(server): session billing with 30-min minimum [TR-02, TR-04]`. Li fa l'utente: tu proponi solo il messaggio.
 
 ## Flusso di una funzionalità: piano → implementazione → test
 
@@ -108,7 +108,7 @@ Ogni volta che si implementa una funzionalità lavorano tre agenti diversi, in q
 2. **Implementazione – l'implementatore indicato nel piano** (`server-engineer`, `windows-agent-engineer`, `frontend-engineer` o `lockdown-engineer`). Lavora solo dal piano approvato e non ne esce. Stato: `implementato`.
 3. **Test – `qa-engineer`.** Indipendente dall'implementatore: verifica ogni criterio di accettazione del piano, scrive i test mancanti, esegue l'intera suite e non tocca il codice applicativo. Se qualcosa fallisce, il rapporto torna all'implementatore (passo 2) e poi di nuovo a `qa-engineer`, finché l'esito è "verificato". Stato: `testato`.
 4. **Revisione – `security-reviewer`**, se il piano tocca agente, shell, lockdown, rete, autenticazione o credenziali. I problemi bloccanti tornano al passo 2.
-5. **Chiusura.** La sessione principale aggiorna il piano (`chiuso`), le caselle di `docs/02-piano-di-lavoro.md` e fa il commit citando i requisiti e il piano.
+5. **Chiusura.** La sessione principale aggiorna il piano (`chiuso`), le caselle di `docs/02-piano-di-lavoro.md` e propone all'utente il messaggio di commit con i requisiti e il piano. **I commit li fa l'utente**: nessun agente fa `git init`, commit o push.
 
 Un lavoro che tocca più lati si divide in più piani, uno per implementatore, nell'ordine indicato dal pianificatore (di solito prima `Contracts` e `Domain`). Fanno eccezione solo correzioni banali (refusi, una riga di configurazione) e la documentazione.
 

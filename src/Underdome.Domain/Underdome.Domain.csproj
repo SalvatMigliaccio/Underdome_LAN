@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Logica pura (stati, sessioni, importi): nessuna dipendenza da infrastruttura. -->
+  <PropertyGroup>
+    <RootNamespace>Underdome.Domain</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Underdome.Contracts\Underdome.Contracts.csproj" />
+  </ItemGroup>
+</Project>

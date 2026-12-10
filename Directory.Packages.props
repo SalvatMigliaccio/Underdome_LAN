@@ -1,0 +1,17 @@
+<Project>
+  <!-- Versioni centralizzate (piano 001, Q06, Q08). Nessun attributo Version nei .csproj.
+       Dopo un aggiornamento: "dotnet restore" con l opzione force-evaluate per rigenerare i lock file. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Hosting -->
+    <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
+    <!-- Test: xUnit v3 su VSTest (dotnet test classico). La serie 4.x di xunit.v3 porta
+         Microsoft.Testing.Platform v2, rimandata per Q06: si resta su 3.x. -->
+    <PackageVersion Include="xunit.v3" Version="3.2.2" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+  </ItemGroup>
+</Project>

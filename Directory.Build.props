@@ -1,0 +1,33 @@
+<Project>
+  <!-- Proprieta' comuni a tutti i progetti .NET (piano 001, D-03). -->
+  <PropertyGroup>
+    <!-- Agent, Shell e Agent.Tests lo sovrascrivono con net10.0-windows (piano 002). -->
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <Deterministic>true</Deterministic>
+    <InvariantGlobalization>false</InvariantGlobalization>
+
+    <!-- Q08: lock file versionati e audit NuGet. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <!-- NU1900: dati di audit non scaricabili (offline). Non deve rompere la build;
+         le vulnerabilita' vere (NU1901..NU1904) restano errori. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900</WarningsNotAsErrors>
+
+    <Company>Underdome Gamer's Vault</Company>
+    <Product>Underdome LAN</Product>
+    <Copyright>Copyright (c) 2026 Underdome LAN contributors</Copyright>
+    <!-- Q02 -->
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+
+  <!-- Progetti di test: mai pacchettizzati. -->
+  <PropertyGroup Condition="'$(IsTestProject)' == 'true' Or $(MSBuildProjectName.EndsWith('.Tests'))">
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Scheletro della shell di postazione (piano 002, D-03): finestra WPF vuota.
+       Nessun WebView2 (Q11), nessun manifest (manifest predefinito asInvoker, SC-01),
+       nessun codice nativo, hook o scorciatoia globale (AG-11, AG-12). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Underdome.Shell</RootNamespace>
+    <!-- Lingua dei testi in Properties/Resources.resx (NF-10); genera NeutralResourcesLanguageAttribute (CA1824). -->
+    <NeutralLanguage>it-IT</NeutralLanguage>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Underdome.Contracts\Underdome.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Testi visibili all'utente in file di risorse (NF-10). Classe fortemente tipizzata generata in obj/ durante la build. -->
+    <EmbeddedResource Update="Properties\Resources.resx">
+      <StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
+      <StronglyTypedNamespace>Underdome.Shell.Properties</StronglyTypedNamespace>
+      <StronglyTypedClassName>Resources</StronglyTypedClassName>
+      <StronglyTypedFileName>$(IntermediateOutputPath)Resources.Designer.cs</StronglyTypedFileName>
+      <PublicClass>true</PublicClass>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>

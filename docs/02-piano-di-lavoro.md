@@ -22,6 +22,7 @@ Risultato: `docs/04-progettazione-tecnica.md`, approvato dall'utente il 2026-12-
 ## M1 – Fondamenta del repository
 
 - [ ] Soluzione .NET 10 `Underdome.sln` con i progetti di `CLAUDE.md`, `Directory.Build.props` (nullable, warnings as errors, analyzers).
+  - [x] Parte server e condivisa (Contracts, Domain, Server, test) – piano 001, 2026-12-09, in attesa di verifica `qa-engineer`. Agente e shell: piano 002.
 - [ ] Workspace web (`web/`) con `client-ui` e `panel` (Vite + React + TS) e pacchetto condiviso `design-system` (token da `docs/design/tokens.css`).
 - [ ] Test: xUnit per .NET, Vitest per web. Script `scripts/build.ps1` e `scripts/test.ps1` che fanno tutto.
 - [ ] CI locale: build + test verdi.

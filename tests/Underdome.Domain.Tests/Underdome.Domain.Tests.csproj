@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Underdome.Domain.Tests</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <!-- CA1707: la convenzione dei test (skill build-and-test) impone nomi Metodo_Scenario_Atteso con underscore. -->
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Underdome.Domain\Underdome.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Underdome.Contracts\Underdome.Contracts.csproj" />
+  </ItemGroup>
+</Project>

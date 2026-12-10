@@ -6,18 +6,19 @@ description: Comandi di build e test, struttura dei progetti, convenzioni di cod
 # Build, test e convenzioni
 
 ## Prerequisiti (macchina di sviluppo Windows)
-.NET 10 SDK, Node.js LTS con npm, PowerShell 7, Pester 5, WebView2 Runtime, Git. Controlla con `dotnet --list-sdks`, `node -v`, `pwsh -v`, `Get-Module Pester -ListAvailable`. Se manca qualcosa, dillo all'utente.
+.NET 10 SDK, Node.js LTS con npm, PowerShell 7, Pester ≥ 6.0, PSScriptAnalyzer, WebView2 Runtime, Git. Controlla con `dotnet --list-sdks`, `node -v`, `pwsh -v`, `Get-Module Pester -ListAvailable`. Se manca qualcosa, dillo all'utente.
 
 ## Comandi
 ```powershell
-./scripts/build.ps1     # dotnet build -c Release + npm --prefix web run build
-./scripts/test.ps1      # dotnet test + npm --prefix web test -- --run + Invoke-Pester scripts/lockdown
-./scripts/dev.ps1       # server su porta di sviluppo + vite dev (panel, client-ui)
+./scripts/build.ps1     # restore --locked-mode + dotnet build + npm ci (se serve) + lint, typecheck, format:check e build web
+./scripts/test.ps1      # dotnet test + npm --prefix web test + PSScriptAnalyzer + Pester (scripts/PesterConfiguration.psd1)
+./scripts/ci.ps1        # build.ps1 -Configuration Release, poi test.ps1 -NoBuild: da lanciare prima di ogni commit
+./scripts/dev.ps1       # server + vite dev di panel e client-ui, una finestra ciascuno (-Only per uno solo, -WhatIf)
 ```
-Gli script devono uscire con codice ≠ 0 al primo errore (`$ErrorActionPreference = 'Stop'` e controllo di `$LASTEXITCODE`).
+Funzioni comuni in `scripts/common.ps1` (`Invoke-Native`, `Assert-Tool`, …). Gli script si fermano al primo errore ed escono con codice ≠ 0; non installano nulla: se manca uno strumento lo dicono.
 
 ## .NET
-- `Directory.Build.props`: `TargetFramework net10.0` (Shell: `net10.0-windows` con `UseWPF`), `Nullable enable`, `TreatWarningsAsErrors true`, `AnalysisLevel latest`, `ImplicitUsings enable`.
+- `Directory.Build.props`: `TargetFramework net10.0` (Agent: `net10.0-windows`; Shell: `net10.0-windows` con `UseWPF`), `Nullable enable`, `TreatWarningsAsErrors true`, `AnalysisLevel latest`, `ImplicitUsings enable`.
 - Gestione centralizzata delle versioni con `Directory.Packages.props`. Aggiungi pacchetti solo se servono davvero e motivalo nel commit.
 - Agente e server con `Microsoft.Extensions.Hosting.WindowsServices`. Configurazione in `appsettings.json` più `appsettings.Local.json` (ignorato da git) e `*.example`.
 - EF Core con SQLite e migrazioni versionate. Mai `EnsureCreated` in produzione.
@@ -34,7 +35,7 @@ Gli script devono uscire con codice ≠ 0 al primo errore (`$ErrorActionPreferen
 
 ## Git
 - `.gitignore` per `bin/`, `obj/`, `node_modules/`, `dist/`, `*.db`, `appsettings.Local.json`, `*.user`, segreti.
-- Commit piccoli con gli ID dei requisiti (skill `requirements-traceability`).
+- I commit li fa l'utente: gli agenti non fanno `git init`, commit o push. Proponi il messaggio di commit con gli ID dei requisiti (skill `requirements-traceability`).
 
 ## Definizione di "fatto"
 1. `./scripts/build.ps1` senza warning.

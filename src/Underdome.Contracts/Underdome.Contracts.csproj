@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- DTO e messaggi agente/server/shell. Nessuna dipendenza da altri progetti Underdome. -->
+  <PropertyGroup>
+    <RootNamespace>Underdome.Contracts</RootNamespace>
+  </PropertyGroup>
+</Project>

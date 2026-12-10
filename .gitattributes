@@ -1,0 +1,15 @@
+# Q03: LF per tutto il testo, CRLF solo per i file che Windows/Visual Studio richiedono.
+* text=auto eol=lf
+
+*.sln  text eol=crlf
+*.ps1  text eol=crlf
+*.psm1 text eol=crlf
+*.psd1 text eol=crlf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+
+*.png   binary
+*.jpg   binary
+*.ico   binary
+*.woff2 binary
+*.db    binary

@@ -5,22 +5,49 @@ obj/
 *.suo
 .vs/
 TestResults/
+*.trx
 
 # Web
 node_modules/
 dist/
 coverage/
+*.tsbuildinfo
+.vite/
+
+# Log e risultati dei test
+*.log
+testResults.xml
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea/
 
 # Dati e segreti
 *.db
 *.db-shm
 *.db-wal
+*.db-journal
 appsettings.Local.json
+appsettings.*.Local.json
 *.pfx
+*.p12
+*.pem
+*.key
+*.crt
+*.cer
+*.snk
+*.jks
 secrets/
 .env
 .env.*
-!*.example
 
 # Claude Code locale
 .claude/settings.local.json
+# Copie generate da scripts/setup-claude.ps1 (i sorgenti stanno in .agents/ e .skill/).
+# I file gia' tracciati restano tracciati: decide l'utente se toglierli.
+.claude/agents/
+.claude/skills/
+
+# Deve restare in fondo: i file *.example vincono sulle regole precedenti
+!*.example
