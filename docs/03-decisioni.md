@@ -29,3 +29,7 @@ Registro delle decisioni già concordate con l'utente e con Max. Non cambiarle s
 | D-23 | Il minimo di fatturazione si congela all'apertura della sessione, come la tariffa | Una modifica non cambia i conti aperti (M0 D5) |
 | D-24 | HTTPS con certificato autogenerato dal server: impronta fissata negli agenti, certificato installato una volta su tablet e telefono del gestore | SC-13 senza infrastruttura esterna (M0 D6) |
 | D-25 | Porta proposta del server 5443, configurabile, da confrontare con le porte di Pancafè prima di M2 | SV-05 (M0 D7) |
+| D-26 | Riavvio imprevisto dell'agente: trigger `AgentRestarted` da ogni stato tranne Spenta verso Avvio; all'avvio una sessione aperta vince sulla manutenzione | Senza, dopo un blackout la ripresa (TR-06) e la pulizia (CV-02) erano transizioni vietate (M2 Q06, 2026-12-10) |
+| D-27 | Comando `BeginCleanup` dal server all'agente quando il gestore chiude il conto (pagato o da pagare), confermato e riconsegnato come gli altri | Mancava un comando per D-19 (M2 Q28) |
+| D-28 | Comando `Lock`: riporta alla schermata di blocco, ammesso solo in Pronta e RichiestaAccesso; con una sessione aperta si usa "Termina sessione" | La semantica non era definita (M2 Q26) |
+| D-29 | Nessuna API REST del pannello prima della M3: le operazioni di amministrazione in M2 passano dalla riga di comando `Underdome.Server.exe admin …` sul tablet | Niente endpoint che modificano dati senza login dell'operatore (SC-13, M2 Q21) |

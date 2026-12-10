@@ -131,3 +131,7 @@ Domande trasversali (Q01..Q10, Q25) nel piano 001.
 - 8: **da provare a mano (utente)**: la shell WPF non è stata avviata.
 - 9: 2 test di `Underdome.Agent.Tests` verdi, con `Trait("Req", …)` (`D-03`, `AG-12`).
 - 10: nessun pacchetto oltre `Microsoft.Extensions.Hosting.WindowsServices` e quelli di test.
+
+- 2026-12-10, prova manuale dell'utente (criterio 8): `dotnet run --project src/Underdome.Shell` apre la finestra "Underdome" vuota, come previsto. Chiusura con la X da confermare.
+
+**Stato finale: `chiuso` (2026-12-10).** CI locale verde nel repository e su un clone pulito (`ci.ps1`: 6 xUnit, 20 Vitest, 52 Pester, PSScriptAnalyzer senza problemi).

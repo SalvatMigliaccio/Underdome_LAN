@@ -32,12 +32,18 @@ BeforeAll {
             [Parameter(Mandatory)][string]$CommandName,
             [Parameter(Mandatory)][string]$ArgumentsPattern
         )
-        $found = $Ast.FindAll({
+        # Filtro con foreach e non dentro il predicato di FindAll: PSReviewUnusedParameter
+        # non vede l'uso dei parametri nei blocchi annidati.
+        $commands = $Ast.FindAll({
                 param($node)
-                $node -is [System.Management.Automation.Language.CommandAst] -and
-                $node.GetCommandName() -eq $CommandName
-            }, $true) | Where-Object { $_.Extent.Text -match $ArgumentsPattern }
-        @($found).Count -gt 0
+                $node -is [System.Management.Automation.Language.CommandAst]
+            }, $true)
+        foreach ($command in $commands) {
+            if ($command.GetCommandName() -eq $CommandName -and $command.Extent.Text -match $ArgumentsPattern) {
+                return $true
+            }
+        }
+        $false
     }
 }
 
@@ -119,6 +125,51 @@ Describe 'D-03 Assert-Tool e moduli richiesti (prerequisiti, senza installare nu
         Mock Get-Module { } -ParameterFilter { $Name -eq 'PSScriptAnalyzer' }
         { Assert-ScriptAnalyzer } |
             Should -Throw -ExpectedMessage '*PSScriptAnalyzer*Install-PSResource PSScriptAnalyzer -Scope CurrentUser*'
+    }
+}
+
+Describe 'Q22 impostazioni di PSScriptAnalyzer (tipi string[])' {
+    BeforeAll {
+        . (Join-Path (Get-TestScriptsFolder) 'common.ps1')
+        $script:settingsPath = Join-Path (Get-TestScriptsFolder) 'PSScriptAnalyzerSettings.psd1'
+    }
+
+    It 'le impostazioni complete hanno ExcludeRules e Severity di tipo string[]' {
+        $settings = Get-ScriptAnalyzerConfiguration -Path $script:settingsPath
+        $settings['ExcludeRules'].GetType() | Should -Be ([string[]])
+        $settings['Severity'].GetType() | Should -Be ([string[]])
+        $settings['ExcludeRules'] | Should -Contain 'PSUseBOMForUnicodeEncodedFile'
+        $settings['ExcludeRules'] | Should -Not -Contain 'PSAvoidUsingWriteHost'
+        $settings['Severity'] | Should -Be @('Error', 'Warning')
+    }
+
+    It 'le impostazioni degli script di build aggiungono solo PSAvoidUsingWriteHost, sempre string[]' {
+        $settings = Get-ScriptAnalyzerConfiguration -Path $script:settingsPath -AdditionalExcludeRules 'PSAvoidUsingWriteHost'
+        $settings['ExcludeRules'].GetType() | Should -Be ([string[]])
+        $settings['Severity'].GetType() | Should -Be ([string[]])
+        @($settings['ExcludeRules'] | Sort-Object) |
+            Should -Be @('PSAvoidUsingWriteHost', 'PSUseBOMForUnicodeEncodedFile')
+    }
+
+    It 'test.ps1 costruisce le impostazioni solo con Get-ScriptAnalyzerConfiguration' {
+        $ast = Get-TestScriptAst -Path (Join-Path (Get-TestScriptsFolder) 'test.ps1')
+        $calls = @($ast.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.CommandAst] -and
+                    $node.GetCommandName() -eq 'Get-ScriptAnalyzerConfiguration'
+                }, $true))
+        $calls.Count | Should -Be 2
+        Test-AstHasCommand -Ast $ast -CommandName 'Get-ScriptAnalyzerConfiguration' `
+            -ArgumentsPattern "-AdditionalExcludeRules\s+'PSAvoidUsingWriteHost'$" | Should -BeTrue
+        Test-AstHasCommand -Ast $ast -CommandName 'Import-PowerShellDataFile' `
+            -ArgumentsPattern 'PSScriptAnalyzerSettings' | Should -BeFalse
+    }
+
+    It 'il modulo vero accetta le impostazioni senza errori di tipo' -Skip:(-not (Get-Module -Name PSScriptAnalyzer -ListAvailable)) {
+        $settings = Get-ScriptAnalyzerConfiguration -Path $script:settingsPath -AdditionalExcludeRules 'PSAvoidUsingWriteHost'
+        $sample = 'Write-Output "ok"'
+        { Invoke-ScriptAnalyzer -ScriptDefinition $sample -Settings $settings -ErrorAction Stop } |
+            Should -Not -Throw
     }
 }
 

@@ -183,6 +183,7 @@ stateDiagram-v2
     Pronta --> Spenta: spegni
     Manutenzione --> Spenta: spegni
     Bloccata --> Spenta: spegni
+    note right of Avvio: AgentRestarted (D-26) da ogni stato tranne Spenta porta in Avvio
 ```
 
 ### Transizioni
@@ -205,6 +206,7 @@ stateDiagram-v2
 | Bloccata | `RetryCleanup` / `EnterMaintenance` | Pulizia / Manutenzione | Gestore | **[interpretazione]** la specifica non dice come si esce da Bloccata |
 | Pronta / Manutenzione / Bloccata | `Shutdown` | Spenta | Gestore / Sistema | WL-05: chiusura ordinata |
 | Manutenzione | `MaintenanceCompleted` | Pulizia | Agente | MN-05: uscita dagli account di sala, poi pulizia |
+| Qualunque stato tranne Spenta | `AgentRestarted` | Avvio | Agente | D-26: riavvio imprevisto (crash, blackout); poi `BootDecision` sceglie Pulizia, ripresa della sessione o Manutenzione, con la sessione aperta che vince sulla manutenzione. Tabella completa: 37 transizioni ammesse, con le fonti ammesse per singola transizione (piano 006) |
 
 Ogni transizione rifiutata dalla macchina a stati restituisce un errore tipizzato, non viene applicata ed è registrata. Ogni transizione applicata produce uno `StationStateEvent` (CV-01).
 
@@ -366,6 +368,7 @@ Algoritmo:
 7. Se l'ultimo `Adjusted` ha `AmountOverrideCents`, quello vince (con motivo e operatore nel registro, PN-09).
 
 `BillingResult`: `EffectiveSeconds`, `BilledSeconds`, `MinimumApplied`, `AmountCents`, `PausedSeconds`, `UnresolvedGaps`, `IsOverridden`.
+Aggiunti in M2 (piano 005): `TimeStartedAt`, `EndedAt`. Correzioni multiple (Q05): `NewStart`/`NewEnd` valgono per campo dall'ultima correzione che li valorizza, l'importo solo dall'ultima correzione; pause doppie e `Resumed` senza pausa si ignorano nel calcolo.
 
 ### Casi di test obbligatori (`Underdome.Domain.Tests`, `[Trait("Req", "TR-02")]`)
 

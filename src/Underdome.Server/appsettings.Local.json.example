@@ -1,3 +1,20 @@
+// Copia questo file in appsettings.Local.json (ignorato da git), accanto all'eseguibile,
+// solo se devi cambiare porta o cartelle. Sovrascrive appsettings.json e appsettings.<Ambiente>.json.
+// NESSUN SEGRETO IN QUESTO FILE: certificati, token e credenziali stanno cifrati con DPAPI (piano 008, MN-03).
+// Solo HTTPS (SC-13): ogni endpoint in Kestrel:Endpoints deve essere https://; "urls" e
+// ASPNETCORE_URLS/ASPNETCORE_HTTP_PORTS non sono ammessi e il server non parte.
 {
-  "_comment": "Copia questo file in appsettings.Local.json (ignorato da git) per impostazioni locali non versionate. Mai segreti in chiaro nel repository."
+  // "Kestrel": {
+  //   "Endpoints": {
+  //     "Https": {
+  //       // Porta diversa se 5443 e' usata da Pancafe' (SV-05, D-25): solo qui, mai nel codice.
+  //       "Url": "https://0.0.0.0:5444"
+  //     }
+  //   }
+  // },
+  // "Storage": {
+  //   // Cartella dei dati; ammette variabili d'ambiente e deve essere un percorso assoluto.
+  //   "DataDirectory": "D:\\UnderdomeData\\Server",
+  //   "RestrictAcl": true
+  // }
 }

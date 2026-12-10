@@ -21,11 +21,14 @@ Risultato: `docs/04-progettazione-tecnica.md`, approvato dall'utente il 2026-12-
 
 ## M1 – Fondamenta del repository
 
-- [ ] Soluzione .NET 10 `Underdome.sln` con i progetti di `CLAUDE.md`, `Directory.Build.props` (nullable, warnings as errors, analyzers).
-  - [x] Parte server e condivisa (Contracts, Domain, Server, test) – piano 001, 2026-12-09, in attesa di verifica `qa-engineer`. Agente e shell: piano 002.
-- [ ] Workspace web (`web/`) con `client-ui` e `panel` (Vite + React + TS) e pacchetto condiviso `design-system` (token da `docs/design/tokens.css`).
-- [ ] Test: xUnit per .NET, Vitest per web. Script `scripts/build.ps1` e `scripts/test.ps1` che fanno tutto.
-- [ ] CI locale: build + test verdi.
+Chiusa il 2026-12-10: piani `docs/plans/001`–`004` verificati da `qa-engineer`, revisione leggera di `security-reviewer`, `./scripts/ci.ps1` verde nel repository e su un clone pulito.
+
+- [x] Soluzione .NET 10 `Underdome.sln` con i progetti di `CLAUDE.md`, `Directory.Build.props` (nullable, warnings as errors, analyzers). Piani 001 e 002.
+- [x] Workspace web (`web/`) con `client-ui` e `panel` (Vite + React + TS) e pacchetto condiviso `design-system` (token da `docs/design/tokens.css`). Piano 003.
+- [x] Test: xUnit per .NET, Vitest per web. Script `scripts/build.ps1` e `scripts/test.ps1` che fanno tutto. Piano 004 (più `ci.ps1`, `dev.ps1`, Pester e PSScriptAnalyzer).
+- [x] CI locale: build + test verdi (6 xUnit, 20 Vitest, 52 Pester, PSScriptAnalyzer senza problemi).
+
+Rimandati dalla revisione di sicurezza: server che rifiuta l'avvio senza HTTPS (M2); test più severi contro il codice nativo in agente e shell, Content-Security-Policy (prima di M4); proxy di sviluppo, scope npm `@underdome` (minori).
 
 ## M2 – Server minimo (sul PC di sviluppo, poi sul tablet)
 

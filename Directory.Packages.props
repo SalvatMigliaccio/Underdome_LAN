@@ -7,11 +7,17 @@
   <ItemGroup>
     <!-- Hosting -->
     <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
+    <!-- Persistenza (piano 009, M2 Q01): EF Core 10.0.x su SQLite. Lo strumento locale dotnet-ef
+         in .config/dotnet-tools.json ha la stessa versione. -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
     <!-- Test: xUnit v3 su VSTest (dotnet test classico). La serie 4.x di xunit.v3 porta
          Microsoft.Testing.Platform v2, rimandata per Q06: si resta su 3.x. -->
     <PackageVersion Include="xunit.v3" Version="3.2.2" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+    <!-- FakeLogger per verificare EventId e assenza di segreti nei log (M2 Q01, piano 007). -->
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="10.11.1" />
   </ItemGroup>
 </Project>

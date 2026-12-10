@@ -11,3 +11,7 @@ Responsabilità:
 
 Il server non apre mai connessioni verso le postazioni: le riceve dagli agenti e invia solo il magic packet.
 Dipende da: `Underdome.Contracts`, `Underdome.Domain`.
+
+Host (piano 007): `Program.cs` → `Hosting/ServerHostBuilder.cs` (servizio di Windows, regole "solo HTTPS", cartella dei dati) → `Hosting/HostRunner.cs` (codici di uscita 0/1/2/3).
+Configurazione: `Service:Name`, `Kestrel:Endpoints` (solo `https://`), `Storage:DataDirectory`, `Storage:RestrictAcl`; override locali in `appsettings.Local.json` (vedi `.example`, mai segreti). Niente User Secrets (MN-03).
+Installazione sul tablet: `docs/guides/server-install.md`.

@@ -200,3 +200,5 @@ Note di implementazione (`frontend-engineer`):
 - 12: i due server di sviluppo ascoltano su 5173 e 5174. Con la porta occupata da un altro processo (su `127.0.0.1` e `::1`) Vite termina con "Port … is already in use" e codice 1. Un secondo `dev` dello stesso progetto viene fermato prima da Vite 8 ("Found another Vite dev process"). Alla fine nessun processo resta acceso.
 - 13: le dipendenze sono quelle di 5.2, più `@eslint/js`, `typescript-eslint` e `@fontsource*` (Q14, Q18), e l'override di Q26.
 - Note da sistemare più avanti (non bloccanti): il `<title>` di `index.html` ("Underdome", "Underdome – Pannello") è testo visibile fuori da `it.ts`; `panel/src/App.css` contiene la classe `.app__subtitle`, che non si usa.
+
+**Stato finale: `chiuso` (2026-12-10).** CI locale verde nel repository e su un clone pulito (`ci.ps1`: 6 xUnit, 20 Vitest, 52 Pester, PSScriptAnalyzer senza problemi).

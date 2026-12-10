@@ -1,0 +1,11 @@
+namespace Underdome.Server.Hosting;
+
+/// <summary>Codici di uscita del processo (piano 007, par. 5.5). Con un codice diverso da 0 il
+/// Gestore servizi applica le azioni di ripristino (<c>sc.exe failureflag 1</c>).</summary>
+public static class HostExitCodes
+{
+    public const int Success = 0;
+    public const int Crashed = 1;
+    public const int PortInUse = 2;
+    public const int InvalidConfiguration = 3;
+}

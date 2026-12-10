@@ -53,13 +53,14 @@ try {
 
     Write-Host '==> PSScriptAnalyzer (scripts/)' -ForegroundColor Cyan
     Import-Module -Name PSScriptAnalyzer -MinimumVersion 1.21
-    $settings = Import-PowerShellDataFile -LiteralPath (Join-Path 'scripts' 'PSScriptAnalyzerSettings.psd1')
+    # Get-ScriptAnalyzerConfiguration (common.ps1) converte ExcludeRules e Severity in string[]:
+    # PSScriptAnalyzer rifiuta gli object[] prodotti da Import-PowerShellDataFile e da @().
+    $settingsPath = Join-Path 'scripts' 'PSScriptAnalyzerSettings.psd1'
+    $settings = Get-ScriptAnalyzerConfiguration -Path $settingsPath
     # Gli script di build in scripts/*.ps1 scrivono l'avanzamento per l'utente con Write-Host:
     # solo per loro si esclude PSAvoidUsingWriteHost (vedi il commento in PSScriptAnalyzerSettings.psd1).
     # scripts/tests e scripts/lockdown restano con le regole complete.
-    $buildSettings = $settings.Clone()
-    $buildSettings.ExcludeRules = @(@($settings['ExcludeRules']) + 'PSAvoidUsingWriteHost' |
-            Where-Object { $_ })
+    $buildSettings = Get-ScriptAnalyzerConfiguration -Path $settingsPath -AdditionalExcludeRules 'PSAvoidUsingWriteHost'
     $findings = @(
         Invoke-ScriptAnalyzer -Path 'scripts' -Settings $buildSettings
         Invoke-ScriptAnalyzer -Path (Join-Path 'scripts' 'tests') -Recurse -Settings $settings

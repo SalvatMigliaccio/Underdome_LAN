@@ -201,6 +201,38 @@ function Assert-ScriptAnalyzer {
     Assert-PSModuleVersion -Name 'PSScriptAnalyzer' -MinimumVersion ([version]'1.21')
 }
 
+function Get-ScriptAnalyzerConfiguration {
+    <#
+    .SYNOPSIS
+      Impostazioni per Invoke-ScriptAnalyzer lette da un file .psd1, con i tipi che il modulo vuole.
+    .DESCRIPTION
+      PSScriptAnalyzer accetta per -Settings solo valori string[] per ExcludeRules, IncludeRules e
+      Severity: gli array letti da Import-PowerShellDataFile o costruiti con @() sono object[] e
+      il modulo li rifiuta ("has the wrong data type"). Qui si convertono esplicitamente.
+      -AdditionalExcludeRules aggiunge regole escluse solo per questa chiamata (piano 004).
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [string[]]$AdditionalExcludeRules = @()
+    )
+    $data = Import-PowerShellDataFile -LiteralPath $Path
+    $settings = @{}
+    foreach ($key in $data.Keys) { $settings[$key] = $data[$key] }
+    foreach ($key in @('ExcludeRules', 'IncludeRules', 'Severity')) {
+        if ($settings.ContainsKey($key)) {
+            $settings[$key] = [string[]]@($settings[$key] | Where-Object { $_ })
+        }
+    }
+    if ($AdditionalExcludeRules.Count -gt 0) {
+        $existing = if ($settings.ContainsKey('ExcludeRules')) { $settings['ExcludeRules'] } else { @() }
+        $settings['ExcludeRules'] = [string[]]@(@($existing) + $AdditionalExcludeRules |
+                Where-Object { $_ } | Select-Object -Unique)
+    }
+    $settings
+}
+
 function Format-Duration {
     <#
     .SYNOPSIS

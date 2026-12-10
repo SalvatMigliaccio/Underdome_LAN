@@ -210,3 +210,12 @@ Domande trasversali (Q01..Q10, Q25) nel piano 001.
 - 10: `TestResults/pester.xml` prodotto da `Invoke-Pester` con `scripts/PesterConfiguration.psd1` e ignorato da git. Il percorso via `test.ps1` è bloccato come al punto 2.
 - 11: tutti i `Describe` iniziano con un ID (`D-03`, `NF-09`, `SC-01 / D-15`, `D-15`).
 - 12: **da fare dopo il commit dell'utente** (clone pulito e `ci.ps1`, con PSScriptAnalyzer installato).
+
+`corretto` (2026-12-10, `lockdown-engineer`), dopo l'installazione di PSScriptAnalyzer 1.25.0. Note:
+- **Causa**: `ci.ps1` falliva con `Value System.Object[] for key excluderules has the wrong data type`. PSScriptAnalyzer accetta per `-Settings` solo `string[]` in `ExcludeRules`/`IncludeRules`/`Severity`, mentre `Import-PowerShellDataFile` e `@(... | Where-Object ...)` producono `object[]`.
+- **Correzione**: nuova funzione `Get-ScriptAnalyzerConfiguration` in `scripts/common.ps1` (legge il `.psd1`, converte quelle chiavi in `[string[]]`, aggiunge `-AdditionalExcludeRules` per una sola chiamata). `test.ps1` la usa per le tre chiamate a `Invoke-ScriptAnalyzer`. Regole invariate: `PSUseBOMForUnicodeEncodedFile` esclusa ovunque, `PSAvoidUsingWriteHost` esclusa solo per `scripts/*.ps1`; nessuna esclusione nuova.
+- **Segnalazioni dell'analizzatore vero**, corrette negli script: `PSUseSingularNouns` sul primo nome della funzione (`Get-ScriptAnalyzerSettings` → `Get-ScriptAnalyzerConfiguration`); `PSReviewUnusedParameter` su `Test-AstHasCommand` in `scripts/tests/Scripts.Tests.ps1` (il parametro era usato solo nel predicato di `FindAll`, che l'analizzatore non vede: il filtro ora è in un `foreach`). Nessuna segnalazione sugli altri script.
+- **Test nuovi** (`Describe 'Q22 impostazioni di PSScriptAnalyzer (tipi string[])'`): tipo `string[]` di `ExcludeRules` e `Severity` per le due configurazioni, contenuto delle esclusioni, `test.ps1` che costruisce le impostazioni solo con la funzione (AST), e il modulo vero che accetta le impostazioni su uno script di prova (saltato se il modulo manca). `test.ps1` non viene eseguito dai test.
+- **`pwsh -NoProfile -File ./scripts/ci.ps1`**: codice 0, `CI locale: OK`. xUnit 6/6 (3 progetti × 2), Vitest 20/20 (6 file), PSScriptAnalyzer nessun problema, Pester 52 passati, 0 falliti, 0 saltati. Criteri 2 e 3 ora da riverificare da `qa-engineer`; il 12 resta dopo il commit dell'utente.
+
+**Stato finale: `chiuso` (2026-12-10).** CI locale verde nel repository e su un clone pulito (`ci.ps1`: 6 xUnit, 20 Vitest, 52 Pester, PSScriptAnalyzer senza problemi).

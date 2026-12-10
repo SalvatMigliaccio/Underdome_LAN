@@ -223,3 +223,5 @@ Risposte dell'utente del 2026-12-09: approvate **tutte le proposte** (Q03..Q25),
 - 11: `git check-ignore` ignora `appsettings.Local.json`, `appsettings.*.Local.json`, `*.db*`, `*.pfx`, `.env*`, `.claude/agents/`, `.claude/skills/`, `.claude/settings.local.json`, `bin/`, `obj/`, `node_modules/`, `dist/`, `TestResults/`; i due `appsettings.Local.json.example` non vengono ignorati.
 - 12, 13, 14: i file di radice ci sono e sono coerenti; nessun commit nuovo (HEAD `6f1d276`); dopo build e test `git status` non mostra file generati; `LICENSE` MIT; nessun segreto né certificato.
 - Note: in `.gitignore` la riga `*.db-journal` è ripetuta (solo estetica). La richiesta di `security-reviewer` di rifiutare l'avvio senza HTTPS fuori da Development non è un criterio di questo piano e non è implementata (decisione dell'utente).
+
+**Stato finale: `chiuso` (2026-12-10).** CI locale verde nel repository e su un clone pulito (`ci.ps1`: 6 xUnit, 20 Vitest, 52 Pester, PSScriptAnalyzer senza problemi).

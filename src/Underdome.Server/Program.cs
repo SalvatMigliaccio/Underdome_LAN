@@ -1,20 +1,19 @@
-// Scheletro del server (piano 001, M1). Nessuna logica applicativa fino a M2.
-// Porte e percorsi vengono solo dalla configurazione (NF-09, D-25): qui non c'e' alcun valore.
+// Host del server (piano 007). Program.cs non contiene logica: ogni piano aggiunge una riga
+// builder.Services.AddUnderdomeXxx(...) / app.MapUnderdomeXxx().
+// Porte, nome del servizio e cartelle vengono solo dalla configurazione (NF-09, D-25, SV-05).
+// Req: MN-03 – nessun User Secrets: i segreti stanno cifrati con DPAPI (piano 008).
+// Piano 010: qui si aggiungera' "if (args is ["admin", ..]) return await AdminCli.RunAsync(...)".
+using Underdome.Server.Hosting;
+using Underdome.Server.Persistence;
 
-var builder = WebApplication.CreateBuilder(args);
-
-// Impostazioni locali non versionate (vedi appsettings.Local.json.example).
-builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false);
-
-// Innocuo da console; attivo solo quando il processo e' avviato dal Service Control Manager (SV-01, M2).
-builder.Services.AddWindowsService();
+var builder = ServerHostBuilder.CreateBuilder(args);
+builder.Services.AddUnderdomeHosting(builder.Configuration);
+builder.Services.AddUnderdomePersistence(builder.Configuration);
 
 var app = builder.Build();
+app.MapUnderdomeHealth();
 
-// Unico endpoint (Q09): segnala che il server e' su, senza dati interni.
-app.MapGet("/health", () => Results.Text("ok"));
-
-await app.RunAsync().ConfigureAwait(false);
+return await HostRunner.RunAsync(app).ConfigureAwait(false);
 
 /// <summary>Esposto per <c>WebApplicationFactory</c> nei test di integrazione.</summary>
 public partial class Program;

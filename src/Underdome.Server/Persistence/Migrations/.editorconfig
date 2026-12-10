@@ -1,0 +1,4 @@
+# Migrazioni generate da dotnet-ef (piano 009): codice generato, escluso dagli analizzatori di stile e qualita'.
+# Le uniche righe scritte a mano sono i trigger "append-only" della migrazione iniziale.
+[*.cs]
+generated_code = true

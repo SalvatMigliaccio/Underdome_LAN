@@ -1,0 +1,27 @@
+{
+  "profiles": [
+    { "name": "Normale", "overlayCombo": "Select+Start", "excludedInputDevices": [] },
+    { "name": "Simulatore", "overlayCombo": "Select+Start", "excludedInputDevices": [] }
+  ],
+  "stations": [
+    { "number": 1, "displayName": "Postazione 1", "profile": "Normale", "centsPerHour": 300 },
+    { "number": 2, "displayName": "Postazione 2", "profile": "Normale", "centsPerHour": 300 },
+    { "number": 3, "displayName": "Postazione 3", "profile": "Normale", "centsPerHour": 300 },
+    { "number": 4, "displayName": "Postazione 4", "profile": "Normale", "centsPerHour": 300 },
+    { "number": 5, "displayName": "Postazione 5", "profile": "Normale", "centsPerHour": 300 },
+    { "number": 6, "displayName": "Postazione 6", "profile": "Normale", "centsPerHour": 300 },
+    { "number": 7, "displayName": "Postazione 7", "profile": "Normale", "centsPerHour": 300 },
+    { "number": 8, "displayName": "Postazione 8", "profile": "Normale", "centsPerHour": 300 },
+    { "number": 9, "displayName": "Postazione 9", "profile": "Normale", "centsPerHour": 300 },
+    { "number": 10, "displayName": "Postazione 10", "profile": "Normale", "centsPerHour": 300 },
+    { "number": 11, "displayName": "Postazione 11", "profile": "Simulatore", "centsPerHour": 400 }
+  ],
+  "settings": {
+    "Billing.MinimumMinutes": "30",
+    "AccessRequest.TimeoutSeconds": "300",
+    "Panel.InactivityMinutes": "15",
+    "Alerts.SessionHourly": "true",
+    "Wake.TimeoutSeconds": "180",
+    "CatalogVersion": "0"
+  }
+}
