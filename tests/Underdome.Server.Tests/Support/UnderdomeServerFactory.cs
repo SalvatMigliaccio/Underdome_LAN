@@ -9,8 +9,9 @@ namespace Underdome.Server.Tests.Support;
 
 /// <summary>
 /// Fabbrica di test del server (piano 007, par. 5.8): ambiente scelto (predefinito Development),
-/// cartella dei dati temporanea per istanza (cancellata in DisposeAsync), ACL non ristretta,
-/// log solo in memoria (niente Event Log sul PC di sviluppo) e impostazioni aggiuntive.
+/// cartella dei dati temporanea per istanza in %TEMP% (cancellata in DisposeAsync), ACL ristretta fuori da
+/// Development (D-31: <c>Storage:RestrictAcl=false</c> e' ammesso solo li'), log solo in memoria (niente Event
+/// Log sul PC di sviluppo), SAN e vincoli TLS di prova (piani 008, D-32) e impostazioni aggiuntive.
 /// I piani successivi la estendono.
 /// </summary>
 public sealed class UnderdomeServerFactory : WebApplicationFactory<Program>
@@ -51,7 +52,16 @@ public sealed class UnderdomeServerFactory : WebApplicationFactory<Program>
             var settings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
             {
                 ["Storage:DataDirectory"] = DataDirectory,
-                ["Storage:RestrictAcl"] = "false",
+                ["Storage:RestrictAcl"] = _environment == Environments.Development ? "false" : "true",
+
+                // Piano 008: in SelfSigned (ogni ambiente tranne Development) i SAN sono obbligatori;
+                // i certificati si generano nella cartella temporanea dell'istanza (certs\).
+                ["Tls:SubjectAlternativeNames:0"] = "127.0.0.1",
+                ["Tls:SubjectAlternativeNames:1"] = "localhost",
+
+                // D-32: fuori da Development la CA ha i vincoli di nome; quelli di prova coprono i SAN di prova.
+                ["Tls:PermittedSubnets:0"] = "127.0.0.0/8",
+                ["Tls:PermittedDnsNames:0"] = "localhost",
             };
             foreach (var (key, value) in _settings)
             {
@@ -95,10 +105,20 @@ public sealed class UnderdomeServerFactory : WebApplicationFactory<Program>
         return host;
     }
 
+    // D-30: chi interrompe l'avvio (database, certificati, ACL) scrive il proprio Critical e HostRunner aggiunge
+    // l'Error 1004 con il codice; per la configurazione non valida resta il Critical 1002 di HostRunner.
     private List<FakeLogRecord> StartupCriticalLogs()
-        => Logs.GetSnapshot()
-            .Where(r => r.Level == LogLevel.Critical && r.Category == "Underdome.Server.Hosting.HostRunner")
-            .ToList();
+    {
+        var records = Logs.GetSnapshot();
+        var aborted = records.Any(r => r.Category == HostRunnerCategory && r.Level >= LogLevel.Error);
+        return aborted
+            ? records.Where(r => r.Level == LogLevel.Critical
+                    || (r.Category == HostRunnerCategory && r.Level >= LogLevel.Error))
+                .ToList()
+            : [];
+    }
+
+    private const string HostRunnerCategory = "Underdome.Server.Hosting.HostRunner";
 
     public override async ValueTask DisposeAsync()
     {

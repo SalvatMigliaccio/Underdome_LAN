@@ -227,3 +227,148 @@ Describe 'NF-09 nessuna porta negli script' {
         }
     }
 }
+
+Describe 'D-03 temporanei delle corse in <radice>\.tmp (piano 004, §11)' {
+    BeforeAll {
+        . (Join-Path (Get-TestScriptsFolder) 'common.ps1')
+
+        function Get-TryFinallyCommandName {
+            param([Parameter(Mandatory)][string]$Path)
+            $ast = Get-TestScriptAst -Path $Path
+            $tries = $ast.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.TryStatementAst]
+                }, $true)
+            foreach ($try in $tries) {
+                if ($null -eq $try.Finally) { continue }
+                $try.Finally.FindAll({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.CommandAst]
+                    }, $true) | ForEach-Object { $_.GetCommandName() }
+            }
+        }
+    }
+
+    It '<_> chiama Use-RepoTempDirectory e ripristina TEMP/TMP nel blocco finally' -ForEach @('build.ps1', 'test.ps1', 'ci.ps1') {
+        $path = Join-Path (Get-TestScriptsFolder) $_
+        $ast = Get-TestScriptAst -Path $path
+        Test-AstHasCommand -Ast $ast -CommandName 'Use-RepoTempDirectory' -ArgumentsPattern '.' | Should -BeTrue
+        @(Get-TryFinallyCommandName -Path $path) | Should -Contain 'Restore-TempEnvironment'
+    }
+
+    It '<_> svuota .tmp nel blocco finally, anche se i test falliscono' -ForEach @('test.ps1', 'ci.ps1') {
+        @(Get-TryFinallyCommandName -Path (Join-Path (Get-TestScriptsFolder) $_)) |
+            Should -Contain 'Clear-RepoTempDirectory'
+    }
+
+    It 'dev.ps1 non cambia i temporanei (i processi avviati vivono più dello script)' {
+        $ast = Get-TestScriptAst -Path (Join-Path (Get-TestScriptsFolder) 'dev.ps1')
+        Test-AstHasCommand -Ast $ast -CommandName 'Use-RepoTempDirectory' -ArgumentsPattern '.' | Should -BeFalse
+    }
+
+    It '<Name> non contiene percorsi con lettera di unità fissa' -ForEach $script:repoScripts {
+        Get-Content -LiteralPath $Path -Raw | Should -Not -Match '(?<![\w$])[A-Za-z]:[\\/]'
+    }
+
+    It '<Name> non modifica variabili di ambiente di utente o di sistema' -ForEach $script:repoScripts {
+        $content = Get-Content -LiteralPath $Path -Raw
+        $content | Should -Not -Match 'SetEnvironmentVariable'
+        $content | Should -Not -Match '(?i)\bsetx\b'
+        $content | Should -Not -Match '(?i)HKCU:\\Environment|Session Manager\\Environment'
+    }
+
+    Context 'Use-RepoTempDirectory e Restore-TempEnvironment' {
+        BeforeEach {
+            $script:savedTemp = $env:TEMP
+            $script:savedTmp = $env:TMP
+            $script:fakeRoot = Join-Path $TestDrive 'repo'
+            Mock Get-RepoRoot { $script:fakeRoot }
+            Mock New-Item {}
+        }
+
+        AfterEach {
+            $env:TEMP = $script:savedTemp
+            $env:TMP = $script:savedTmp
+        }
+
+        It 'crea la cartella e punta TEMP/TMP solo dentro la radice del repository' {
+            $state = Use-RepoTempDirectory
+            $expected = Join-Path $script:fakeRoot '.tmp'
+            $state.Path | Should -Be $expected
+            $env:TEMP | Should -Be $expected
+            $env:TMP | Should -Be $expected
+            Should -Invoke New-Item -Times 1 -Exactly
+            Should -Invoke New-Item -Times 0 -Exactly -ParameterFilter {
+                -not ([string]$Path).StartsWith($script:fakeRoot + [System.IO.Path]::DirectorySeparatorChar)
+            }
+        }
+
+        It 'Restore-TempEnvironment rimette i valori originali' {
+            $state = Use-RepoTempDirectory
+            Restore-TempEnvironment -State $state
+            $env:TEMP | Should -Be $script:savedTemp
+            $env:TMP | Should -Be $script:savedTmp
+        }
+
+        It 'Restore-TempEnvironment senza stato (Use-RepoTempDirectory mai arrivato) non cambia nulla' {
+            Restore-TempEnvironment -State $null
+            $env:TEMP | Should -Be $script:savedTemp
+        }
+
+        It 'si ferma se .tmp è un file e non una cartella' {
+            $null = [System.IO.Directory]::CreateDirectory($script:fakeRoot)
+            Set-Content -LiteralPath (Join-Path $script:fakeRoot '.tmp') -Value 'x'
+            { Use-RepoTempDirectory } | Should -Throw -ExpectedMessage '*non è una cartella normale*'
+            $env:TEMP | Should -Be $script:savedTemp
+        }
+    }
+
+    Context 'Clear-RepoTempDirectory' {
+        BeforeEach {
+            $script:fakeRoot = Join-Path $TestDrive "repo-$([guid]::NewGuid().ToString('N'))"
+            $script:outside = Join-Path $TestDrive "outside-$([guid]::NewGuid().ToString('N'))"
+            Mock Get-RepoRoot { $script:fakeRoot }
+            $tmp = Join-Path $script:fakeRoot '.tmp'
+            $null = [System.IO.Directory]::CreateDirectory((Join-Path $tmp 'db/nested'))
+            Set-Content -LiteralPath (Join-Path $tmp 'db/nested/test.db') -Value 'x'
+            Set-Content -LiteralPath (Join-Path $tmp 'cert.pfx') -Value 'x'
+            (Get-Item -LiteralPath (Join-Path $tmp 'cert.pfx')).Attributes = 'ReadOnly'
+            $null = [System.IO.Directory]::CreateDirectory($script:outside)
+            Set-Content -LiteralPath (Join-Path $script:outside 'keep.txt') -Value 'x'
+            Set-Content -LiteralPath (Join-Path $script:fakeRoot 'repo-file.txt') -Value 'x'
+        }
+
+        It 'svuota .tmp, lascia la cartella e non tocca nulla fuori' {
+            Clear-RepoTempDirectory
+            $tmp = Join-Path $script:fakeRoot '.tmp'
+            Test-Path -LiteralPath $tmp | Should -BeTrue
+            @(Get-ChildItem -LiteralPath $tmp -Force).Count | Should -Be 0
+            Test-Path -LiteralPath (Join-Path $script:fakeRoot 'repo-file.txt') | Should -BeTrue
+            Test-Path -LiteralPath (Join-Path $script:outside 'keep.txt') | Should -BeTrue
+        }
+
+        It 'rimuove una junction dentro .tmp senza cancellare la destinazione' {
+            $link = Join-Path $script:fakeRoot '.tmp/link'
+            $null = New-Item -ItemType Junction -Path $link -Target $script:outside
+            Clear-RepoTempDirectory
+            Test-Path -LiteralPath $link | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path $script:outside 'keep.txt') | Should -BeTrue
+        }
+
+        It 'non tocca nulla se .tmp è a sua volta una junction' {
+            $tmp = Join-Path $script:fakeRoot '.tmp'
+            Remove-Item -LiteralPath $tmp -Recurse -Force
+            $null = New-Item -ItemType Junction -Path $tmp -Target $script:outside
+            Mock Write-Warning {}
+            Clear-RepoTempDirectory
+            Test-Path -LiteralPath (Join-Path $script:outside 'keep.txt') | Should -BeTrue
+            Should -Invoke Write-Warning -Times 1 -Exactly
+            (Get-Item -LiteralPath $tmp -Force).Delete()
+        }
+
+        It 'con -WhatIf non cancella nulla' {
+            Clear-RepoTempDirectory -WhatIf
+            Test-Path -LiteralPath (Join-Path $script:fakeRoot '.tmp/cert.pfx') | Should -BeTrue
+        }
+    }
+}

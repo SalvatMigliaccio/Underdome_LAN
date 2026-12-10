@@ -7,6 +7,8 @@
     <!-- Piano 009: EF Core + SQLite (SV-02); Design solo per lo strumento dotnet-ef, non finisce nell'output. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <!-- Piano 008: DPAPI per i segreti del server (MN-03), usato solo tramite ISecretProtector. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Underdome.Contracts\Underdome.Contracts.csproj" />

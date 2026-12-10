@@ -34,6 +34,48 @@ public sealed class TransportSecurityRulesTests
         },
         { "HTTP maiuscolo", ["Kestrel:Endpoints:Loud:Url=HTTP://localhost:5000"], ["SC-13: endpoint HTTP non ammesso: Loud"] },
         { "HTTPS maiuscolo", ["Kestrel:Endpoints:Loud:Url=HTTPS://localhost:5443"], [] },
+
+        // R4 (piano 008, criterio 9): in SelfSigned (anche se Tls:Mode manca) nessun certificato dalla configurazione.
+        {
+            "R4 Kestrel:Certificates",
+            ["Kestrel:Endpoints:Https:Url=https://localhost:5443", "Kestrel:Certificates:Default:Path=c:/x.pfx"],
+            ["SC-13: in Tls:Mode=SelfSigned la sezione Kestrel:Certificates non e' ammessa"]
+        },
+        {
+            "R4 Kestrel:Certificates esplicito",
+            ["Tls:Mode=SelfSigned", "Kestrel:Endpoints:Https:Url=https://localhost:5443", "Kestrel:Certificates:Default:Subject=localhost"],
+            ["SC-13: in Tls:Mode=SelfSigned la sezione Kestrel:Certificates non e' ammessa"]
+        },
+        {
+            "R4 certificato dell'endpoint",
+            ["Kestrel:Endpoints:Https:Url=https://localhost:5443", "Kestrel:Endpoints:Https:Certificate:Path=c:/x.pfx"],
+            ["SC-13: in Tls:Mode=SelfSigned il certificato dell'endpoint Https non e' ammesso"]
+        },
+        {
+            "R4 certificato SNI",
+            ["Kestrel:Endpoints:Https:Url=https://localhost:5443", "Kestrel:Endpoints:Https:Sni:tablet:Certificate:Path=c:/x.pfx"],
+            ["SC-13: in Tls:Mode=SelfSigned i certificati SNI dell'endpoint Https non sono ammessi"]
+        },
+        {
+            "R4 SslProtocols in EndpointDefaults",
+            ["Kestrel:Endpoints:Https:Url=https://localhost:5443", "Kestrel:EndpointDefaults:SslProtocols:0=Tls11"],
+            ["SC-13: in Tls:Mode=SelfSigned Kestrel:EndpointDefaults:SslProtocols non e' ammesso"]
+        },
+        {
+            "R4 SslProtocols dell'endpoint",
+            ["Kestrel:Endpoints:Https:Url=https://localhost:5443", "Kestrel:Endpoints:Https:SslProtocols:0=Tls"],
+            ["SC-13: in Tls:Mode=SelfSigned SslProtocols dell'endpoint Https non e' ammesso"]
+        },
+        {
+            "R4 SslProtocols SNI",
+            ["Kestrel:Endpoints:Https:Url=https://localhost:5443", "Kestrel:Endpoints:Https:Sni:tablet:SslProtocols:0=Tls11"],
+            ["SC-13: in Tls:Mode=SelfSigned SslProtocols dell'endpoint Https non e' ammesso"]
+        },
+        {
+            "R4 non si applica a DevelopmentCertificate",
+            ["Tls:Mode=DevelopmentCertificate", "Kestrel:Endpoints:Https:Url=https://localhost:5443", "Kestrel:Endpoints:Https:Certificate:Path=c:/x.pfx"],
+            []
+        },
     };
 
     [Theory]

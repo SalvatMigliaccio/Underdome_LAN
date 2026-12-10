@@ -21,11 +21,21 @@ internal static partial class HostingLog
         Message = "SC-13: il server ascolta su indirizzi non HTTPS ({Addresses}); arresto.")]
     public static partial void InsecureAddressBound(ILogger logger, IEnumerable<string> addresses);
 
+    // Req: D-30 - il componente che ha interrotto l'avvio ha gia' registrato la causa con il proprio EventId.
+    [LoggerMessage(EventId = 1004, EventName = "StartupAborted", Level = LogLevel.Error,
+        Message = "Avvio interrotto: codice di uscita {ExitCode} (la causa e' nell'evento Critical precedente).")]
+    public static partial void StartupAborted(ILogger logger, int exitCode);
+
     [LoggerMessage(EventId = 1010, EventName = "DataDirectoryCreated", Level = LogLevel.Information,
         Message = "Cartella dei dati creata: {Path} (ACL ristretta: {RestrictAcl}).")]
     public static partial void DataDirectoryCreated(ILogger logger, string path, bool restrictAcl);
 
     [LoggerMessage(EventId = 1011, EventName = "DataDirectoryAclTooOpen", Level = LogLevel.Warning,
-        Message = "La cartella dei dati {Path} e' leggibile da Users, Authenticated Users o Everyone: restringi l'ACL (SC-13).")]
+        Message = "La cartella dei dati {Path} e' leggibile da Users, Authenticated Users o Everyone: restringi l'ACL (SC-13). Ammesso solo in Development.")]
     public static partial void DataDirectoryAclTooOpen(ILogger logger, string path);
+
+    // Req: SC-13, D-31 - fuori da Development una cartella dei dati leggibile da gruppi ampi blocca l'avvio.
+    [LoggerMessage(EventId = 1012, EventName = "DataDirectoryAclRejected", Level = LogLevel.Critical,
+        Message = "La cartella dei dati {Path} e' leggibile da Users, Authenticated Users o Everyone: il server non parte (SC-13, D-31). Restringi l'ACL (guida di installazione, passo 6).")]
+    public static partial void DataDirectoryAclRejected(ILogger logger, string path);
 }

@@ -26,6 +26,130 @@ function Get-RepoRoot {
     (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 }
 
+function Get-RepoTempDirectoryPath {
+    <#
+    .SYNOPSIS
+      Percorso della cartella dei temporanei delle corse: <radice del repository>\.tmp.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    Join-Path (Get-RepoRoot) '.tmp'
+}
+
+function Use-RepoTempDirectory {
+    <#
+    .SYNOPSIS
+      Crea <radice del repository>\.tmp e vi punta TEMP e TMP, solo per il processo corrente.
+    .DESCRIPTION
+      Cambia solo $env:TEMP e $env:TMP del processo dello script: li ereditano i processi figli
+      (dotnet test, npm, Pester), mentre le variabili di utente e di sistema restano invariate.
+      Restituisce i valori originali, da passare a Restore-TempEnvironment in un blocco finally.
+      Serve a non riempire il disco di sistema con database, certificati e cartelle dei test
+      (piano 004, §11).
+    .EXAMPLE
+      $tempState = Use-RepoTempDirectory
+      try { dotnet test } finally { Restore-TempEnvironment -State $tempState }
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param()
+    $path = Get-RepoTempDirectoryPath
+    if (Test-Path -LiteralPath $path) {
+        $item = Get-Item -LiteralPath $path -Force
+        if (-not $item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+            throw "'$path' esiste ma non è una cartella normale (file o collegamento): rimuovilo a mano."
+        }
+    }
+    else {
+        $null = New-Item -ItemType Directory -Path $path -Force
+    }
+    $state = [pscustomobject]@{
+        Path         = $path
+        OriginalTemp = $env:TEMP
+        OriginalTmp  = $env:TMP
+    }
+    $env:TEMP = $path
+    $env:TMP = $path
+    Write-Verbose "TEMP e TMP del processo: $path"
+    $state
+}
+
+function Restore-TempEnvironment {
+    <#
+    .SYNOPSIS
+      Rimette TEMP e TMP del processo ai valori salvati da Use-RepoTempDirectory.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][AllowNull()][pscustomobject]$State)
+    if ($null -eq $State) { return }
+    # Assegnare $null a una variabile d'ambiente la rimuove dal processo (se all'inizio non c'era).
+    $env:TEMP = $State.OriginalTemp
+    $env:TMP = $State.OriginalTmp
+}
+
+function Remove-RepoTempItem {
+    <#
+    .SYNOPSIS
+      Cancella un elemento di .tmp senza mai seguire collegamenti (junction o link simbolici).
+    .DESCRIPTION
+      Un collegamento viene rimosso come tale, senza toccare la destinazione, che può stare fuori
+      dal repository. Le cartelle normali si svuotano ricorsivamente con la stessa regola.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)][System.IO.FileSystemInfo]$Item)
+    if (-not $PSCmdlet.ShouldProcess($Item.FullName, 'Cancellazione')) { return }
+    if ($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        $Item.Delete()
+        return
+    }
+    if ($Item -is [System.IO.DirectoryInfo]) {
+        foreach ($child in @($Item.EnumerateFileSystemInfos())) {
+            Remove-RepoTempItem -Item $child
+        }
+        $Item.Delete()
+        return
+    }
+    $Item.Attributes = [System.IO.FileAttributes]::Normal
+    $Item.Delete()
+}
+
+function Clear-RepoTempDirectory {
+    <#
+    .SYNOPSIS
+      Svuota <radice del repository>\.tmp senza cancellare nulla fuori da quella cartella.
+    .DESCRIPTION
+      Cancella solo il contenuto di .tmp (la cartella resta). I collegamenti dentro .tmp si
+      rimuovono senza seguirli. Se .tmp è a sua volta un collegamento non tocca nulla.
+      Non lancia eccezioni: gli elementi ancora in uso (per esempio da un processo rimasto vivo)
+      restano e vengono segnalati con un avviso, così il blocco finally che la chiama non cambia
+      l'esito della corsa.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+    $path = Get-RepoTempDirectoryPath
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    $directory = Get-Item -LiteralPath $path -Force
+    if (-not $directory.PSIsContainer -or ($directory.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+        Write-Warning "'$path' non è una cartella normale: non viene svuotata."
+        return
+    }
+    if (-not $PSCmdlet.ShouldProcess($path, 'Svuotamento della cartella dei temporanei')) { return }
+    $left = 0
+    foreach ($child in @($directory.EnumerateFileSystemInfos())) {
+        try {
+            Remove-RepoTempItem -Item $child
+        }
+        catch {
+            $left++
+            Write-Verbose "Non cancellato: $($child.FullName) ($($_.Exception.Message))"
+        }
+    }
+    if ($left -gt 0) {
+        Write-Warning "${left} elementi in '$path' non sono stati cancellati (forse in uso): verranno ripuliti alla prossima corsa."
+    }
+}
+
 function Invoke-Native {
     <#
     .SYNOPSIS

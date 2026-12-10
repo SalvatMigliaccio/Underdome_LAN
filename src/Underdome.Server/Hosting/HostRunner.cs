@@ -7,6 +7,9 @@ namespace Underdome.Server.Hosting;
 /// <summary>
 /// Esegue l'host e traduce gli errori di avvio in codici di uscita (piano 007, par. 5.5):
 /// 0 uscita normale, 1 errore non gestito, 2 porta occupata, 3 configurazione non valida.
+/// Se chi ha rilevato l'errore ha gia' impostato un codice in <see cref="HostExitState"/> (D-30: database,
+/// certificati, ACL), quel codice vale anche quando l'avvio termina con un'eccezione: il componente ha gia'
+/// scritto il proprio evento Critical, qui si aggiunge solo l'evento 1004 con il codice.
 /// </summary>
 // Req: SV-05, SV-01 - con un codice diverso da 0 il Gestore servizi riprova (Q09).
 public static class HostRunner
@@ -26,6 +29,12 @@ public static class HostRunner
             try
             {
                 await app.StartAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception) when (exitState.ExitCode != HostExitCodes.Success)
+            {
+                // Req: D-30 - nessun 1002: la causa e' nell'evento del componente che ha interrotto l'avvio.
+                HostingLog.StartupAborted(logger, exitState.ExitCode);
+                return exitState.ExitCode;
             }
             catch (Exception ex) when (IsAddressInUse(ex))
             {

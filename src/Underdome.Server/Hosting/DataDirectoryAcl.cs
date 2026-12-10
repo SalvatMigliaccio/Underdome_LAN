@@ -54,9 +54,12 @@ public static class DataDirectoryAcl
         new DirectoryInfo(path).Create(security);
     }
 
-    /// <summary>Vero se l'ACL concede lettura a Users, Authenticated Users o Everyone.</summary>
+    /// <summary>Vero se l'ACL (esplicita o ereditata) della cartella o del file concede lettura a Users,
+    /// Authenticated Users o Everyone.</summary>
+    // Req: SC-13, D-31 - vale anche per i file .dpapi: con DPAPI LocalMachine chi legge il file ha la chiave.
     public static bool GrantsReadToBroadGroups(string path)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var broad = new[]
         {
             new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
@@ -64,8 +67,10 @@ public static class DataDirectoryAcl
             new SecurityIdentifier(WellKnownSidType.WorldSid, null),
         };
 
-        var rules = new DirectoryInfo(path).GetAccessControl()
-            .GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier));
+        FileSystemSecurity security = File.Exists(path)
+            ? new FileInfo(path).GetAccessControl()
+            : new DirectoryInfo(path).GetAccessControl();
+        var rules = security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier));
 
         foreach (FileSystemAccessRule rule in rules)
         {

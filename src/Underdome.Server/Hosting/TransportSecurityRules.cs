@@ -51,8 +51,54 @@ public static class TransportSecurityRules
             errors.Add("SC-13: nessun endpoint HTTPS configurato");
         }
 
+        // R4 (piano 008): in Tls:Mode=SelfSigned nessun certificato dalla configurazione; eviterebbe il
+        // certificato generato e porterebbe password nei file. Si controlla solo l'esistenza delle sezioni.
+        if (!IsDevelopmentCertificateMode(configuration))
+        {
+            if (configuration.GetSection(CertificatesSection).Exists())
+            {
+                errors.Add($"SC-13: in Tls:Mode=SelfSigned la sezione {CertificatesSection} non e' ammessa");
+            }
+
+            // Le versioni di TLS le fissa il server (1.2 e 1.3): dalla configurazione si potrebbero riaprire
+            // protocolli deboli (correzione 3 della revisione del piano 008).
+            if (configuration.GetSection(EndpointDefaultsSection + ":SslProtocols").Exists())
+            {
+                errors.Add($"SC-13: in Tls:Mode=SelfSigned {EndpointDefaultsSection}:SslProtocols non e' ammesso");
+            }
+
+            foreach (var endpoint in configuration.GetSection(EndpointsSection).GetChildren())
+            {
+                if (endpoint.GetSection("Certificate").Exists())
+                {
+                    errors.Add($"SC-13: in Tls:Mode=SelfSigned il certificato dell'endpoint {endpoint.Key} non e' ammesso");
+                }
+
+                // Anche i certificati per nome (SNI) sostituirebbero quello generato.
+                if (endpoint.GetSection("Sni").GetChildren().Any(sni => sni.GetSection("Certificate").Exists()))
+                {
+                    errors.Add($"SC-13: in Tls:Mode=SelfSigned i certificati SNI dell'endpoint {endpoint.Key} non sono ammessi");
+                }
+
+                if (endpoint.GetSection("SslProtocols").Exists()
+                    || endpoint.GetSection("Sni").GetChildren().Any(sni => sni.GetSection("SslProtocols").Exists()))
+                {
+                    errors.Add($"SC-13: in Tls:Mode=SelfSigned SslProtocols dell'endpoint {endpoint.Key} non e' ammesso");
+                }
+            }
+        }
+
         return errors;
     }
+
+    public const string CertificatesSection = "Kestrel:Certificates";
+
+    public const string EndpointDefaultsSection = "Kestrel:EndpointDefaults";
+
+    /// <summary>Vero solo con <c>Tls:Mode=DevelopmentCertificate</c>; un valore mancante vale <c>SelfSigned</c>.
+    /// Che la modalita' di sviluppo sia ammessa solo in Development lo controlla <c>TlsOptionsValidator</c>.</summary>
+    private static bool IsDevelopmentCertificateMode(IConfiguration configuration)
+        => string.Equals(configuration["Tls:Mode"]?.Trim(), "DevelopmentCertificate", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Lo schema dell'indirizzo e' <c>https</c>, senza distinzione di maiuscole.</summary>
     public static bool IsHttps(string address)

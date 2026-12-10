@@ -3,8 +3,9 @@ namespace Underdome.Server.Persistence;
 /// <summary>Messaggi di log della persistenza (EventId 1020-1029). Mai segreti nei parametri.</summary>
 internal static partial class PersistenceLog
 {
-    [LoggerMessage(EventId = 1020, EventName = "DatabaseInitializationFailed", Level = LogLevel.Error,
-        Message = "Inizializzazione del database {DatabaseFile} fallita: il server non parte (SV-02).")]
+    // Req: D-30 - EventId proprio e codice di uscita 3 (non 1002 "configurazione non valida").
+    [LoggerMessage(EventId = 1020, EventName = "DatabaseInitializationFailed", Level = LogLevel.Critical,
+        Message = "Inizializzazione del database {DatabaseFile} fallita: il server non parte (SV-02, codice di uscita 3).")]
     public static partial void DatabaseInitializationFailed(ILogger logger, string databaseFile, Exception exception);
 
     [LoggerMessage(EventId = 1021, EventName = "PreMigrationBackupCreated", Level = LogLevel.Information,

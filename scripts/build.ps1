@@ -12,6 +12,8 @@
     6. lint, controllo dei tipi e formattazione del web (Q23);
     7. build del web.
   Funziona da qualunque cartella corrente: lavora sempre dalla radice del repository.
+  I file temporanei (TEMP e TMP del processo e dei processi figli) vanno in <radice>\.tmp
+  (Use-RepoTempDirectory in common.ps1); la cartella la svuotano test.ps1 e ci.ps1.
 .PARAMETER Configuration
   Configurazione .NET: Debug o Release (predefinita).
 .PARAMETER Clean
@@ -32,8 +34,10 @@ $PSNativeCommandUseErrorActionPreference = $true
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+$tempState = $null
 Push-Location -LiteralPath (Get-RepoRoot)
 try {
+    $tempState = Use-RepoTempDirectory
     Write-Host '==> Controllo dei prerequisiti' -ForegroundColor Cyan
     Assert-Tool -Name dotnet
     Assert-Tool -Name node
@@ -76,4 +80,5 @@ catch {
 }
 finally {
     Pop-Location
+    Restore-TempEnvironment -State $tempState
 }

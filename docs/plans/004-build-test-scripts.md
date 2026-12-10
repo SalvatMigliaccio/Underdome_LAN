@@ -219,3 +219,10 @@ Domande trasversali (Q01..Q10, Q25) nel piano 001.
 - **`pwsh -NoProfile -File ./scripts/ci.ps1`**: codice 0, `CI locale: OK`. xUnit 6/6 (3 progetti × 2), Vitest 20/20 (6 file), PSScriptAnalyzer nessun problema, Pester 52 passati, 0 falliti, 0 saltati. Criteri 2 e 3 ora da riverificare da `qa-engineer`; il 12 resta dopo il commit dell'utente.
 
 **Stato finale: `chiuso` (2026-12-10).** CI locale verde nel repository e su un clone pulito (`ci.ps1`: 6 xUnit, 20 Vitest, 52 Pester, PSScriptAnalyzer senza problemi).
+
+`modifica` (2026-12-10, `lockdown-engineer`, approvata dall'utente): temporanei delle corse fuori dal disco di sistema.
+- `scripts/common.ps1`: `Use-RepoTempDirectory` crea `<radice>\.tmp` (ricavata da `Get-RepoRoot`, nessun percorso fisso) e imposta `$env:TEMP`/`$env:TMP` solo per il processo dello script e i suoi figli (`dotnet test`, `npm`, Pester); `Restore-TempEnvironment` rimette i valori originali; `Clear-RepoTempDirectory` svuota solo il contenuto di `.tmp` senza seguire junction o link simbolici e senza lanciare eccezioni (gli elementi in uso restano, con un avviso). Nessuna variabile di utente o di sistema viene toccata.
+- `build.ps1`, `test.ps1`, `ci.ps1` usano la funzione e ripristinano TEMP/TMP nel `finally`; `test.ps1` e `ci.ps1` svuotano `.tmp` nel `finally`, anche con test falliti. `dev.ps1` no: i processi che avvia vivono più dello script, quindi non c'è un momento sicuro per svuotare `.tmp` o ripristinare TEMP.
+- `.gitignore`: `.tmp/` prima di `!*.example`.
+- Test Pester (AST e Mock, nessuno script eseguito): i tre script chiamano la funzione e ripristinano nel `finally`; `test.ps1`/`ci.ps1` svuotano nel `finally`; la funzione crea e punta TEMP/TMP solo dentro la radice; lo svuotamento non tocca file fuori da `.tmp` né la destinazione di una junction; nessuno script contiene lettere di unità fisse, `SetEnvironmentVariable` o `setx`.
+- Limite noto: processi che restano vivi dopo la corsa (per esempio il server di compilazione `VBCSCompiler`, avviato durante la corsa) mantengono TEMP su `.tmp`; i loro file eventualmente in uso si ripuliscono alla corsa successiva.

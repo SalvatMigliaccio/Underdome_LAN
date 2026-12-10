@@ -16,6 +16,7 @@ description: Comandi di build e test, struttura dei progetti, convenzioni di cod
 ./scripts/dev.ps1       # server + vite dev di panel e client-ui, una finestra ciascuno (-Only per uno solo, -WhatIf)
 ```
 Funzioni comuni in `scripts/common.ps1` (`Invoke-Native`, `Assert-Tool`, …). Gli script si fermano al primo errore ed escono con codice ≠ 0; non installano nulla: se manca uno strumento lo dicono.
+I temporanei dei test (database, certificati, cartelle) stanno in `.tmp/` nella radice del repository quando si usano `build.ps1`, `test.ps1` e `ci.ps1` (`Use-RepoTempDirectory`; `test.ps1` e `ci.ps1` la svuotano alla fine); i test lanciati da VS Code o con `dotnet test` diretto usano il `%TEMP%` di sistema.
 
 ## .NET
 - `Directory.Build.props`: `TargetFramework net10.0` (Agent: `net10.0-windows`; Shell: `net10.0-windows` con `UseWPF`), `Nullable enable`, `TreatWarningsAsErrors true`, `AnalysisLevel latest`, `ImplicitUsings enable`.

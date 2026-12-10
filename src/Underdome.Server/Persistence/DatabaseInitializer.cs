@@ -1,7 +1,7 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
+using Underdome.Server.Hosting;
 using Underdome.Server.Persistence.Seed;
 
 namespace Underdome.Server.Persistence;
@@ -10,26 +10,32 @@ namespace Underdome.Server.Persistence;
 /// Avvio del database (piano 009, par. 5.5), in <c>StartingAsync</c> dopo <c>DataDirectoryInitializer</c>
 /// e prima che Kestrel apra la porta: cartella, copia <c>VACUUM INTO</c> se ci sono migrazioni da
 /// applicare a un file esistente (Q19), migrazioni (mai <c>EnsureCreated</c>), WAL, seed su database vuoto (Q20).
-/// Ogni errore ferma l'avvio: <c>HostRunner</c> esce con codice 3 e il server non parte con un database
-/// non aggiornato.
+/// Ogni errore ferma l'avvio (D-30): log Critical 1020, codice 3 in <see cref="HostExitState"/> e
+/// <see cref="StartupAbortedException"/>; il server non parte con un database non aggiornato.
+/// Il pool delle connessioni si svuota all'arresto, quando l'avvio fallisce qui e anche quando fallisce
+/// dopo (porta occupata, ...): in quel caso <c>StoppedAsync</c> non viene chiamato, ma il contenitore
+/// chiama <see cref="Dispose"/> quando <c>HostRunner</c> libera l'host.
 /// </summary>
-// Req: SV-02, NF-04, NF-09
-internal sealed class DatabaseInitializer : IHostedLifecycleService
+// Req: SV-02, NF-04, NF-09, D-30
+internal sealed class DatabaseInitializer : IHostedLifecycleService, IDisposable
 {
     private readonly IServiceScopeFactory _scopes;
     private readonly DatabaseLocation _location;
     private readonly TimeProvider _time;
+    private readonly HostExitState _exitState;
     private readonly ILogger<DatabaseInitializer> _logger;
 
     public DatabaseInitializer(
         IServiceScopeFactory scopes,
         DatabaseLocation location,
         TimeProvider time,
+        HostExitState exitState,
         ILogger<DatabaseInitializer> logger)
     {
         _scopes = scopes;
         _location = location;
         _time = time;
+        _exitState = exitState;
         _logger = logger;
     }
 
@@ -46,12 +52,9 @@ internal sealed class DatabaseInitializer : IHostedLifecycleService
             // L'host non partira': StoppedAsync non verra' chiamato, il file va liberato subito.
             ClearPool();
 
-            // HostRunner (piano 007) traduce OptionsValidationException nel codice di uscita 3
-            // ("configurazione non valida") con log Critical 1002: il servizio non parte.
-            throw new OptionsValidationException(
-                nameof(DatabaseOptions),
-                typeof(DatabaseOptions),
-                [$"SV-02: database non inizializzato ({ex.GetType().Name}): {ex.Message}"]);
+            // Req: D-30 - codice 3 impostato qui, con l'EventId 1020: HostRunner non scrive 1002.
+            _exitState.Fail(HostExitCodes.InvalidConfiguration);
+            throw new StartupAbortedException($"SV-02: database non inizializzato ({ex.GetType().Name})");
         }
     }
 
@@ -127,6 +130,10 @@ internal sealed class DatabaseInitializer : IHostedLifecycleService
         ClearPool();
         return Task.CompletedTask;
     }
+
+    /// <summary>Chiamato dal contenitore al Dispose dell'host, anche se l'avvio e' fallito dopo questo
+    /// servizio (porta occupata, certificati): nessun file del database resta aperto.</summary>
+    public void Dispose() => ClearPool();
 
     // Chiude le connessioni del pool: SQLite fa il checkpoint del WAL e il file resta libero.
     private void ClearPool()

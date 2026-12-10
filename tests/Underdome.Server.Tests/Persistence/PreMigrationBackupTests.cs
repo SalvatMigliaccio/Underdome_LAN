@@ -63,8 +63,10 @@ public sealed class PreMigrationBackupTests : IDisposable
         await using (var factory = SharedFactory())
         {
             var ex = Assert.Throws<HostStartupFailedException>(() => factory.Services);
-            var record = Assert.Single(ex.Records);
-            Assert.Equal(1002, record.Id.Id);
+            // Req: D-30 - EventId proprio del database (1020) e 1004 di HostRunner, niente 1002.
+            Assert.DoesNotContain(ex.Records, r => r.Id.Id == 1002);
+            var record = Assert.Single(ex.Records, r => r.Level == LogLevel.Critical);
+            Assert.Equal(1020, record.Id.Id);
             Assert.Contains("SV-02", record.Message, StringComparison.Ordinal);
         }
 
@@ -83,13 +85,16 @@ public sealed class PreMigrationBackupTests : IDisposable
         await using var factory = SharedFactory();
 
         var ex = Assert.Throws<HostStartupFailedException>(() => factory.Services);
-        Assert.Contains(ex.Records, r => r.Id.Id == 1002 && r.Message.Contains("SV-02", StringComparison.Ordinal));
+        Assert.Contains(ex.Records, r => r.Id.Id == 1020 && r.Message.Contains("SV-02", StringComparison.Ordinal));
+        Assert.DoesNotContain(ex.Records, r => r.Id.Id == 1002);
     }
 
     [Fact]
     [Trait("Req", "SV-02")]
     public async Task HostRunner_CorruptedDatabaseFile_ReturnsExitCode3()
     {
+        // D-31: fuori da Development la cartella dei dati deve avere l'ACL ristretta (anche con TEMP su D:).
+        DataDirectoryAcl.CreateRestricted(_root);
         Directory.CreateDirectory(Path.GetDirectoryName(DatabaseFile)!);
         await File.WriteAllBytesAsync(DatabaseFile, "non e' un database SQLite, solo testo"u8.ToArray(), TestContext.Current.CancellationToken);
         var logs = new FakeLogCollector();
@@ -104,7 +109,7 @@ public sealed class PreMigrationBackupTests : IDisposable
             ["Service:Name"] = "UnderdomeServerTest",
             ["Kestrel:Endpoints:Https:Url"] = "https://127.0.0.1:0",
             ["Storage:DataDirectory"] = _root,
-            ["Storage:RestrictAcl"] = "false",
+            ["Storage:RestrictAcl"] = "true",
             ["Storage:DatabaseFile"] = "db\\underdome.db",
             ["Storage:SeedFile"] = "seed.json",
             ["Backup:LocalDirectory"] = "backups",
@@ -118,8 +123,9 @@ public sealed class PreMigrationBackupTests : IDisposable
         var exitCode = await HostRunner.RunAsync(app, TestContext.Current.CancellationToken);
 
         Assert.Equal(HostExitCodes.InvalidConfiguration, exitCode);
-        Assert.Contains(logs.GetSnapshot(), r => r.Id.Id == 1020 && r.Level == LogLevel.Error);
-        Assert.Contains(logs.GetSnapshot(), r => r.Id.Id == 1002 && r.Level == LogLevel.Critical);
+        Assert.Contains(logs.GetSnapshot(), r => r.Id.Id == 1020 && r.Level == LogLevel.Critical);
+        Assert.Contains(logs.GetSnapshot(), r => r.Id.Id == 1004 && r.Message.Contains('3', StringComparison.Ordinal));
+        Assert.DoesNotContain(logs.GetSnapshot(), r => r.Id.Id == 1002);
     }
 
     private UnderdomeServerFactory SharedFactory()

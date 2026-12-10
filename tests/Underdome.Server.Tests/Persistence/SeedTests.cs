@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Underdome.Contracts.Stations;
 using Underdome.Domain.Stations;
 using Underdome.Server.Persistence;
@@ -120,10 +121,13 @@ public sealed class SeedTests : IDisposable
 
         var ex = Assert.Throws<HostStartupFailedException>(() => factory.Services);
 
-        var record = Assert.Single(ex.Records);
-        Assert.Equal(1002, record.Id.Id); // HostRunner: configurazione non valida, codice di uscita 3
-        Assert.Contains("seed.json non valido", record.Message, StringComparison.Ordinal);
-        Assert.Contains(expected, record.Message, StringComparison.Ordinal);
+        // Req: D-30 - errore del database: Critical 1020 con la causa, poi 1004 di HostRunner; niente 1002.
+        Assert.DoesNotContain(ex.Records, r => r.Id.Id == 1002);
+        var record = Assert.Single(ex.Records, r => r.Id.Id == 1020);
+        Assert.Equal(LogLevel.Critical, record.Level);
+        Assert.Contains("seed.json non valido", record.Exception!.Message, StringComparison.Ordinal);
+        Assert.Contains(expected, record.Exception.Message, StringComparison.Ordinal);
+        Assert.Contains(ex.Records, r => r.Id.Id == 1004);
     }
 
     [Fact]

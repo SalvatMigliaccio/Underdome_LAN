@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Underdome.Server.Hosting;
+using Underdome.Server.Tests.Support;
 
 namespace Underdome.Server.Tests.Hosting;
 
@@ -71,21 +72,49 @@ public sealed class DataPathsTests : IDisposable
 
     [Fact]
     [Trait("Req", "SC-13")]
-    public void EnsureCreated_ExistingReadableByUsers_LogsWarningAndKeepsAcl()
+    [Trait("Req", "D-31")]
+    public void EnsureCreated_DevelopmentExistingReadableByUsers_LogsWarningAndKeepsAcl()
     {
-        var target = Path.Combine(_root, "open");
-        var directory = Directory.CreateDirectory(target);
-        var security = directory.GetAccessControl();
-        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-        security.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.Read, AccessControlType.Allow));
-        directory.SetAccessControl(security);
-        var paths = Create(target, restrictAcl: true);
+        var target = CreateReadableByUsers("open-dev");
+        var paths = Create(target, restrictAcl: true, TestHostEnvironment.Development);
 
         paths.EnsureCreated();
 
         var record = Assert.Single(_logs.GetSnapshot(), r => r.Id.Id == 1011);
         Assert.Equal(LogLevel.Warning, record.Level);
         Assert.True(DataDirectoryAcl.GrantsReadToBroadGroups(target), "l'ACL esistente non va modificata");
+    }
+
+    [Fact]
+    [Trait("Req", "SC-13")]
+    [Trait("Req", "D-31")]
+    public void EnsureCreated_ProductionExistingReadableByUsers_LogsCriticalAndThrows()
+    {
+        // D-31: fuori da Development il Warning 1011 del piano 007 diventa errore (Critical 1012).
+        var target = CreateReadableByUsers("open-prod");
+        var paths = Create(target, restrictAcl: true, TestHostEnvironment.Production);
+
+        Assert.Throws<DataDirectoryAclException>(paths.EnsureCreated);
+
+        var record = Assert.Single(_logs.GetSnapshot(), r => r.Id.Id == 1012);
+        Assert.Equal(LogLevel.Critical, record.Level);
+        Assert.Equal("DataDirectoryAclRejected", record.Id.Name);
+        Assert.DoesNotContain(_logs.GetSnapshot(), r => r.Id.Id == 1011);
+        Assert.True(DataDirectoryAcl.GrantsReadToBroadGroups(target), "l'ACL esistente non va modificata");
+    }
+
+    [Fact]
+    [Trait("Req", "D-31")]
+    public void GrantsReadToBroadGroups_FileReadableByUsers_IsTrue()
+    {
+        DataDirectoryAcl.CreateRestricted(_root);
+        var file = Path.Combine(_root, "segreto.dpapi");
+        File.WriteAllBytes(file, [1, 2, 3]);
+        Assert.False(DataDirectoryAcl.GrantsReadToBroadGroups(file));
+
+        AclHelpers.GrantUsersRead(file);
+
+        Assert.True(DataDirectoryAcl.GrantsReadToBroadGroups(file));
     }
 
     [Fact]
@@ -124,8 +153,17 @@ public sealed class DataPathsTests : IDisposable
         Assert.Equal(expected, StorageOptions.HasAbsoluteDataDirectory(new StorageOptions { DataDirectory = value }));
     }
 
-    private DataPaths Create(string directory, bool restrictAcl)
+    private string CreateReadableByUsers(string name)
+    {
+        var target = Path.Combine(_root, name);
+        Directory.CreateDirectory(target);
+        AclHelpers.GrantUsersRead(target);
+        return target;
+    }
+
+    private DataPaths Create(string directory, bool restrictAcl, TestHostEnvironment? environment = null)
         => new(
             Options.Create(new StorageOptions { DataDirectory = directory, RestrictAcl = restrictAcl }),
+            environment ?? TestHostEnvironment.Production,
             new FakeLogger<DataPaths>(_logs));
 }

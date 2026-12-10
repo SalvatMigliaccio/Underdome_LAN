@@ -103,6 +103,23 @@ public sealed class HostRunnerTests : IDisposable
         Assert.Equal(LogLevel.Critical, record.Level);
     }
 
+    [Fact]
+    [Trait("Req", "D-30")]
+    [Trait("Req", "SV-01")]
+    public async Task RunAsync_ComponentSetsExitCodeAndThrows_ReturnsThatCodeWithout1002Or1000()
+    {
+        // D-30: chi rileva l'errore imposta il codice e scrive il proprio evento; HostRunner lo rispetta.
+        var app = BuildApp("https://127.0.0.1:0", configure: b => b.Services.AddHostedService<AbortingService>());
+
+        var exitCode = await HostRunner.RunAsync(app, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HostExitCodes.InvalidConfiguration, exitCode);
+        var record = Assert.Single(_logs.GetSnapshot(), r => r.Id.Id == 1004);
+        Assert.Equal(LogLevel.Error, record.Level);
+        Assert.Equal("StartupAborted", record.Id.Name);
+        Assert.DoesNotContain(_logs.GetSnapshot(), r => r.Id.Id is 1000 or 1002);
+    }
+
     private WebApplication BuildApp(string url, Action<WebApplicationBuilder>? configure = null)
     {
         Directory.CreateDirectory(_root);
@@ -116,7 +133,7 @@ public sealed class HostRunnerTests : IDisposable
             ["Service:Name"] = "UnderdomeServerTest",
             ["Kestrel:Endpoints:Https:Url"] = url,
             ["Storage:DataDirectory"] = Path.Combine(_root, "data"),
-            ["Storage:RestrictAcl"] = "false",
+            ["Storage:RestrictAcl"] = "true",
         });
         builder.Logging.ClearProviders();
         builder.Logging.AddProvider(new FakeLoggerProvider(_logs));
@@ -135,6 +152,17 @@ public sealed class HostRunnerTests : IDisposable
         var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var now = DateTimeOffset.UtcNow;
         return request.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+    }
+
+    private sealed class AbortingService(HostExitState exitState) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            exitState.Fail(HostExitCodes.InvalidConfiguration);
+            throw new StartupAbortedException("errore di prova rilevato dal componente");
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class ThrowingService : IHostedService

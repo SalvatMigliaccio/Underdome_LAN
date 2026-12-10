@@ -11,6 +11,8 @@
     5. Pester su scripts/tests e scripts/lockdown con scripts/PesterConfiguration.psd1,
        risultati in TestResults/pester.xml.
   I test Pester analizzano o simulano gli script, non li eseguono (regola 6 di CLAUDE.md).
+  I file temporanei (TEMP e TMP del processo e dei processi figli) vanno in <radice>\.tmp
+  (Use-RepoTempDirectory in common.ps1); alla fine la cartella si svuota, anche se i test falliscono.
 .PARAMETER Configuration
   Configurazione .NET: Debug o Release (predefinita).
 .PARAMETER NoBuild
@@ -31,8 +33,10 @@ $PSNativeCommandUseErrorActionPreference = $true
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+$tempState = $null
 Push-Location -LiteralPath (Get-RepoRoot)
 try {
+    $tempState = Use-RepoTempDirectory
     Write-Host '==> Controllo dei prerequisiti' -ForegroundColor Cyan
     Assert-Tool -Name dotnet
     Assert-Tool -Name node
@@ -97,4 +101,6 @@ catch {
 }
 finally {
     Pop-Location
+    Clear-RepoTempDirectory
+    Restore-TempEnvironment -State $tempState
 }

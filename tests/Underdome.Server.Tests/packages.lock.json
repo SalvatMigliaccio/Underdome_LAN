@@ -621,6 +621,7 @@
         "dependencies": {
           "Microsoft.EntityFrameworkCore.Sqlite": "[10.0.16, )",
           "Microsoft.Extensions.Hosting.WindowsServices": "[10.0.16, )",
+          "System.Security.Cryptography.ProtectedData": "[10.0.16, )",
           "Underdome.Contracts": "[1.0.0, )",
           "Underdome.Domain": "[1.0.0, )"
         }
@@ -650,6 +651,12 @@
           "Microsoft.Extensions.Logging.EventLog": "10.0.16",
           "System.ServiceProcess.ServiceController": "10.0.16"
         }
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "OQ//5KAkMYVd4qboo5sUKfYZW+BDprAgx7wzLNBkNXB1+hmh8u0GIglDwakZ2rEDUHpczbIipqlIfNscAPV2tw=="
       }
     }
   }

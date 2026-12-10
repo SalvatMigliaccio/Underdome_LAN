@@ -1,5 +1,6 @@
-// Copia questo file in appsettings.Local.json (ignorato da git), accanto all'eseguibile,
-// solo se devi cambiare porta o cartelle. Sovrascrive appsettings.json e appsettings.<Ambiente>.json.
+// Copia questo file in appsettings.Local.json (ignorato da git), accanto all'eseguibile.
+// Sul tablet serve sempre per Tls:SubjectAlternativeNames (piano 008); il resto solo se devi cambiare
+// porta o cartelle. Sovrascrive appsettings.json e appsettings.<Ambiente>.json.
 // NESSUN SEGRETO IN QUESTO FILE: certificati, token e credenziali stanno cifrati con DPAPI (piano 008, MN-03).
 // Solo HTTPS (SC-13): ogni endpoint in Kestrel:Endpoints deve essere https://; "urls" e
 // ASPNETCORE_URLS/ASPNETCORE_HTTP_PORTS non sono ammessi e il server non parte.
@@ -15,13 +16,34 @@
   // "Storage": {
   //   // Cartella dei dati; ammette variabili d'ambiente e deve essere un percorso assoluto.
   //   "DataDirectory": "D:\\UnderdomeData\\Server",
+  //   // Sempre true fuori da Development (D-31): con false il server non parte.
   //   "RestrictAcl": true,
   //   // Database (relativo a DataDirectory) e dati iniziali (relativo alla cartella dell'eseguibile).
   //   "DatabaseFile": "db\\underdome.db",
   //   "SeedFile": "seed.json"
   // },
+  // Backup giornaliero (piano 015, SV-03). Sul tablet: chiavetta dedicata con etichetta UNDERDOME-BK e
+  // cartella \UnderdomeBackup creata a mano (Q33, Q34). Se la cartella manca o l'etichetta non corrisponde,
+  // il server fa solo la copia locale e crea l'avviso BackupDestinationMissing (uno al giorno).
+  // La chiavetta NON e' cifrata (Q35): va tenuta al sicuro come la cassa.
   // "Backup": {
+  //   "Destination": "E:\\UnderdomeBackup",
+  //   "ExpectedVolumeLabel": "UNDERDOME-BK",
+  //   // Ora del backup (ora di Roma, Server:TimeZone); per il collaudo mettila qualche minuto dopo.
+  //   "DailyAtLocalTime": "05:00",
   //   // Copie locali (anche quella prima delle migrazioni), relativa a DataDirectory.
   //   "LocalDirectory": "backups"
+  // },
+  // Certificato HTTPS generato dal server (piano 008, D-24). OBBLIGATORIO sul tablet: IP fisso e nome
+  // del tablet, cioe' gli indirizzi con cui agenti e telefono raggiungono il server (Q15).
+  // Se cambiano, al riavvio il server rinnova il certificato con la stessa CA (agenti e telefono non cambiano).
+  // OBBLIGATORI anche i vincoli della CA (D-32): subnet della sala (CIDR, senza bit dell'host) e nomi del
+  // tablet; ogni SAN deve starci dentro. Un nome vale anche per i suoi sottodomini. I vincoli si scrivono
+  // nella CA quando nasce: cambiarli dopo richiede una nuova CA (guida, passo 11), il server non parte finche'
+  // CA e configurazione non coincidono.
+  // "Tls": {
+  //   "SubjectAlternativeNames": [ "192.168.1.10", "UNDERDOME-TABLET" ],
+  //   "PermittedSubnets": [ "192.168.1.0/24" ],
+  //   "PermittedDnsNames": [ "UNDERDOME-TABLET" ]
   // }
 }

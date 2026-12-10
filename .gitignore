@@ -36,6 +36,8 @@ appsettings.*.Local.json
 *.key
 *.crt
 *.cer
+# Segreti cifrati con DPAPI (piano 008): legati alla macchina, mai nel repository.
+*.dpapi
 *.snk
 *.jks
 secrets/
@@ -48,6 +50,9 @@ secrets/
 # I file gia' tracciati restano tracciati: decide l'utente se toglierli.
 .claude/agents/
 .claude/skills/
+
+# File temporanei delle corse di build.ps1, test.ps1 e ci.ps1 (piano 004, Use-RepoTempDirectory)
+.tmp/
 
 # Deve restare in fondo: i file *.example vincono sulle regole precedenti
 !*.example

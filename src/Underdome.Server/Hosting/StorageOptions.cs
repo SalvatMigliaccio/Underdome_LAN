@@ -14,7 +14,7 @@ public sealed class StorageOptions
     public string DataDirectory { get; set; } = string.Empty;
 
     /// <summary>Se vero, la cartella creata dal server riceve un'ACL ristretta (SYSTEM, Administrators,
-    /// account del servizio) senza ereditarieta'.</summary>
+    /// account del servizio) senza ereditarieta'. <c>false</c> e' ammesso solo in Development (D-31).</summary>
     public bool RestrictAcl { get; set; } = true;
 
     /// <summary>Il percorso con le variabili d'ambiente espanse.</summary>

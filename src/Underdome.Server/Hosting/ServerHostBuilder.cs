@@ -60,6 +60,10 @@ public static class ServerHostBuilder
             .ValidateDataAnnotations()
             .Validate(StorageOptions.HasAbsoluteDataDirectory,
                 "Storage:DataDirectory deve essere un percorso assoluto dopo l'espansione delle variabili d'ambiente.")
+            // Req: SC-13, D-31 - senza ACL ristretta la chiave della CA (DPAPI LocalMachine) e' leggibile da tutti.
+            .Validate<IHostEnvironment>(
+                (storage, environment) => storage.RestrictAcl || environment.IsDevelopment(),
+                "SC-13: Storage:RestrictAcl=false e' ammesso solo nell'ambiente Development (D-31).")
             .ValidateOnStart();
         services.AddSingleton<DataPaths>();
         services.AddHostedService<DataDirectoryInitializer>();

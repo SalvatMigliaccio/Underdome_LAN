@@ -9,6 +9,9 @@
     - Client: vite dev del pacchetto @underdome/client-ui.
   Nessuna porta è scritta qui (NF-09): gli URL li mostrano dotnet e Vite nelle loro finestre.
   Avvia solo processi di sviluppo nella sessione dell'utente; con -WhatIf non avvia nulla.
+  Non usa Use-RepoTempDirectory (piano 004, §11): i processi avviati vivono più a lungo dello
+  script, quindi non c'è un momento sicuro per svuotare .tmp né per ripristinare TEMP; il server
+  di sviluppo scrive i suoi dati nella cartella dati configurata, non nei temporanei.
 .PARAMETER Only
   All (predefinito), Server, Panel o Client.
 .EXAMPLE
