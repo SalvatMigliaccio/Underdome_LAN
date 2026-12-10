@@ -13,6 +13,9 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
     <!-- Segreti del server (piano 008, M2 Q01): DPAPI LocalMachine tramite ISecretProtector (MN-03). -->
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+    <!-- Piano 010: client SignalR per FakeAgent dei test e per lo strumento di sviluppo tools/Underdome.FakeAgent
+         (lo usera' anche l'agente in M4). Non e' un riferimento del server. -->
+    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.16" />
     <!-- Test: xUnit v3 su VSTest (dotnet test classico). La serie 4.x di xunit.v3 porta
          Microsoft.Testing.Platform v2, rimandata per Q06: si resta su 3.x. -->
     <PackageVersion Include="xunit.v3" Version="3.2.2" />

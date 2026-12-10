@@ -1,3 +1,5 @@
+using Underdome.Contracts.Agents;
+
 namespace Underdome.Server.Persistence.Entities;
 
 /// <summary>Comando verso l'agente, con id e scadenza (idempotente).</summary>

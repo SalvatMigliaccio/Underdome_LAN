@@ -159,7 +159,27 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 10. Stato
 
-`approvato` (2026-12-10). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q01–Q35), comprese le correzioni alla progettazione Q06 (`AgentRestarted`, D-26), Q28 (`BeginCleanup`, D-27) e Q26 (`Lock`, D-28).
+`implementato, in attesa di qa-engineer` (2026-12-10). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q01–Q35), comprese le correzioni alla progettazione Q06 (`AgentRestarted`, D-26), Q28 (`BeginCleanup`, D-27) e Q26 (`Lock`, D-28).
+
+Note di implementazione (`server-engineer`):
+- Contratti in `src/Underdome.Contracts/Agents/**` e `src/Underdome.Contracts/Stations/ConnectivityState.cs`; `CommandType` del protocollo condiviso con EF Core (`Underdome.Server.Persistence.Entities.Command`).
+- Registrazione, credenziali, autenticazione `AgentToken`, hub `/hubs/agent`, presenza (`StationPresenceTracker`, `StationPresenceService`, `PresenceMonitor`), rivalidazione periodica (`AgentConnectionRevalidator`) e amministrazione (`AgentAdminService`, `AdminCli`, `AdminHost`, `IElevationCheck`) in `src/Underdome.Server/Agents/**` e `src/Underdome.Server/Admin/**`.
+- In `AgentHub.Hello`, con `ProtocolVersion != AgentProtocol.Version`, la chiusura della connessione viene pianificata subito dopo la risposta (`ScheduleAbortAfterResponse`) così SignalR scrive e svuota il frame `HubException("unsupported-protocol")` prima dell'abort del trasporto; eventuali chiamate ripetute sulla stessa connessione vengono abortite subito.
+- In `PresenceMonitor.CheckAsync`, `GoOfflineAsync(..., "timeout")` precede `_connections.Close(...)` così il motivo `"timeout"` nell'avviso `StationOffline` è deterministico rispetto alla disconnessione asincrona.
+- Aggiunto anche `admin stations` nella CLI e lo strumento di collaudo `tools/Underdome.FakeAgent` per il criterio 14 sul tablet/PC pilota (documentati in `docs/guides/server-install.md` §13); aggiornato `docs/04-progettazione-tecnica.md` §4 con `ProtocolVersion`, `ServerLastSequence`, `BeginCleanup` e i payload polimorfici.
+- Test in `tests/Underdome.Server.Tests/Agents/`: `AgentCredentialsTests`, `EnrollmentTests`, `AgentHubAuthTests`, `HelloTests`, `PresenceTests`, `AdminCliTests`, `ContractsSerializationTests`, `AgentSecretsTests`, `FakeAgentToolTests` (più `QaAgentsTests` di `qa-engineer`; supporto in `FakeAgent.cs` e `AgentTestHost.cs`). Criterio 14 (collaudo reale sul tablet/PC pilota) resta da eseguire con l'utente.
+- Correzioni post-verifica QA e `security-reviewer` (2026-12-10):
+  - `AgentsServiceCollectionExtensions`: configurazione di `HubOptions<AgentHub>` da `IConfiguration` senza risolvere `IOptions<AgentOptions>.Value` durante `MapHub`, così `ValidateOnStart` scatta in `HostRunner.RunAsync` con EventId `1002` e codice di uscita `3` (NF-09, D-30).
+  - `tools/Underdome.FakeAgent`: in `CertificateTrust.Validate` separati i tre rami senza short-circuit su `SslPolicyErrors.None` quando `--ca` è impostato (`CustomRootTrust`, `DisableCertificateDownloads = true`, EKU `serverAuth`, verifica `RawDataMemory` della radice); `AllowAutoRedirect = false` in `Program.cs`; `Uri.TryCreate` in `FakeAgentOptions.Parse` (SC-13).
+  - Rate limiting globale multi-IP su `POST /agent/enroll`: aggiunto `Agents:EnrollRateLimit:GlobalPermitLimit` (`25`, validato `>= PermitLimit`) concatenato al limiter per IP tramite `PartitionedRateLimiter.CreateChained` (SC-13, NF-04).
+  - Validazione centralizzata `NetworkFormats.IsValidAgentVersion` (`[A-Za-z0-9._+-]`, 1..32 caratteri) in `EnrollmentService` e `AgentHub.Hello` contro log/console injection (SC-13, NF-06).
+  - `EnrollmentService.TryConsumeCodeAsync` richiede `s.IsEnabled` (postazione disabilitata → `401` senza modifiche); `AgentConnectionRegistry.Register` azzera `previous` nell'`addValueFactory`; `StationPresenceTracker.TryMarkOfflineIfStale` + `StationPresenceService.TryGoOfflineIfStaleAsync` rendono atomica la scadenza/chiusura in `PresenceMonitor`; `AgentHub.ScheduleAbortAfterResponse` rimuove `HelloDoneKey`, cattura anche `ObjectDisposedException`, e `RequireHello` controlla `ClosingKey`.
+
+**Verifica `qa-engineer` (2026-12-10): esito verificato.** Aggiunti 20 casi in `tests/Underdome.Server.Tests/Agents/QaAgentsTests.cs` (tutti verdi, 142/142 test `Agents` verdi). Prove negative sugli eseguibili reali in Release confermate: configurazione `Agents:*` invalida → EventId `1002` e `EXIT_CODE=3`; `Underdome.FakeAgent` con `--server` malformato → `EXIT_CODE=64`. Criteri 1–13 passati; criterio 14 da collaudare sul tablet/PC pilota (guida §13.1).
+
+**Revisione dedicata `security-reviewer` (2026-12-10, Q02): esito approvato** dopo verifica post-correzioni su tutti i 7 rilievi (pinning `--ca` in `FakeAgent`, rate limiting concatenato per-IP + globale, `AgentVersion`, `IsEnabled`, `Register`, `TryMarkOfflineIfStale`, `ClosingKey`).
+
+**Stato finale: `chiuso` (2026-12-10).** Verificato da `qa-engineer` e approvato da `security-reviewer`. Collaudo reale sul tablet/PC pilota (criterio 14, guida §13.1) da eseguire con l'utente.
 
 ## Domande decise
 

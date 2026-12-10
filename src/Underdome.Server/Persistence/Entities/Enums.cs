@@ -14,26 +14,8 @@ public enum AccessRequestStatus
     Cancelled,
 }
 
-/// <summary>Tipo di comando verso l'agente (elenco chiuso, par. 4, piu' BeginCleanup secondo D-27).</summary>
-// Req: AG-03
-public enum CommandType
-{
-    GrantAccess,
-    DenyAccess,
-    OpenSession,
-    EndSession,
-    PauseSession,
-    ResumeSession,
-    Lock,
-    ShowMessage,
-    CloseApp,
-    Shutdown,
-    Restart,
-    EnterMaintenance,
-    ExitMaintenance,
-    RetryCleanup,
-    BeginCleanup,
-}
+// CommandType e' quello del protocollo (Underdome.Contracts.Agents.CommandType, piano 010): stessi nomi,
+// salvato come testo, nessuna migrazione di dati (scostamento 6 del piano 009).
 
 /// <summary>Stato di un comando (par. 2).</summary>
 // Req: AG-03, NF-02

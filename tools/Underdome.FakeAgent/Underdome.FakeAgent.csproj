@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Piano 010: agente simulato da console, SOLO per lo sviluppo e le prove (docs/guides/dev-demo.md).
+       Non e' referenziato dal server e non finisce nella sua pubblicazione; non si installa sulle postazioni. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Underdome.FakeAgent</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Underdome.Contracts\Underdome.Contracts.csproj" />
+  </ItemGroup>
+</Project>

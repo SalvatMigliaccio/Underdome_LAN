@@ -240,35 +240,51 @@ L'agente tiene un **journal locale** (SQLite in `%ProgramData%\Underdome\agent.d
 - **HTTPS** con Kestrel sulla porta configurata (default proposto `5443`, da confrontare con le porte di Pancafè sul tablet, SV-05). Niente HTTP in chiaro, neanche in LAN.
 - **Certificato (D-24, piano 008).** Al primo avvio il server genera una **CA locale** (ECDSA P-256, 10 anni, solo per firmare) e un **certificato del server** firmato dalla CA (ECDSA P-256, 825 giorni, SAN da `Tls:SubjectAlternativeNames`), entrambi in PFX cifrati con DPAPI `LocalMachine` (`ISecretProtector`) in `<dati>\certs\`, insieme a `root.cer` (CA pubblica) e `root.cer.sha256.txt` (impronta). Il certificato del server si rinnova da solo al riavvio quando mancano meno di `Tls:RenewBeforeDays` giorni o cambiano i SAN, con la stessa CA; file non decifrabili fermano l'avvio senza rigenerare. La CA ha l'estensione critica `NameConstraints` (D-32) con la subnet della sala e i nomi del tablet (`Tls:PermittedSubnets`, `Tls:PermittedDnsNames`, obbligatori fuori da `Development`); cambiare i vincoli richiede una nuova CA e una CA con vincoli diversi ferma l'avvio. Cartella `certs\` e `.dpapi` con ACL ristretta, verificata a ogni avvio: se leggibili da gruppi ampi il server non parte (D-31). Gli errori di avvio non di configurazione (database, certificati, ACL) hanno un EventId proprio e codice di uscita 3 (D-30). TLS 1.2 e 1.3 (versioni non configurabili). Fuori da `Development` il certificato di sviluppo non si usa mai e i certificati in `Kestrel:*` sono vietati. `root.cer` si installa una volta su tablet e telefono del gestore.
 - **Verifica dell'agente (M4).** L'agente non usa l'archivio di certificati di Windows: costruisce la catena con `X509ChainPolicy.TrustMode = CustomRootTrust` e `CustomTrustStore` = la sola CA con l'impronta SHA-256 della propria configurazione (scritta dall'installer), verifica scadenza, uso `serverAuth` e nome/IP del server (SAN), rifiuta tutto il resto. Il rinnovo del certificato del server non tocca gli agenti; la sostituzione della CA (cambio di tablet, cartella `certs\` persa) sì.
-- **Registrazione della postazione.** Dal pannello l'amministratore genera un codice monouso con scadenza (es. 10 minuti) per una postazione. L'agente lo presenta una volta a `POST /agent/enroll` con MAC e versione e riceve un token casuale da 256 bit. Il server salva solo l'hash SHA-256 del token; l'agente salva il token cifrato con DPAPI `LocalMachine` nel journal (leggibile solo da SYSTEM).
-- **Autenticazione.** Ogni richiesta e la connessione all'hub portano `Authorization: Bearer <token>`. Il server ricava la postazione dal token: un agente non può mai parlare per un'altra postazione. Il token si revoca e rigenera dal pannello.
+- **Registrazione della postazione (piano 010, Q22, D-29).** Dal pannello (M3) o dalla riga di comando amministrativa `Underdome.Server.exe admin enrollment-code --station <n>` (M2, solo da processo elevato, codice stampato solo su console e mai nei log) l'amministratore genera un codice monouso da 8 caratteri Crockford Base32 (`XXXX-XXXX`, validità 10 minuti, sostituisce il precedente). L'agente lo presenta una volta a `POST /agent/enroll` (anonimo, solo HTTPS, `Cache-Control: no-store`, limite 5 tentativi/minuto per IP → `429`; codice errato e scaduto danno la stessa risposta `401` con corpo vuoto) con MAC e versione e riceve un token casuale da 256 bit (Base64url senza `=`). Una nuova registrazione della stessa postazione revoca il token precedente e chiude subito la sua connessione. Il server salva solo l'hash SHA-256 del token; l'agente salva il token cifrato con DPAPI `LocalMachine` nel journal (leggibile solo da SYSTEM).
+- **Autenticazione (piano 010, Q23, Q24).** Ogni richiesta e la connessione WebSocket all'hub `/hubs/agent` (solo WebSockets, `EnableDetailedErrors = false`) portano `Authorization: Bearer <token>`; il token in query string (`?access_token=`) viene ignorato per non finirlo nei log di accesso. Il server ricava la postazione esclusivamente dai claim del token (`station_id`, `station_number`): nessun metodo dell'hub accetta un identificativo di postazione come parametro. Una sola connessione attiva per postazione (una seconda connessione con lo stesso token sostituisce la precedente con avviso `AgentConnectionReplaced`). Il token si revoca dal pannello (M3) o da `Underdome.Server.exe admin revoke-token --station <n>` (M2); un servizio in background rivalida gli hash delle connessioni aperte ogni `Agents:TokenRevalidationSeconds` (30 s) e chiude quelle revocate o disabilitate.
 - Il server non si fida dei calcoli del client: riceve fatti (eventi) e ricalcola stato e importi.
 
 ### Hub `/hubs/agent`
+
+Contratti in `Underdome.Contracts.Agents` (`AgentProtocol.Version = 1`). Prima di un `Hello` valido tutti gli altri metodi rispondono `HubException("hello-required")`; una `ProtocolVersion` diversa da `AgentProtocol.Version` restituisce `HubException("unsupported-protocol")` e chiude la connessione.
 
 **Agente → server**
 
 | Metodo | Contenuto | Risposta |
 | --- | --- | --- |
-| `Hello(AgentHello)` | `AgentVersion`, `MacAddress`, `LocalState`, `OpenSessionId?`, `LastAckedSequence`, `LastExecutedCommandId`, `CatalogVersion`, `BootedAt` | `HelloResponse`: `ServerTime`, `StationConfig` (numero, profilo, tariffa corrente e minimo per la stima, combinazione overlay, intervalli), `CatalogVersion`, comandi pendenti |
-| `ReportEvents(EventBatch)` | Eventi con `EventId`, `Sequence`, `Type`, `OccurredAt`, payload | `Ack(lastSequence)`; eventi rifiutati con motivo |
-| `CommandResult(CommandResult)` | `CommandId`, `Outcome` (`Succeeded`/`Failed`/`Rejected`/`Expired`), `ErrorCode` | — |
-| `Heartbeat(StationStatus)` | Stato, app in primo piano, voce del catalogo in esecuzione, uso CPU/RAM dell'agente | — (ogni 10 s, configurabile) |
+| `Hello(AgentHello)` | `ProtocolVersion`, `AgentVersion`, `MacAddress`, `LocalState`, `OpenSessionId?`, `LastAckedSequence`, `LastExecutedCommandId`, `CatalogVersion`, `BootedAt` | `HelloResponse`: `ServerTime`, `StationConfig` (`StationNumber`, `DisplayName`, `ProfileName`, `OverlayCombo`, `RateCentsPerHour`, `MinimumMinutes`, `HeartbeatIntervalSeconds`), `CatalogVersion`, `ServerLastSequence`, `PendingCommands` |
+| `ReportEvents(EventBatch)` | Eventi `AgentEvent` (`EventId`, `Sequence`, `Type`, `OccurredAt`, `AgentEventPayload?`) | `EventAck(LastSequence, Rejected)` con `RejectedEvent(EventId, Sequence, Reason)` |
+| `CommandResult(CommandResultMessage)` | `CommandId`, `Outcome` (`Succeeded`/`Failed`/`Rejected`/`Expired`), `ErrorCode` | — |
+| `Heartbeat(StationStatus)` | Stato, app in primo piano, voce del catalogo in esecuzione, uso CPU/RAM dell'agente | — (ogni 10 s, configurabile; senza messaggi per `Agents:OfflineAfterSeconds` = 30 s la postazione passa a `Offline` con avviso `StationOffline` se non era `Off`, Q25) |
 | `ReportInstalled(InstalledItems)` | Elenco `CatalogItemId` → installato sì/no | — (FE-10) |
 | `ReportAlert(AgentAlert)` | Chiamata staff, pulizia fallita, errori | — (PN-05, AG-04) |
 
-Tipi di evento dell'agente: `StateChanged`, `AccessRequested`, `AccessCancelled`, `FirstGameStarted`, `GameStarted`, `GameStopped`, `CloseRequested`, `CleanupStarted`, `CleanupSucceeded`, `CleanupFailed`, `GapDetected`, `MaintenanceCompleted`.
+Tipi di evento dell'agente (`AgentEventType`): `StateChanged`, `AccessRequested`, `AccessCancelled`, `FirstGameStarted`, `GameStarted`, `GameStopped`, `CloseRequested`, `CleanupStarted`, `CleanupSucceeded`, `CleanupFailed`, `GapDetected`, `MaintenanceCompleted`.
+
+Payload polimorfici degli eventi (`AgentEventPayload`, elenco chiuso con discriminatore JSON `"kind"`, discriminatore sconosciuto → errore di deserializzazione):
+- `StateChangedPayload(AgentStateTrigger Trigger)` (`AgentStarted`, `AgentRestarted`, `BootCompletedNoSession`, `BootCompletedSessionOpen`, `BootCompletedInGame`, `BootCompletedMaintenance`),
+- `SessionRefPayload(Guid SessionId)`,
+- `GamePayload(Guid SessionId, Guid? CatalogItemId, string ProcessName)`,
+- `GapPayload(Guid SessionId, DateTimeOffset From, DateTimeOffset To)`,
+- `CleanupFailedPayload(string ErrorCode)`.
 
 **Server → agente**
 
 | Metodo | Contenuto |
 | --- | --- |
-| `ExecuteCommand(CommandEnvelope)` | `CommandId`, `Type`, `Payload`, `IssuedAt`, `ExpiresAt` |
+| `ExecuteCommand(CommandEnvelope)` | `CommandId`, `Type`, `Payload` (`CommandPayload?`), `IssuedAt`, `ExpiresAt` |
 | `CatalogChanged(version)` | L'agente scarica `GET /agent/catalog` e le immagini mancanti da `GET /agent/media/{sha256}` |
 | `ConfigChanged(StationConfig)` | Tariffa, profilo, combinazione overlay |
 | `SessionUpdated(SessionView)` | Stato della sessione, inizio del tempo, pausa, importo calcolato dal server (per TR-07) |
 
-Tipi di comando (elenco chiuso, AG-03): `GrantAccess`, `DenyAccess`, `OpenSession`, `EndSession`, `PauseSession`, `ResumeSession`, `Lock`, `ShowMessage`, `CloseApp`, `Shutdown`, `Restart`, `EnterMaintenance`, `ExitMaintenance`, `RetryCleanup`.
+Tipi di comando (`CommandType`, elenco chiuso, AG-03, più `BeginCleanup` secondo D-27): `GrantAccess`, `DenyAccess`, `OpenSession`, `EndSession`, `PauseSession`, `ResumeSession`, `Lock`, `ShowMessage`, `CloseApp`, `Shutdown`, `Restart`, `EnterMaintenance`, `ExitMaintenance`, `RetryCleanup`, `BeginCleanup`.
+
+Payload polimorfici dei comandi (`CommandPayload`, elenco chiuso con discriminatore JSON `"kind"`, discriminatore sconosciuto → errore di deserializzazione):
+- `GrantAccessPayload(Guid AccessRequestId, Guid SessionId)`,
+- `DenyAccessPayload(Guid AccessRequestId, AccessDenialReason Reason)` (`Rejected`, `Expired`),
+- `SessionPayload(Guid SessionId)` (per `OpenSession`, `EndSession`, `PauseSession`, `ResumeSession`, `BeginCleanup`),
+- `ShowMessagePayload(string Text)`,
+- `CloseAppPayload(Guid CatalogItemId)`.
 
 ### Regole di consegna
 

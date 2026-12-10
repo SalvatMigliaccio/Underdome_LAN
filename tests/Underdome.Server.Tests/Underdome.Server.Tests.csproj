@@ -14,8 +14,14 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Underdome.Server\Underdome.Server.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Piano 010: test diretti di CertificateTrust e FakeAgentOptions senza aggiungere riferimenti di progetto al server. -->
+    <Compile Include="..\..\tools\Underdome.FakeAgent\CertificateTrust.cs" Link="Support\FakeAgentTool\CertificateTrust.cs" />
+    <Compile Include="..\..\tools\Underdome.FakeAgent\FakeAgentOptions.cs" Link="Support\FakeAgentTool\FakeAgentOptions.cs" />
   </ItemGroup>
 </Project>

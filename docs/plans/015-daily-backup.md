@@ -137,3 +137,7 @@ Collaudo sul tablet (criterio 9): _da eseguire_ (guida, passo 12.2).
 **Decisione dell'utente (2026-12-10), da applicare:** le copie `pre-migration-*` si cancellano dopo 90 giorni tenendo sempre almeno l'ultima (non più "almeno 90 più recenti"). Aggiornare `BackupRetention` e i test relativi.
 
 **Applicata (2026-12-10):** `BackupRetention.SelectPreMigrationForDeletion` cancella le copie `pre-migration-*` oltre 90 giorni tenendo sempre l'ultima (`PreMigrationMinimumKept = 1`); test aggiornati. `ci.ps1` verde (Server 311).
+
+**Verifica `qa-engineer` (2026-12-10): esito verificato.** Criteri 1–8 passati (criterio 9 da collaudare sul tablet con chiavetta reale, guida §12). Aggiunti 5 test in `tests/Underdome.Server.Tests/Backup/QaBackupTests.cs` (corruzione destinazione, concorrenza `SemaphoreSlim`, confine `pre-migration-*` 90 giorni / `PreMigrationMinimumKept = 1`, `IncludeMedia = false`, `MediaDirectory` che contiene `certs\`); allineata la nota su `pre-migration-*` in `docs/guides/server-install.md`.
+
+**Stato finale: `chiuso` (2026-12-10).** Verificato da `qa-engineer`; non richiede `security-reviewer` (Q02). Collaudo fisico su chiavetta USB sul tablet (criterio 9) da eseguire con l'utente.

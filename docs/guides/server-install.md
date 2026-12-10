@@ -2,7 +2,7 @@
 
 Guida manuale della M2 (Q12): lo script di installazione arriva in Fase 2 (NF-08). I passi si eseguono **solo sul tablet, dall'utente** (o da Max con l'utente), mai sul PC di sviluppo (`CLAUDE.md`, "Cose che puoi fare solo con l'utente"). PowerShell 7 **come amministratore**, salvo dove indicato.
 
-Piani che estendono questa guida: 008 (certificato e DPAPI), 014 (Wake-on-LAN), 015 (backup). Requisiti: SV-01, SV-04, SV-05, SC-13, MN-03.
+Piani che estendono questa guida: 008 (certificato e DPAPI), 010 (registrazione agenti e CLI admin), 014 (Wake-on-LAN), 015 (backup). Requisiti: SV-01, SV-04, SV-05, SC-13, MN-03.
 
 | Valore | Predefinito | Dove si cambia |
 | --- | --- | --- |
@@ -20,6 +20,8 @@ Piani che estendono questa guida: 008 (certificato e DPAPI), 014 (Wake-on-LAN), 
 | Ora del backup giornaliero | `05:00` (ora di Roma) | `Backup:DailyAtLocalTime` |
 | Destinazione del backup (chiavetta) ed etichetta del volume | nessuna (solo copia locale) | `Backup:Destination`, `Backup:ExpectedVolumeLabel` (passo 12) |
 | Conservazione: chiavetta / copia locale / copie pre-migrazione | 30 (minimo) / 7 / 90 giorni | `Backup:RetentionDays`, `Backup:LocalRetentionDays`, `Backup:PreMigrationRetentionDays` |
+| Codice di registrazione agenti: validità / limite per IP / globale | 10 minuti / 5 per IP e 25 globali ogni 60 s | `Agents:EnrollmentCodeLifetimeMinutes`, `Agents:EnrollRateLimit:PermitLimit`, `GlobalPermitLimit`, `WindowSeconds` |
+| Presenza e token agenti: heartbeat / offline / rivalidazione | 10 s / 30 s / 30 s | `Agents:HeartbeatIntervalSeconds`, `Agents:OfflineAfterSeconds`, `Agents:TokenRevalidationSeconds` |
 
 Il server **non parte** se trova un endpoint `http://`, nessun endpoint in `Kestrel:Endpoints`, oppure `urls`, `ASPNETCORE_URLS`, `DOTNET_URLS`, `ASPNETCORE_HTTP_PORTS`/`HTTPS_PORTS` valorizzati (SC-13). Non usa User Secrets: i segreti stanno cifrati con DPAPI (MN-03, piano 008).
 
@@ -247,7 +249,7 @@ File in `C:\ProgramData\Underdome\Server\certs\` (cartella con l'ACL del passo 6
 
 Ogni giorno alle `Backup:DailyAtLocalTime` (ora di Roma) il servizio copia il database con `VACUUM INTO` in `C:\ProgramData\Underdome\Server\backups\underdome-<aaaaMMgg-hhmmss>.db` (ora di Roma nel nome), lo verifica (`integrity_check`, conteggi di sessioni ed eventi, SHA-256 in `<nome>.db.sha256`) e, se la chiavetta è quella giusta, lo copia e lo riverifica su `Backup:Destination` insieme alla cartella `media\` (solo i file nuovi). All'avvio, se l'ultimo backup riuscito ha più di 24 ore (o non ce n'è nessuno), ne fa uno dopo 120 secondi. La cartella `certs\` **non** è mai nel backup (Q17, passo 11.6).
 
-- Conservazione: 30 giorni sulla chiavetta, 7 nella copia locale, 90 per le copie `pre-migration-*`; un file più vecchio si cancella solo se restano almeno altrettanti backup più recenti (con la chiavetta assente per giorni lo storico non si perde). I file con un nome diverso non vengono mai toccati.
+- Conservazione: 30 giorni sulla chiavetta, 7 nella copia locale (un file più vecchio si cancella solo se restano almeno altrettanti backup più recenti, così con la chiavetta assente per giorni lo storico non si perde); 90 giorni per le copie `pre-migration-*`, tenendo sempre almeno l'ultima. I file con un nome diverso non vengono mai toccati.
 - Chiavetta assente, con un'altra etichetta o con la cartella mancante: solo copia locale, **nessun file scritto altrove**, avviso `BackupDestinationMissing` (al più uno al giorno). Spazio insufficiente (meno del doppio del file) o errore di copia: avviso `BackupFailed` (al più uno al giorno). Ogni esito è nel registro (`AuditEntries`, `BackupSucceeded`/`BackupFailed`) e nell'Event Log (EventId 1150 riuscito, 1151 fallito, 1152 destinazione non disponibile).
 - **La chiavetta non è cifrata (Q35)**: va tenuta al sicuro come la cassa.
 
@@ -309,3 +311,39 @@ Ogni giorno alle `Backup:DailyAtLocalTime` (ora di Roma) il servizio copia il da
 7. Dopo un ripristino gli agenti possono avere eventi già confermati che il server non ha più: il piano 013 lo rileva (`sequence-ahead`) e lo segnala nel pannello. Controlla le sessioni aperte prima di riaprire la sala.
 
 La prova del collaudo (12.2 punto 5) si fa allo stesso modo ma su una copia: servizio fermo, cartella dati di prova indicata con `Storage:DataDirectory` in un `appsettings.Local.json` temporaneo, oppure aprendo il backup con un visualizzatore SQLite in sola lettura.
+
+## 13. Registrazione delle postazioni e gestione token (piano 010, SC-13, D-29)
+
+Finché non c'è il pannello di gestione (M3), la generazione dei codici monouso di registrazione e la revoca dei token si eseguono sul tablet dalla riga di comando di amministrazione (`Underdome.Server.exe admin …`), **solo da PowerShell o prompt aperto come amministratore** (altrimenti esce con codice `5`). Il comando legge la stessa configurazione del servizio e accede al database in modalità WAL senza migrare lo schema (il servizio deve essere stato avviato almeno una volta).
+
+```powershell
+$server = "C:\Program Files\Underdome\Server\Underdome.Server.exe"
+
+# Genera un codice monouso XXXX-XXXX (valido 10 minuti, stampato solo su console, mai nei log):
+& $server admin enrollment-code --station 1
+
+# Revoca il token della postazione (il servizio chiude l'eventuale connessione entro 30 s):
+& $server admin revoke-token --station 1
+
+# Elenco delle postazioni con stato e connettività stimata dal database:
+& $server admin stations
+
+# Guida ai comandi:
+& $server admin help
+```
+
+Codici di uscita della CLI: `0` riuscito, `3` database non trovato o non aggiornato (avvia prima il servizio), `4` postazione inesistente, `5` processo non elevato, `64` argomenti non validi.
+
+### 13.1 Collaudo sul tablet e sul PC pilota (criterio 14 del piano 010)
+
+Prima dell'agente reale (M4) è possibile provare registrazione, pinning della CA, `Hello` e `Heartbeat` con lo strumento di sviluppo `tools/Underdome.FakeAgent`:
+
+1. Sul tablet (PowerShell amministratore, con il servizio `UnderdomeServer` avviato): genera il codice per la postazione di prova con `& $server admin enrollment-code --station 1`.
+2. Copia `root.cer` (passo 11, punto 2) sul PC pilota.
+3. Sul PC pilota avvia `Underdome.FakeAgent` puntando all'IP del tablet e alla CA pubblica (mai `--trust-dev-certificate` fuori da `localhost`):
+
+   ```powershell
+   .\Underdome.FakeAgent.exe --server https://<ip-tablet>:5443 --code XXXX-XXXX --ca .\root.cer
+   ```
+
+4. Atteso: registrazione riuscita (`Token ricevuto (non mostrato)`), `Online` con tariffa e minimo della postazione, heartbeat ogni 10 s; sul tablet `& $server admin stations` mostra la postazione `online` con IP, MAC e versione; revocando con `admin revoke-token --station 1`, la connessione si chiude entro `Agents:TokenRevalidationSeconds` (30 s). Annota l'esito nel piano `docs/plans/010-agent-enrollment-hub-auth.md` (§10, criterio 14).

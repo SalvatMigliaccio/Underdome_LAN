@@ -2,20 +2,30 @@
 // builder.Services.AddUnderdomeXxx(...) / app.MapUnderdomeXxx().
 // Porte, nome del servizio e cartelle vengono solo dalla configurazione (NF-09, D-25, SV-05).
 // Req: MN-03 – nessun User Secrets: i segreti stanno cifrati con DPAPI (piano 008).
-// Piano 010: qui si aggiungera' "if (args is ["admin", ..]) return await AdminCli.RunAsync(...)".
+// Piano 010: "Underdome.Server.exe admin …" esegue la riga di comando di amministrazione (D-29) e non avvia il server.
+using Underdome.Server.Admin;
+using Underdome.Server.Agents;
 using Underdome.Server.Backup;
 using Underdome.Server.Hosting;
 using Underdome.Server.Persistence;
 using Underdome.Server.Tls;
+
+if (AdminCli.IsAdminCommand(args))
+{
+    return await AdminCli.RunFromCommandLineAsync(args).ConfigureAwait(false);
+}
 
 var builder = ServerHostBuilder.CreateBuilder(args);
 builder.Services.AddUnderdomeHosting(builder.Configuration);
 builder.Services.AddUnderdomeTls(builder.Configuration);
 builder.Services.AddUnderdomePersistence(builder.Configuration);
 builder.Services.AddUnderdomeBackup(builder.Configuration);
+builder.Services.AddUnderdomeAgents(builder.Configuration);
 
 var app = builder.Build();
+app.UseUnderdomeAgents();
 app.MapUnderdomeHealth();
+app.MapUnderdomeAgents();
 
 return await HostRunner.RunAsync(app).ConfigureAwait(false);
 
