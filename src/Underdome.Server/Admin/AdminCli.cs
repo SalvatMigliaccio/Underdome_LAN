@@ -67,6 +67,14 @@ public sealed class AdminCli
     public static bool IsAdminCommand(string[] args)
         => args is { Length: > 0 } && string.Equals(args[0], "admin", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Risolve l'ambiente effettivo della CLI: <c>Development</c> (bypass UAC per comandi operatore, Q44)
+    /// e' ammesso solo se accanto all'eseguibile esiste <c>appsettings.Development.json</c> (escluso dal publish).</summary>
+    public static string ResolveCliEnvironment(string resolvedEnv, string baseDirectory)
+        => string.Equals(resolvedEnv, Environments.Development, StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(baseDirectory, "appsettings.Development.json"))
+            ? Environments.Development
+            : Environments.Production;
+
     /// <summary>Punto di ingresso da <c>Program.cs</c>.</summary>
     public static Task<int> RunFromCommandLineAsync(string[] args)
     {
@@ -77,7 +85,7 @@ public sealed class AdminCli
             Console.Out,
             Console.Error,
             Console.In,
-            environmentName: AdminHost.ResolveEnvironment());
+            environmentName: ResolveCliEnvironment(AdminHost.ResolveEnvironment(), AppContext.BaseDirectory));
         return cli.RunAsync(args.Skip(1).ToArray());
     }
 

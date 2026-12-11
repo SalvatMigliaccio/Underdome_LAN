@@ -39,6 +39,7 @@ public static class PanelAuthServiceCollectionExtensions
         });
         services.TryAddSingleton<IPinPepperProvider>(sp => sp.GetRequiredService<PinPepperProvider>());
         services.TryAddSingleton<IPinHasher, PinHasher>();
+        services.TryAddSingleton<OperatorAuthLock>();
         services.AddScoped<OperatorService>();
         return services;
     }

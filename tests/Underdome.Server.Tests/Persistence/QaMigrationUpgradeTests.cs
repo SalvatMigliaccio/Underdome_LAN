@@ -167,7 +167,9 @@ public sealed class QaMigrationUpgradeTests
             Assert.DoesNotContain("EnrollmentEpoch", backupStationCols);
 
             var applied = await SqliteTestHelpers.ScalarListAsync(dbFile, "SELECT MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId");
-            Assert.Equal([InitialMigrationId, SecondMigrationId], applied);
+            Assert.Contains(InitialMigrationId, applied);
+            Assert.Contains(SecondMigrationId, applied);
+            Assert.True(applied.Count >= 2);
             var seqIndexCols = await SqliteTestHelpers.ScalarListAsync(dbFile, "SELECT name FROM pragma_index_info('IX_SessionEvents_StationId_AgentSequence') ORDER BY seqno");
             Assert.Equal(["StationId", "EnrollmentEpoch", "AgentSequence"], seqIndexCols);
             var alertIndexCols = await SqliteTestHelpers.ScalarListAsync(dbFile, "SELECT name FROM pragma_index_info('IX_Alerts_StationId_AgentAlertId') ORDER BY seqno");

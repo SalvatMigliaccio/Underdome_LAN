@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.Net.Http.Headers;
 
 namespace Underdome.Server.Panel.Auth;
 
@@ -90,16 +91,22 @@ public sealed class PanelCsrfEndpointFilter : IEndpointFilter
             }
         }
 
-        if (request.Headers.TryGetValue("Origin", out var originValues))
+        if (request.Headers.TryGetValue(HeaderNames.Origin, out var originValues))
         {
             var origin = originValues.ToString().Trim();
-            if (origin.Length > 0 && !MatchesRequestOrigin(request, origin, isDevelopment))
+            if (origin.Length == 0)
+            {
+                reason = "origin-empty";
+                return false;
+            }
+
+            if (!MatchesRequestOrigin(request, origin, isDevelopment))
             {
                 reason = "origin-mismatch";
                 return false;
             }
         }
-        else if (request.Headers.TryGetValue("Referer", out var refererValues))
+        else if (request.Headers.TryGetValue(HeaderNames.Referer, out var refererValues))
         {
             var referer = refererValues.ToString().Trim();
             if (referer.Length > 0 && !MatchesRequestOrigin(request, referer, isDevelopment))

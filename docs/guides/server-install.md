@@ -2,7 +2,7 @@
 
 Guida manuale della M2 (Q12): lo script di installazione arriva in Fase 2 (NF-08). I passi si eseguono **solo sul tablet, dall'utente** (o da Max con l'utente), mai sul PC di sviluppo (`CLAUDE.md`, "Cose che puoi fare solo con l'utente"). PowerShell 7 **come amministratore**, salvo dove indicato.
 
-Piani che estendono questa guida: 008 (certificato e DPAPI), 010 (registrazione agenti e CLI admin), 014 (Wake-on-LAN), 015 (backup). Requisiti: SV-01, SV-04, SV-05, SC-13, MN-03.
+Piani che estendono questa guida: 008 (certificato e DPAPI), 010 (registrazione agenti e CLI admin), 014 (Wake-on-LAN), 015 (backup), 016 (operatori del pannello, PIN e `<dati>\keys\`). Requisiti: SV-01, SV-04, SV-05, SC-13, SC-14, PN-14, MN-03.
 
 | Valore | Predefinito | Dove si cambia |
 | --- | --- | --- |
@@ -29,6 +29,10 @@ Piani che estendono questa guida: 008 (certificato e DPAPI), 010 (registrazione 
 | Wake-on-LAN: porta UDP / ripetizioni / pausa tra invii | 9 / 3 / 100 ms | `Wake:Port`, `Wake:Repeat`, `Wake:RepeatDelayMilliseconds` |
 | Wake-on-LAN: indirizzi broadcast di riserva | nessuno (broadcast diretto dalla sottorete, poi `255.255.255.255`) | `Wake:BroadcastAddresses` |
 | Wake-on-LAN: controllo sveglie / recupero / controllo timeout | 30 s / 10 min / 5 s (timeout accensione: `Wake.TimeoutSeconds` = 180 s nel database) | `Wake:ScheduleCheckSeconds`, `Wake:ScheduleGraceMinutes`, `Wake:MonitorIntervalSeconds` |
+| Chiavi del pannello (Data Protection + pepper PIN DPAPI, D-31, Q42) | `keys` (dentro la cartella dei dati, esclusa dai backup) | `Panel:Auth:KeysDirectory` |
+| PIN operatore: lunghezza / iterazioni PBKDF2-SHA256 | 6–8 cifre / 600 000 iterazioni (minimo 100 000) | `Panel:Auth:MinPinLength`, `MaxPinLength`, `Pbkdf2Iterations` |
+| Blocco login operatore: tentativi / passi progressivi | 5 errori / `[1, 5, 15, 60]` minuti | `Panel:Auth:MaxFailedAttempts`, `Panel:Auth:LockoutMinutesSteps` |
+| Limite di frequenza login operatore: per IP / globale / finestra | 10 per IP / 30 globali ogni 60 s | `Panel:Auth:LoginRateLimit:PermitLimit`, `GlobalPermitLimit`, `WindowSeconds` |
 
 Il server **non parte** se trova un endpoint `http://`, nessun endpoint in `Kestrel:Endpoints`, oppure `urls`, `ASPNETCORE_URLS`, `DOTNET_URLS`, `ASPNETCORE_HTTP_PORTS`/`HTTPS_PORTS` valorizzati (SC-13). Non usa User Secrets: i segreti stanno cifrati con DPAPI (MN-03, piano 008).
 
@@ -43,8 +47,10 @@ Codici di uscita (D-30): `0` arresto normale, `1` errore non gestito (EventId 10
 | 1034 | file dei certificati non utilizzabili | passo 11, punto 6 |
 | 1037 | cartella `certs\` o file `.dpapi` leggibili da gruppi ampi | passo 6 |
 | 1039 | la CA esistente ha vincoli di nome diversi da `Tls:PermittedSubnets`/`Tls:PermittedDnsNames` | passo 11, punto 6 |
+| 1400 | `keys\pin-pepper.dpapi` non decifrabile o danneggiato (non viene rigenerato, D-30) | passo 15 |
+| 1401 | cartella `keys\` o file `.dpapi`/`.xml` leggibili da gruppi ampi (D-31) | passo 6 |
 
-Con 1012, 1020, 1034, 1037 e 1039 compare subito dopo anche l'`Error` 1004 "Avvio interrotto" con il codice di uscita.
+Con 1012, 1020, 1034, 1037, 1039, 1400 e 1401 compare subito dopo anche l'`Error` 1004 "Avvio interrotto" con il codice di uscita.
 
 Il server **non parte** nemmeno se `Tls:SubjectAlternativeNames`, `Tls:PermittedSubnets` o `Tls:PermittedDnsNames` sono vuoti, se un SAN è fuori dai vincoli, se `Tls:Mode` è `DevelopmentCertificate` (ammesso solo in sviluppo), se `Storage:RestrictAcl` è `false` (ammesso solo in sviluppo, D-31) o se la configurazione contiene `Kestrel:Certificates`, un `Certificate` o `SslProtocols` sotto `Kestrel:Endpoints`, oppure `Kestrel:EndpointDefaults:SslProtocols` (certificato e versioni di TLS 1.2/1.3 li fissa il server, piano 008).
 
@@ -146,15 +152,18 @@ Atteso: solo le tre identità, con `(OI)(CI)(F)`, nessuna riga `(I)` ereditata, 
 ```powershell
 icacls "$env:ProgramData\Underdome\Server\certs"
 icacls "$env:ProgramData\Underdome\Server\certs\*.dpapi"
+icacls "$env:ProgramData\Underdome\Server\keys"
+icacls "$env:ProgramData\Underdome\Server\keys\*.dpapi"
 ```
 
-Il servizio **non modifica** mai un'ACL esistente, ma a ogni avvio la controlla (D-31): se la cartella dei dati, `certs\` (o la cartella indicata in `Tls:CertificateDirectory`, anche fuori dalla cartella dei dati) o un file `.dpapi` sono leggibili da `Users`, `Authenticated Users` o `Everyone`, **il servizio non parte** (codice 3, EventId 1012 per la cartella dei dati, 1037 per i certificati). Con DPAPI `LocalMachine` chiunque legga un `.dpapi` sulla macchina ha la chiave della CA. Per ripristinare l'ACL (PowerShell amministratore, servizio fermo):
+Il servizio **non modifica** mai un'ACL esistente, ma a ogni avvio la controlla (D-31): se la cartella dei dati, `certs\` (o la cartella indicata in `Tls:CertificateDirectory`, anche fuori dalla cartella dei dati), `keys\` (`Panel:Auth:KeysDirectory`, che contiene `pin-pepper.dpapi` e le chiavi Data Protection per i cookie di sessione) o un file `.dpapi`/`.xml` sono leggibili da `Users`, `Authenticated Users` o `Everyone`, **il servizio non parte** (codice 3, EventId 1012 per la cartella dei dati, 1037 per i certificati, 1401 per `keys\`). Con DPAPI `LocalMachine` chiunque legga un `.dpapi` sulla macchina ha la chiave della CA o il pepper dei PIN. Per ripristinare l'ACL (PowerShell amministratore, servizio fermo):
 
 ```powershell
 $data = "$env:ProgramData\Underdome\Server"
 icacls $data /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" "NT SERVICE\UnderdomeServer:(OI)(CI)F"
 icacls $data /remove:g Users "Authenticated Users" Everyone /T
 icacls "$data\certs\*.dpapi" /reset   # i file riprendono l'ACL della cartella
+icacls "$data\keys\*" /reset          # anche pin-pepper.dpapi e le chiavi Data Protection
 ```
 
 `Storage:RestrictAcl = false` è ammesso solo nell'ambiente di sviluppo: sul tablet il servizio non parte (EventId 1002).
@@ -254,7 +263,7 @@ File in `C:\ProgramData\Underdome\Server\certs\` (cartella con l'ACL del passo 6
 
 ## 12. Backup giornaliero e ripristino (piano 015, SV-03, Q33–Q35)
 
-Ogni giorno alle `Backup:DailyAtLocalTime` (ora di Roma) il servizio copia il database con `VACUUM INTO` in `C:\ProgramData\Underdome\Server\backups\underdome-<aaaaMMgg-hhmmss>.db` (ora di Roma nel nome), lo verifica (`integrity_check`, conteggi di sessioni ed eventi, SHA-256 in `<nome>.db.sha256`) e, se la chiavetta è quella giusta, lo copia e lo riverifica su `Backup:Destination` insieme alla cartella `media\` (solo i file nuovi). All'avvio, se l'ultimo backup riuscito ha più di 24 ore (o non ce n'è nessuno), ne fa uno dopo 120 secondi. La cartella `certs\` **non** è mai nel backup (Q17, passo 11.6).
+Ogni giorno alle `Backup:DailyAtLocalTime` (ora di Roma) il servizio copia il database con `VACUUM INTO` in `C:\ProgramData\Underdome\Server\backups\underdome-<aaaaMMgg-hhmmss>.db` (ora di Roma nel nome), lo verifica (`integrity_check`, conteggi di sessioni ed eventi, SHA-256 in `<nome>.db.sha256`) e, se la chiavetta è quella giusta, lo copia e lo riverifica su `Backup:Destination` insieme alla cartella `media\` (solo i file nuovi). All'avvio, se l'ultimo backup riuscito ha più di 24 ore (o non ce n'è nessuno), ne fa uno dopo 120 secondi. La cartella `certs\` e la cartella `keys\` (`pin-pepper.dpapi` e chiavi Data Protection) **non** sono mai nel backup (Q17, Q42, passi 11.6 e 15).
 
 - Conservazione: 30 giorni sulla chiavetta, 7 nella copia locale (un file più vecchio si cancella solo se restano almeno altrettanti backup più recenti, così con la chiavetta assente per giorni lo storico non si perde); 90 giorni per le copie `pre-migration-*`, tenendo sempre almeno l'ultima. I file con un nome diverso non vengono mai toccati.
 - Chiavetta assente, con un'altra etichetta o con la cartella mancante: solo copia locale, **nessun file scritto altrove**, avviso `BackupDestinationMissing` (al più uno al giorno). Spazio insufficiente (meno del doppio del file) o errore di copia: avviso `BackupFailed` (al più uno al giorno). Ogni esito è nel registro (`AuditEntries`, `BackupSucceeded`/`BackupFailed`) e nell'Event Log (EventId 1150 riuscito, 1151 fallito, 1152 destinazione non disponibile).
@@ -389,3 +398,28 @@ Esegui questi passi sul **PC pilota** e sul **tablet** (PowerShell amministrator
 5. **Atteso**: il PC pilota si accende entro ~10 s. Se con `255.255.255.255` non si accende, ripeti passando il broadcast diretto della sottorete (es. `--broadcast 192.168.1.255`) e, se serve in seguito, aggiungi quell'indirizzo in `Wake:BroadcastAddresses` dentro `appsettings.Local.json`.
 6. **Prova dopo mancanza di corrente**: con il PC pilota spento, stacca la spina (o l'interruttore dell'alimentatore) per qualche secondo, riattaccala e ripeti il passo 4. Alcune schede madri perdono il WoL finché il PC non viene acceso una volta; annota l'esito e le voci del BIOS usate nel piano `docs/plans/014-wake-on-lan.md` (§10) e nella checklist del pilota (`pilot-pc-checklist`).
 7. **In M4, con l'agente installato**: verifica l'accensione da `WakeAsync` (o `admin wake --station <n>` / pannello): con l'agente attivo la postazione passa a `Online` entro 3 minuti (`WakeSucceeded`); con il servizio agente fermo, dopo 3 minuti (`Wake.TimeoutSeconds`) torna `Offline` con avviso `WakeFailed`.
+
+## 15. Operatori del pannello e bootstrap del primo Admin (piano 016, PN-14, SC-14, Q42–Q44)
+
+Il server non ha alcun operatore né PIN predefinito nel codice o in `seed.json` (Q44). I PIN sono solo cifre (6–8 cifre) e vengono salvati come hash PBKDF2-SHA256 (600 000 iterazioni) preceduto da un pepper casuale di 32 byte cifrato con DPAPI `LocalMachine` in `C:\ProgramData\Underdome\Server\keys\pin-pepper.dpapi` (Q42). La cartella `keys\` ospita anche il keyring XML di ASP.NET Core Data Protection (anch'esso protetto con DPAPI `LocalMachine`), ha la stessa ACL ristretta di `certs\` (D-31, passo 6) e **non viene mai copiata nei backup**: senza il tablet gli hash presenti su una chiavetta di backup non sono attaccabili offline.
+
+### 15.1 Creazione del primo amministratore sul tablet
+
+Dopo il primo avvio del servizio (passo 8, così il database e `keys\pin-pepper.dpapi` esistono), da PowerShell aperto **come amministratore**:
+
+```powershell
+$server = "C:\Program Files\Underdome\Server\Underdome.Server.exe"
+
+# Crea il primo amministratore (il PIN viene richiesto due volte senza echo; mai --pin negli argomenti):
+& $server admin create-operator --name "Max" --role Admin
+
+# Elenca gli operatori registrati (nome, ruolo, stato, eventuale blocco; mai PIN o hash):
+& $server admin operators
+
+# Reimposta il PIN di un operatore, azzera eventuali blocchi e invalida subito i cookie attivi:
+& $server admin reset-pin --name "Max"
+```
+
+- L'opzione `--pin-stdin` legge il PIN da standard input (utile per script/test); l'argomento `--pin <valore>` è sempre rifiutato (codice `64`, SC-13) per evitare che il PIN compaia nella riga di comando dei processi.
+- Fuori da `Development` i comandi richiedono un prompt elevato (altrimenti codice `5`); sul PC di sviluppo (`ASPNETCORE_ENVIRONMENT=Development`) `create-operator`, `reset-pin` e `operators` funzionano anche senza elevazione UAC (Q44).
+- Se `keys\pin-pepper.dpapi` è danneggiato o copiato da un altro PC, il servizio non parte (EventId `1400`, codice `3`, D-30) e non lo rigenera da solo. In caso di cambio tablet con ripristino del database (passo 12.3), avvia il servizio sul nuovo tablet (che genera un nuovo pepper) e reimposta i PIN degli operatori con `admin reset-pin --name <nome>`.

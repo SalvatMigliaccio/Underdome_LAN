@@ -45,7 +45,7 @@ public sealed class PreMigrationBackupTests : IDisposable
         var backup = Assert.Single(Directory.GetFiles(BackupDirectory, "pre-migration-*.db"));
         Assert.StartsWith("pre-migration-none-", Path.GetFileName(backup), StringComparison.Ordinal);
         Assert.Equal(["dato di prima"], await SqliteTestHelpers.ScalarListAsync(backup, "SELECT Value FROM Legacy"));
-        Assert.Equal(2, (await SqliteTestHelpers.ScalarListAsync(DatabaseFile, "SELECT MigrationId FROM __EFMigrationsHistory")).Count);
+        Assert.Equal(3, (await SqliteTestHelpers.ScalarListAsync(DatabaseFile, "SELECT MigrationId FROM __EFMigrationsHistory")).Count);
     }
 
     [Fact]

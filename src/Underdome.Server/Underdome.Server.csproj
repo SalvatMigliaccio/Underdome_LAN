@@ -19,5 +19,7 @@
     <None Update="appsettings.Local.json.example" CopyToOutputDirectory="Never" />
     <!-- Dati iniziali (piano 009, Q20): applicati solo a database vuoto. Nessun segreto. -->
     <Content Update="seed.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Piano 016 (D-29, D-31, Q44): mai pubblicare appsettings.Development.json sul tablet. -->
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 </Project>

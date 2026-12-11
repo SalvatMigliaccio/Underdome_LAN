@@ -157,7 +157,13 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 10. Stato
 
-`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+`implementato, in attesa di ri-verifica qa-engineer e security-reviewer` (2026-12-11). Applicate tutte e 4 le correzioni richieste da `security-reviewer`: (1) `OperatorAuthLock` (striped lock 64 semafori) per serializzare `AuthenticateAsync` per `operatorId` contro race condition su `FailedAttempts`/`LockedUntil`; (2) `appsettings.Development.json` escluso dal publish (`CopyToPublishDirectory="Never"`) e bypass UAC CLI consentito solo con `appsettings.Development.json` presente accanto all'eseguibile; (3) transazione atomica e lock mutazioni in `OperatorService.UpdateAsync` per protezione ultimo `Admin` in concorrenza e atomicità audit; (4) `Origin` vuoto rifiutato (`403`) e `Content-Type` non JSON su `POST /api/auth/login` rifiutato (`415`).
+
+**Verifica `qa-engineer` (2026-12-11): esito verificato.** Criteri 1–9 passati (32 casi QA indipendenti in `tests/Underdome.Server.Tests/Panel/QaPanelAuthTests.cs` + 4 test di regressione post-sicurezza; prova negativa sull'eseguibile Release con `Panel__Auth__Pbkdf2Iterations=50000` → EventId `1002`, `EXIT_CODE=3`).
+
+**Revisione dedicata `security-reviewer` (2026-12-11, Q37): esito approvato.** Confermate risolte tutte e 4 le correzioni senza rilievi residui.
+
+**Stato finale: `chiuso` (2026-12-11).** Restano le verifiche fisiche sul tablet Surface Pro 5 (tempo PBKDF2 600k < 0,5 s, ACL `keys\` con `icacls`, `admin create-operator` interattivo elevato).
 
 ## Domande decise
 

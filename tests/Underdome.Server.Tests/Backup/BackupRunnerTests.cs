@@ -383,6 +383,27 @@ public sealed class BackupRunnerTests
 
     [Fact]
     [Trait("Req", "SV-03")]
+    [Trait("Req", "SC-14")]
+    public async Task Run_MediaDirectoryPointingAtKeys_IsRefusedAndPepperNeverCopied()
+    {
+        await using var h = await BackupHarness.CreateAsync();
+        var keys = Path.Combine(h.DataDirectory, "keys");
+        Directory.CreateDirectory(keys);
+        await File.WriteAllTextAsync(Path.Combine(keys, "pin-pepper.dpapi"), "segreto", Ct);
+        h.Options.MediaDirectory = "keys";
+        using var runner = h.CreateRunner();
+
+        var outcome = await runner.RunAsync(BackupTrigger.Scheduled, Ct);
+
+        Assert.False(outcome.Succeeded);
+        Assert.Equal("media", outcome.FailedPhase);
+        Assert.Equal(0, outcome.MediaFilesCopied);
+        Assert.DoesNotContain(h.AllUsbFiles(), f => f.EndsWith(".dpapi", StringComparison.OrdinalIgnoreCase));
+        Assert.True(File.Exists(Path.Combine(h.Destination, ExpectedName)));
+    }
+
+    [Fact]
+    [Trait("Req", "SV-03")]
     public async Task Run_MediaDisabledOrMissing_CopiesNoMedia()
     {
         await using var h = await BackupHarness.CreateAsync();

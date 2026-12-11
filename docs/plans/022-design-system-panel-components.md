@@ -104,6 +104,10 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 `implementato, in attesa di qa-engineer` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
 
+**Verifica `qa-engineer` (2026-12-11): esito verificato.** Tutti i criteri 1–7 passati (`tokens.css` identico byte-per-byte con i 4 token Q53, 0 colori letterali, 0 emoji, 0 `style={{...}}`, logo binario identico, `PinPad`, `Modal`, target touch ≥ 44 px, `prefers-reduced-motion`, 39 export verificati); aggiunti 17 test indipendenti in `qa-design-system.test.ts` e `qa-components.test.tsx`. Suite `web/` verde (`lint` incl. `jsx-a11y`, `typecheck`, `format:check`, `build`, Vitest **97/97** passati).
+
+**Stato finale: `chiuso` (2026-12-11).** Verificato da `qa-engineer`; non richiede `security-reviewer` dedicato (Q37).
+
 ## Domande decise
 
 Domande trasversali (`Q36`–`Q42`) nel piano `016`. Specifica di questo piano:

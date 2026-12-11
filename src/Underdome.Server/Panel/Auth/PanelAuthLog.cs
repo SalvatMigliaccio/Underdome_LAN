@@ -1,3 +1,5 @@
+using Underdome.Server.Persistence.Entities;
+
 namespace Underdome.Server.Panel.Auth;
 
 /// <summary>Eventi di log strutturati dell'autenticazione pannello e gestione operatori (piano 016; EventId 1400..1419).
@@ -23,7 +25,7 @@ internal static partial class PanelAuthLog
 
     [LoggerMessage(EventId = 1404, EventName = "PanelLoginSucceeded", Level = LogLevel.Information,
         Message = "Accesso operatore riuscito: {OperatorId} ({OperatorName}, {Role}) da {RemoteIp}.")]
-    public static partial void LoginSucceeded(ILogger logger, Guid operatorId, string operatorName, string role, string? remoteIp);
+    public static partial void LoginSucceeded(ILogger logger, Guid operatorId, string operatorName, OperatorRole role, string? remoteIp);
 
     [LoggerMessage(EventId = 1405, EventName = "PanelLoginFailed", Level = LogLevel.Warning,
         Message = "Tentativo di accesso operatore fallito per {OperatorId} da {RemoteIp} ({Reason}).")]
@@ -51,7 +53,7 @@ internal static partial class PanelAuthLog
 
     [LoggerMessage(EventId = 1411, EventName = "PanelOperatorCreated", Level = LogLevel.Information,
         Message = "Operatore {OperatorId} ({OperatorName}, {Role}) creato tramite {Via}.")]
-    public static partial void OperatorCreated(ILogger logger, Guid operatorId, string operatorName, string role, string via);
+    public static partial void OperatorCreated(ILogger logger, Guid operatorId, string operatorName, OperatorRole role, string via);
 
     [LoggerMessage(EventId = 1412, EventName = "PanelOperatorUpdated", Level = LogLevel.Information,
         Message = "Operatore {OperatorId} ({OperatorName}) aggiornato.")]

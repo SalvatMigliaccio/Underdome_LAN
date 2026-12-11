@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Underdome.Server.Backup;
 using Underdome.Server.Hosting;
+using Underdome.Server.Panel.Auth;
 using Underdome.Server.Persistence;
 using Underdome.Server.Tests.Support;
 using Underdome.Server.Time;
@@ -123,7 +124,8 @@ internal sealed class BackupHarness : IAsyncDisposable
             Time,
             FileSystem,
             _services.GetRequiredService<IServiceScopeFactory>(),
-            new FakeLogger<BackupRunner>(Logs));
+            new FakeLogger<BackupRunner>(Logs),
+            Microsoft.Extensions.Options.Options.Create(new PanelAuthOptions { KeysDirectory = "keys" }));
     }
 
     public static IReadOnlyList<string> Names(string directory, string pattern = "*")

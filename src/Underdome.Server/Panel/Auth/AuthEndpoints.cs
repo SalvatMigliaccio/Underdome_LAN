@@ -68,6 +68,11 @@ public static class AuthEndpoints
         TimeProvider time,
         CancellationToken cancellationToken)
     {
+        if (!http.Request.HasJsonContentType())
+        {
+            return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+        }
+
         if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
         {
             limit.MaxRequestBodySize = MaxLoginRequestBytes;
