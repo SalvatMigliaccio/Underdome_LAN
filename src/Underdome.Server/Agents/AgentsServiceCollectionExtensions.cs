@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 using Underdome.Contracts.Agents;
 using Underdome.Server.Agents.Ingestion;
+using Underdome.Server.Panel.Auth;
 
 namespace Underdome.Server.Agents;
 
@@ -42,49 +43,93 @@ public static class AgentsServiceCollectionExtensions
                 .RequireAuthenticatedUser()
                 .RequireClaim(AgentAuthentication.StationIdClaim));
 
-        // Req: SC-13, NF-04, Q22 - finestra fissa per IP remoto concatenata a una finestra globale multi-IP
-        // su POST /agent/enroll: oltre il limite 429. Il limiter per IP precede il globale cosi' un singolo IP
-        // rumoroso non esaurisce il budget globale.
+        // Req: SC-13, SC-14, NF-04, Q22, Q43 - finestra fissa per IP remoto concatenata a una finestra globale multi-IP
+        // su POST /agent/enroll (piano 010) e POST /api/auth/login (piano 016): oltre il limite 429.
+        // Il limiter per IP precede il globale cosi' un singolo IP rumoroso non esaurisce il budget globale.
         services.AddRateLimiter(limiter =>
         {
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            limiter.OnRejected = (context, _) =>
+            {
+                context.HttpContext.Response.Headers.CacheControl = "no-store";
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                {
+                    var seconds = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+                    context.HttpContext.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+                }
+
+                return ValueTask.CompletedTask;
+            };
             limiter.AddPolicy(EnrollmentEndpoints.RateLimitPolicy, _ => RateLimitPartition.GetNoLimiter("chained"));
+            limiter.AddPolicy(AuthEndpoints.LoginRateLimitPolicy, _ => RateLimitPartition.GetNoLimiter("chained"));
             limiter.GlobalLimiter = PartitionedRateLimiter.CreateChained(
                 PartitionedRateLimiter.Create<HttpContext, string>(http =>
                 {
-                    if (!IsEnrollEndpoint(http))
+                    var policy = GetRateLimitPolicy(http);
+                    if (string.Equals(policy, EnrollmentEndpoints.RateLimitPolicy, StringComparison.Ordinal))
                     {
-                        return RateLimitPartition.GetNoLimiter("other");
+                        var limit = http.RequestServices.GetRequiredService<IOptions<AgentOptions>>().Value.EnrollRateLimit;
+                        var ip = NetworkFormats.NormalizeIp(http.Connection.RemoteIpAddress) ?? "unknown";
+                        return RateLimitPartition.GetFixedWindowLimiter(
+                            "enroll:" + ip,
+                            _ => new FixedWindowRateLimiterOptions
+                            {
+                                PermitLimit = limit.PermitLimit,
+                                Window = TimeSpan.FromSeconds(limit.WindowSeconds),
+                                QueueLimit = 0,
+                                AutoReplenishment = true,
+                            });
                     }
 
-                    var limit = http.RequestServices.GetRequiredService<IOptions<AgentOptions>>().Value.EnrollRateLimit;
-                    return RateLimitPartition.GetFixedWindowLimiter(
-                        NetworkFormats.NormalizeIp(http.Connection.RemoteIpAddress) ?? "unknown",
-                        _ => new FixedWindowRateLimiterOptions
-                        {
-                            PermitLimit = limit.PermitLimit,
-                            Window = TimeSpan.FromSeconds(limit.WindowSeconds),
-                            QueueLimit = 0,
-                            AutoReplenishment = true,
-                        });
+                    if (string.Equals(policy, AuthEndpoints.LoginRateLimitPolicy, StringComparison.Ordinal))
+                    {
+                        var limit = http.RequestServices.GetRequiredService<IOptions<PanelAuthOptions>>().Value.LoginRateLimit;
+                        var ip = NetworkFormats.NormalizeIp(http.Connection.RemoteIpAddress) ?? "unknown";
+                        return RateLimitPartition.GetFixedWindowLimiter(
+                            "panel-login:" + ip,
+                            _ => new FixedWindowRateLimiterOptions
+                            {
+                                PermitLimit = limit.PermitLimit,
+                                Window = TimeSpan.FromSeconds(limit.WindowSeconds),
+                                QueueLimit = 0,
+                                AutoReplenishment = true,
+                            });
+                    }
+
+                    return RateLimitPartition.GetNoLimiter("other");
                 }),
                 PartitionedRateLimiter.Create<HttpContext, string>(http =>
                 {
-                    if (!IsEnrollEndpoint(http))
+                    var policy = GetRateLimitPolicy(http);
+                    if (string.Equals(policy, EnrollmentEndpoints.RateLimitPolicy, StringComparison.Ordinal))
                     {
-                        return RateLimitPartition.GetNoLimiter("other");
+                        var limit = http.RequestServices.GetRequiredService<IOptions<AgentOptions>>().Value.EnrollRateLimit;
+                        return RateLimitPartition.GetFixedWindowLimiter(
+                            "enroll-global",
+                            _ => new FixedWindowRateLimiterOptions
+                            {
+                                PermitLimit = limit.GlobalPermitLimit,
+                                Window = TimeSpan.FromSeconds(limit.WindowSeconds),
+                                QueueLimit = 0,
+                                AutoReplenishment = true,
+                            });
                     }
 
-                    var limit = http.RequestServices.GetRequiredService<IOptions<AgentOptions>>().Value.EnrollRateLimit;
-                    return RateLimitPartition.GetFixedWindowLimiter(
-                        "enroll-global",
-                        _ => new FixedWindowRateLimiterOptions
-                        {
-                            PermitLimit = limit.GlobalPermitLimit,
-                            Window = TimeSpan.FromSeconds(limit.WindowSeconds),
-                            QueueLimit = 0,
-                            AutoReplenishment = true,
-                        });
+                    if (string.Equals(policy, AuthEndpoints.LoginRateLimitPolicy, StringComparison.Ordinal))
+                    {
+                        var limit = http.RequestServices.GetRequiredService<IOptions<PanelAuthOptions>>().Value.LoginRateLimit;
+                        return RateLimitPartition.GetFixedWindowLimiter(
+                            "panel-login-global",
+                            _ => new FixedWindowRateLimiterOptions
+                            {
+                                PermitLimit = limit.GlobalPermitLimit,
+                                Window = TimeSpan.FromSeconds(limit.WindowSeconds),
+                                QueueLimit = 0,
+                                AutoReplenishment = true,
+                            });
+                    }
+
+                    return RateLimitPartition.GetNoLimiter("other");
                 }));
         });
 
@@ -133,11 +178,8 @@ public static class AgentsServiceCollectionExtensions
         return services;
     }
 
-    private static bool IsEnrollEndpoint(HttpContext http)
-        => string.Equals(
-            http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName,
-            EnrollmentEndpoints.RateLimitPolicy,
-            StringComparison.Ordinal);
+    private static string? GetRateLimitPolicy(HttpContext http)
+        => http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
 
     private static bool TryReadPositiveInt(IConfigurationSection section, string key, out int value)
         => int.TryParse(section[key], NumberStyles.Integer, CultureInfo.InvariantCulture, out value) && value > 0;

@@ -23,10 +23,14 @@
   --ud-radius: 10px;
   --ud-radius-sm: 6px;
   --ud-section-bar: 6px;
+  --ud-touch-min: 44px;
 
   /* Effetti */
   --ud-glow-text: 0 0 12px rgba(74, 222, 128, .55);
   --ud-glow-box: 0 0 36px rgba(74, 222, 128, .35);
+  --ud-backdrop: rgba(0, 0, 0, .7);
+  --ud-ring-yellow: rgba(244, 221, 22, .5);
+  --ud-ring-yellow-fade: rgba(244, 221, 22, 0);
   --ud-scanlines: repeating-linear-gradient(0deg, rgba(0,0,0,.12) 0 1px, transparent 1px 3px);
   --ud-hazard-stripes: repeating-linear-gradient(-45deg, #e49b22 0 28px, #000 28px 56px);
 

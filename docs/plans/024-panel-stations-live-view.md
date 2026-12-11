@@ -99,8 +99,8 @@ Casi obbligatori di `billing-rules`: `liveEstimate.ts` verificato su sessione so
 
 ## 10. Stato
 
-`bozza`
+`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
 
-## Domande aperte
+## Domande decise
 
 Nessuna domanda nuova (tutte coperte da `Q36`–`Q42`, `Q46`, `Q47`).

@@ -157,9 +157,9 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 10. Stato
 
-`bozza`
+`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
 
-## Domande aperte
+## Domande decise
 
 Domande trasversali della Milestone M3 (`Q36`–`Q42`) e specifiche di questo piano (`Q43`–`Q45`):
 

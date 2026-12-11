@@ -77,3 +77,11 @@ public enum SessionEventSource
     Server,
     Agent,
 }
+
+/// <summary>Ruolo di un operatore del pannello (piano 016, PN-14).</summary>
+// Req: PN-14, SC-14
+public enum OperatorRole
+{
+    Operator,
+    Admin,
+}

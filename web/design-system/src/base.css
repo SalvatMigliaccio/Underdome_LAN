@@ -1,6 +1,7 @@
 /* Base comune a postazione e pannello (FE-01, PN-16): solo token, nessun colore letterale. */
 @import './fonts.css';
 @import './tokens.css';
+@import './components.css';
 
 *,
 *::before,
@@ -19,4 +20,9 @@ body {
   color: var(--ud-text);
   font-family: var(--ud-font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ud-green-phosphor);
+  outline-offset: 2px;
 }

@@ -108,4 +108,28 @@ public static class AuditActions
 
     /// <summary>Buco temporale di sessione segnalato dall'agente (piano 013, TR-06).</summary>
     public const string SessionGapDetected = "SessionGapDetected";
+
+    /// <summary>Nuovo operatore del pannello creato (piano 016, PN-14): mai PIN o hash.</summary>
+    public const string OperatorCreated = "OperatorCreated";
+
+    /// <summary>Dati di un operatore aggiornati (nome, ruolo, stato) (piano 016, PN-14).</summary>
+    public const string OperatorUpdated = "OperatorUpdated";
+
+    /// <summary>PIN di un operatore cambiato o reimpostato (piano 016, PN-14, SC-14): mai PIN o hash.</summary>
+    public const string OperatorPinChanged = "OperatorPinChanged";
+
+    /// <summary>Blocco per tentativi falliti azzerato da un amministratore (piano 016, SC-14).</summary>
+    public const string OperatorUnlocked = "OperatorUnlocked";
+
+    /// <summary>Accesso operatore riuscito (piano 016, PN-14, SC-14).</summary>
+    public const string OperatorLoginSucceeded = "OperatorLoginSucceeded";
+
+    /// <summary>Tentativo di accesso operatore fallito (piano 016, SC-14): mai PIN.</summary>
+    public const string OperatorLoginFailed = "OperatorLoginFailed";
+
+    /// <summary>Operatore bloccato temporaneamente per troppi PIN errati (piano 016, SC-14).</summary>
+    public const string OperatorLockedOut = "OperatorLockedOut";
+
+    /// <summary>Disconnessione esplicita di un operatore dal pannello (piano 016, SC-14).</summary>
+    public const string OperatorLogout = "OperatorLogout";
 }

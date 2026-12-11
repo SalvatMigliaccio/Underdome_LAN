@@ -1,32 +1,36 @@
 using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Underdome.Domain.Stations;
 using Underdome.Server.Agents;
+using Underdome.Server.Panel.Auth;
 using Underdome.Server.Persistence;
+using Underdome.Server.Persistence.Entities;
 using Underdome.Server.Time;
 using Underdome.Server.Wake;
 
 namespace Underdome.Server.Admin;
 
 /// <summary>
-/// Riga di comando di amministrazione (piano 010, par. 5.8; piano 014, par. 5.4; D-29), finche' non c'e' il pannello (M3):
-/// <c>Underdome.Server.exe admin enrollment-code --station &lt;n&gt;</c>, <c>revoke-token --station &lt;n&gt;</c>,
-/// <c>stations</c>, <c>wake --station &lt;n&gt;</c>, <c>wake --mac &lt;AA-BB-CC-DD-EE-FF&gt; [--broadcast &lt;ip&gt;]</c>, <c>help</c>.
-/// Solo da processo elevato. Il codice di registrazione compare solo sulla console,
-/// mai nei log. Non migra e non crea il database: lo fa il servizio all'avvio.
-/// Codici di uscita: 0 riuscito, 1 operazione non riuscita, 3 database non disponibile, 4 postazione inesistente,
-/// 5 non amministratore, 64 argomenti non validi.
+/// Riga di comando di amministrazione (piano 010, par. 5.8; piano 014, par. 5.4; piano 016, par. 5.7; D-29, Q44):
+/// <c>enrollment-code</c>, <c>revoke-token</c>, <c>stations</c>, <c>wake</c>,
+/// <c>create-operator</c>, <c>reset-pin</c>, <c>operators</c>, <c>help</c>.
+/// Solo da processo elevato (in <c>Development</c> i comandi operatore funzionano anche senza elevazione UAC, Q44).
+/// Mai codici o PIN nei log o negli argomenti di processo. Non migra e non crea il database: lo fa il servizio all'avvio.
+/// Codici di uscita: 0 riuscito, 1 operazione non riuscita, 3 database/chiavi non disponibili,
+/// 4 postazione/operatore inesistente, 5 non amministratore, 64 argomenti non validi.
 /// </summary>
-// Req: SC-13, WL-01, NF-06
+// Req: SC-13, WL-01, PN-14, SC-14, NF-06
 public sealed class AdminCli
 {
     public const int ExitSuccess = 0;
     public const int ExitOperationFailed = 1;
     public const int ExitDatabaseUnavailable = 3;
     public const int ExitStationNotFound = 4;
+    public const int ExitNotFound = ExitStationNotFound;
     public const int ExitNotElevated = 5;
     public const int ExitUsage = 64;
 
@@ -37,13 +41,26 @@ public sealed class AdminCli
     private readonly IElevationCheck _elevation;
     private readonly TextWriter _output;
     private readonly TextWriter _error;
+    private readonly TextReader _input;
+    private readonly Func<string, string?> _readSecret;
+    private readonly string _environmentName;
 
-    public AdminCli(Func<IHost> hostFactory, IElevationCheck elevation, TextWriter output, TextWriter error)
+    public AdminCli(
+        Func<IHost> hostFactory,
+        IElevationCheck elevation,
+        TextWriter output,
+        TextWriter error,
+        TextReader? input = null,
+        Func<string, string?>? readSecret = null,
+        string? environmentName = null)
     {
         _hostFactory = hostFactory;
         _elevation = elevation;
         _output = output;
         _error = error;
+        _input = input ?? Console.In;
+        _readSecret = readSecret ?? ReadSecretFromConsole;
+        _environmentName = string.IsNullOrWhiteSpace(environmentName) ? Environments.Production : environmentName;
     }
 
     /// <summary>Vero se il processo e' stato avviato come <c>Underdome.Server.exe admin …</c>.</summary>
@@ -54,7 +71,13 @@ public sealed class AdminCli
     public static Task<int> RunFromCommandLineAsync(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        var cli = new AdminCli(() => AdminHost.Build(), new WindowsElevationCheck(), Console.Out, Console.Error);
+        var cli = new AdminCli(
+            () => AdminHost.Build(),
+            new WindowsElevationCheck(),
+            Console.Out,
+            Console.Error,
+            Console.In,
+            environmentName: AdminHost.ResolveEnvironment());
         return cli.RunAsync(args.Skip(1).ToArray());
     }
 
@@ -62,9 +85,9 @@ public sealed class AdminCli
     public async Task<int> RunAsync(IReadOnlyList<string> args, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(args);
-        if (!TryParse(args, out var parsed))
+        if (!TryParse(args, out var parsed, out var parseError))
         {
-            await _error.WriteLineAsync("Argomenti non validi.").ConfigureAwait(false);
+            await _error.WriteLineAsync(parseError ?? "Argomenti non validi.").ConfigureAwait(false);
             await WriteUsageAsync(_error).ConfigureAwait(false);
             return ExitUsage;
         }
@@ -75,7 +98,8 @@ public sealed class AdminCli
             return ExitSuccess;
         }
 
-        if (!_elevation.IsElevated())
+        var allowNonElevatedInDev = IsDevelopment() && parsed.Command is Command.CreateOperator or Command.ResetPin or Command.Operators;
+        if (!allowNonElevatedInDev && !_elevation.IsElevated())
         {
             await _error.WriteLineAsync("Serve un prompt dei comandi aperto come amministratore (D-29).").ConfigureAwait(false);
             return ExitNotElevated;
@@ -91,35 +115,61 @@ public sealed class AdminCli
                 return ExitDatabaseUnavailable;
             }
 
-            return parsed.Command switch
+            try
             {
-                Command.EnrollmentCode => await EnrollmentCodeAsync(
-                    services.GetRequiredService<AgentAdminService>(),
-                    services.GetRequiredService<ServerTimeZone>(),
-                    parsed.StationNumber,
-                    cancellationToken).ConfigureAwait(false),
-                Command.RevokeToken => await RevokeTokenAsync(
-                    services.GetRequiredService<AgentAdminService>(),
-                    parsed.StationNumber,
-                    cancellationToken).ConfigureAwait(false),
-                Command.WakeStation => await WakeStationAsync(
-                    services.GetRequiredService<IWakeService>(),
-                    services.GetRequiredService<IOptions<WakeOptions>>().Value,
-                    parsed.StationNumber,
-                    cancellationToken).ConfigureAwait(false),
-                Command.WakeMac => await WakeMacAsync(
-                    services.GetRequiredService<IWakeService>(),
-                    services.GetRequiredService<IOptions<WakeOptions>>().Value,
-                    parsed.MacAddress!,
-                    parsed.BroadcastAddress,
-                    cancellationToken).ConfigureAwait(false),
-                _ => await StationsAsync(
-                    services.GetRequiredService<AgentAdminService>(),
-                    services.GetRequiredService<ServerTimeZone>(),
-                    cancellationToken).ConfigureAwait(false),
-            };
+                return parsed.Command switch
+                {
+                    Command.EnrollmentCode => await EnrollmentCodeAsync(
+                        services.GetRequiredService<AgentAdminService>(),
+                        services.GetRequiredService<ServerTimeZone>(),
+                        parsed.StationNumber,
+                        cancellationToken).ConfigureAwait(false),
+                    Command.RevokeToken => await RevokeTokenAsync(
+                        services.GetRequiredService<AgentAdminService>(),
+                        parsed.StationNumber,
+                        cancellationToken).ConfigureAwait(false),
+                    Command.WakeStation => await WakeStationAsync(
+                        services.GetRequiredService<IWakeService>(),
+                        services.GetRequiredService<IOptions<WakeOptions>>().Value,
+                        parsed.StationNumber,
+                        cancellationToken).ConfigureAwait(false),
+                    Command.WakeMac => await WakeMacAsync(
+                        services.GetRequiredService<IWakeService>(),
+                        services.GetRequiredService<IOptions<WakeOptions>>().Value,
+                        parsed.MacAddress!,
+                        parsed.BroadcastAddress,
+                        cancellationToken).ConfigureAwait(false),
+                    Command.CreateOperator => await CreateOperatorAsync(
+                        services.GetRequiredService<OperatorService>(),
+                        parsed.OperatorName!,
+                        parsed.OperatorRole,
+                        parsed.PinFromStdin,
+                        cancellationToken).ConfigureAwait(false),
+                    Command.ResetPin => await ResetPinAsync(
+                        services.GetRequiredService<OperatorService>(),
+                        parsed.OperatorName!,
+                        parsed.PinFromStdin,
+                        cancellationToken).ConfigureAwait(false),
+                    Command.Operators => await OperatorsAsync(
+                        services.GetRequiredService<OperatorService>(),
+                        services.GetRequiredService<ServerTimeZone>(),
+                        cancellationToken).ConfigureAwait(false),
+                    _ => await StationsAsync(
+                        services.GetRequiredService<AgentAdminService>(),
+                        services.GetRequiredService<ServerTimeZone>(),
+                        cancellationToken).ConfigureAwait(false),
+                };
+            }
+            catch (PanelKeysException ex)
+            {
+                await _error.WriteLineAsync($"Chiavi del pannello non utilizzabili: {ex.Message}").ConfigureAwait(false);
+                return ExitDatabaseUnavailable;
+            }
         }
     }
+
+    private bool IsDevelopment()
+        => string.Equals(_environmentName, Environments.Development, StringComparison.OrdinalIgnoreCase);
 
     private async Task<int> EnrollmentCodeAsync(AgentAdminService admin, ServerTimeZone zone, int stationNumber, CancellationToken cancellationToken)
     {
@@ -234,6 +284,154 @@ public sealed class AdminCli
         return ExitSuccess;
     }
 
+    private async Task<int> CreateOperatorAsync(
+        OperatorService operators,
+        string name,
+        OperatorRole role,
+        bool pinFromStdin,
+        CancellationToken cancellationToken)
+    {
+        var pin = await ReadPinAsync(pinFromStdin, cancellationToken).ConfigureAwait(false);
+        if (pin is null)
+        {
+            return ExitOperationFailed;
+        }
+
+        var result = await operators.CreateAsync(name, pin, role, Actor.System, Via, cancellationToken).ConfigureAwait(false);
+        if (result.Status != OperatorMutationStatus.Ok)
+        {
+            await _error.WriteLineAsync(result.Error ?? "Creazione operatore non riuscita.").ConfigureAwait(false);
+            return ExitOperationFailed;
+        }
+
+        var created = result.Operator!;
+        await _output.WriteLineAsync($"Operatore '{created.Name}' ({created.Role}) creato (id: {created.Id:D}).").ConfigureAwait(false);
+        return ExitSuccess;
+    }
+
+    private async Task<int> ResetPinAsync(
+        OperatorService operators,
+        string name,
+        bool pinFromStdin,
+        CancellationToken cancellationToken)
+    {
+        var pin = await ReadPinAsync(pinFromStdin, cancellationToken).ConfigureAwait(false);
+        if (pin is null)
+        {
+            return ExitOperationFailed;
+        }
+
+        var result = await operators.ResetPinByNameAsync(name, pin, Actor.System, Via, cancellationToken).ConfigureAwait(false);
+        switch (result.Status)
+        {
+            case OperatorMutationStatus.Ok:
+                await _output.WriteLineAsync(
+                    $"PIN reimpostato per '{result.Operator!.Name}': blocco azzerato e sessioni precedenti invalidate.")
+                    .ConfigureAwait(false);
+                return ExitSuccess;
+
+            case OperatorMutationStatus.NotFound:
+                await _error.WriteLineAsync(result.Error ?? $"Operatore '{name}' non trovato.").ConfigureAwait(false);
+                return ExitNotFound;
+
+            default:
+                await _error.WriteLineAsync(result.Error ?? "Reimpostazione PIN non riuscita.").ConfigureAwait(false);
+                return ExitOperationFailed;
+        }
+    }
+
+    private async Task<int> OperatorsAsync(OperatorService operators, ServerTimeZone zone, CancellationToken cancellationToken)
+    {
+        var list = await operators.ListAllAsync(cancellationToken).ConfigureAwait(false);
+        if (list.Count == 0)
+        {
+            await _output.WriteLineAsync("Nessun operatore registrato.").ConfigureAwait(false);
+            return ExitSuccess;
+        }
+
+        const string Format = "{0,-24} {1,-10} {2,-13} {3}";
+        await _output.WriteLineAsync(string.Format(CultureInfo.InvariantCulture, Format, "Nome", "Ruolo", "Stato", "Blocco"))
+            .ConfigureAwait(false);
+        foreach (var op in list)
+        {
+            var status = op.IsEnabled ? "attivo" : "disabilitato";
+            var lockout = op.LockedUntil is { } until
+                ? $"bloccato fino al {zone.ToLocal(until).ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture)}"
+                : "-";
+            await _output.WriteLineAsync(string.Format(CultureInfo.InvariantCulture, Format, op.Name, op.Role, status, lockout))
+                .ConfigureAwait(false);
+        }
+
+        return ExitSuccess;
+    }
+
+    private async Task<string?> ReadPinAsync(bool fromStdin, CancellationToken cancellationToken)
+    {
+        if (fromStdin)
+        {
+            var line = await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(line))
+            {
+                await _error.WriteLineAsync("PIN mancante su stdin.").ConfigureAwait(false);
+                return null;
+            }
+
+            return line.TrimEnd('\r', '\n');
+        }
+
+        var first = _readSecret("PIN: ");
+        if (string.IsNullOrEmpty(first))
+        {
+            await _error.WriteLineAsync("PIN vuoto o operazione annullata.").ConfigureAwait(false);
+            return null;
+        }
+
+        var confirm = _readSecret("Conferma PIN: ");
+        if (!string.Equals(first, confirm, StringComparison.Ordinal))
+        {
+            await _error.WriteLineAsync("I due PIN non coincidono.").ConfigureAwait(false);
+            return null;
+        }
+
+        return first;
+    }
+
+    private string? ReadSecretFromConsole(string prompt)
+    {
+        _output.Write(prompt);
+        var buffer = new StringBuilder();
+        while (true)
+        {
+            var key = Console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Enter)
+            {
+                _output.WriteLine();
+                return buffer.ToString();
+            }
+
+            if (key.Key == ConsoleKey.Escape)
+            {
+                _output.WriteLine();
+                return null;
+            }
+
+            if (key.Key == ConsoleKey.Backspace)
+            {
+                if (buffer.Length > 0)
+                {
+                    buffer.Length--;
+                }
+
+                continue;
+            }
+
+            if (!char.IsControl(key.KeyChar))
+            {
+                buffer.Append(key.KeyChar);
+            }
+        }
+    }
+
     private async Task<bool> IsDatabaseReadyAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         var location = services.GetRequiredService<DatabaseLocation>();
@@ -256,21 +454,34 @@ public sealed class AdminCli
 
     private static Task WriteUsageAsync(TextWriter writer) => writer.WriteLineAsync(
         """
-        Uso (da prompt dei comandi come amministratore):
-          Underdome.Server.exe admin enrollment-code --station <n>        genera il codice di registrazione (10 minuti, monouso)
-          Underdome.Server.exe admin revoke-token --station <n>           revoca il token della postazione
-          Underdome.Server.exe admin stations                             elenco delle postazioni con lo stato di connessione
-          Underdome.Server.exe admin wake --station <n>                   invia il magic packet al MAC registrato della postazione
-          Underdome.Server.exe admin wake --mac <MAC> [--broadcast <ip>]  invia il magic packet a un MAC (collaudo PC pilota)
-          Underdome.Server.exe admin help                                 questo aiuto
-        Codici di uscita: 0 riuscito, 1 operazione non riuscita, 3 database non disponibile, 4 postazione inesistente, 5 non amministratore, 64 argomenti non validi.
+        Uso (da prompt dei comandi come amministratore; in Development i comandi operatore non richiedono elevazione):
+          Underdome.Server.exe admin enrollment-code --station <n>                         genera il codice di registrazione (10 minuti, monouso)
+          Underdome.Server.exe admin revoke-token --station <n>                            revoca il token della postazione
+          Underdome.Server.exe admin stations                                              elenco delle postazioni con lo stato di connessione
+          Underdome.Server.exe admin wake --station <n>                                    invia il magic packet al MAC registrato della postazione
+          Underdome.Server.exe admin wake --mac <MAC> [--broadcast <ip>]                   invia il magic packet a un MAC (collaudo PC pilota)
+          Underdome.Server.exe admin create-operator --name <nome> --role <Admin|Operator> [--pin-stdin]
+                                                                                           crea un operatore (PIN richiesto senza echo o da stdin)
+          Underdome.Server.exe admin reset-pin --name <nome> [--pin-stdin]                 reimposta il PIN e azzera eventuale blocco
+          Underdome.Server.exe admin operators                                             elenco degli operatori registrati
+          Underdome.Server.exe admin help                                                  questo aiuto
+        Codici di uscita: 0 riuscito, 1 operazione non riuscita, 3 database/chiavi non disponibili, 4 elemento inesistente, 5 non amministratore, 64 argomenti non validi.
         """);
 
-    private static bool TryParse(IReadOnlyList<string> args, out ParsedArgs parsed)
+    private static bool TryParse(IReadOnlyList<string> args, out ParsedArgs parsed, out string? error)
     {
         parsed = default;
+        error = null;
         if (args.Count == 0)
         {
+            return false;
+        }
+
+        // Mai accettare --pin sulla riga di comando (i parametri di processo compaiono in process list/log).
+        if (args.Any(a => string.Equals(a, "--pin", StringComparison.OrdinalIgnoreCase)
+                || a.StartsWith("--pin=", StringComparison.OrdinalIgnoreCase)))
+        {
+            error = "SC-13: --pin non e' ammesso sugli argomenti di riga di comando; usa il prompt interattivo o --pin-stdin.";
             return false;
         }
 
@@ -281,6 +492,9 @@ public sealed class AdminCli
                 return true;
             case "STATIONS" when args.Count == 1:
                 parsed = new ParsedArgs(Command.Stations);
+                return true;
+            case "OPERATORS" when args.Count == 1:
+                parsed = new ParsedArgs(Command.Operators);
                 return true;
             case "ENROLLMENT-CODE":
                 if (!TryParseStation(args, out var enrollStation))
@@ -300,6 +514,10 @@ public sealed class AdminCli
                 return true;
             case "WAKE":
                 return TryParseWake(args, out parsed);
+            case "CREATE-OPERATOR":
+                return TryParseCreateOperator(args, out parsed);
+            case "RESET-PIN":
+                return TryParseResetPin(args, out parsed);
             default:
                 return false;
         }
@@ -368,11 +586,111 @@ public sealed class AdminCli
         return true;
     }
 
+    private static bool TryParseCreateOperator(IReadOnlyList<string> args, out ParsedArgs parsed)
+    {
+        parsed = default;
+        string? name = null;
+        OperatorRole? role = null;
+        var pinFromStdin = false;
+
+        for (var i = 1; i < args.Count; i++)
+        {
+            var token = args[i];
+            if (string.Equals(token, "--pin-stdin", StringComparison.OrdinalIgnoreCase))
+            {
+                if (pinFromStdin)
+                {
+                    return false;
+                }
+
+                pinFromStdin = true;
+            }
+            else if (string.Equals(token, "--name", StringComparison.OrdinalIgnoreCase))
+            {
+                if (name is not null || i + 1 >= args.Count || !OperatorService.TryNormalizeName(args[i + 1], out var normalized))
+                {
+                    return false;
+                }
+
+                name = normalized;
+                i++;
+            }
+            else if (string.Equals(token, "--role", StringComparison.OrdinalIgnoreCase))
+            {
+                if (role is not null || i + 1 >= args.Count || !OperatorService.TryParseRole(args[i + 1], out var parsedRole))
+                {
+                    return false;
+                }
+
+                role = parsedRole;
+                i++;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (name is null || role is null)
+        {
+            return false;
+        }
+
+        parsed = new ParsedArgs(Command.CreateOperator, OperatorName: name, OperatorRole: role.Value, PinFromStdin: pinFromStdin);
+        return true;
+    }
+
+    private static bool TryParseResetPin(IReadOnlyList<string> args, out ParsedArgs parsed)
+    {
+        parsed = default;
+        string? name = null;
+        var pinFromStdin = false;
+
+        for (var i = 1; i < args.Count; i++)
+        {
+            var token = args[i];
+            if (string.Equals(token, "--pin-stdin", StringComparison.OrdinalIgnoreCase))
+            {
+                if (pinFromStdin)
+                {
+                    return false;
+                }
+
+                pinFromStdin = true;
+            }
+            else if (string.Equals(token, "--name", StringComparison.OrdinalIgnoreCase))
+            {
+                if (name is not null || i + 1 >= args.Count || !OperatorService.TryNormalizeName(args[i + 1], out var normalized))
+                {
+                    return false;
+                }
+
+                name = normalized;
+                i++;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (name is null)
+        {
+            return false;
+        }
+
+        parsed = new ParsedArgs(Command.ResetPin, OperatorName: name, PinFromStdin: pinFromStdin);
+        return true;
+    }
+
     private readonly record struct ParsedArgs(
         Command Command,
         int StationNumber = 0,
         string? MacAddress = null,
-        IPAddress? BroadcastAddress = null);
+        IPAddress? BroadcastAddress = null,
+        string? OperatorName = null,
+        OperatorRole OperatorRole = default,
+        bool PinFromStdin = false);
 
     private enum Command
     {
@@ -382,5 +700,8 @@ public sealed class AdminCli
         RevokeToken,
         WakeStation,
         WakeMac,
+        CreateOperator,
+        ResetPin,
+        Operators,
     }
 }

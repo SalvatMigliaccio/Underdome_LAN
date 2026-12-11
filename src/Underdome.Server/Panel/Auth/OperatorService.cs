@@ -1,0 +1,616 @@
+using System.Buffers.Text;
+using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Underdome.Domain.Stations;
+using Underdome.Server.Persistence;
+using Underdome.Server.Persistence.Entities;
+
+namespace Underdome.Server.Panel.Auth;
+
+/// <summary>Servizio di autenticazione e gestione degli operatori del pannello (piano 016, par. 5.5–5.7).</summary>
+// Req: PN-14, SC-14, SC-13, NF-06
+public sealed class OperatorService
+{
+    public const int MaxNameLength = 64;
+    private const int SecurityStampBytes = 16;
+
+    private readonly UnderdomeDbContext _db;
+    private readonly IPinHasher _pinHasher;
+    private readonly ISettingsStore _settings;
+    private readonly IAuditWriter _audit;
+    private readonly IOptions<PanelAuthOptions> _options;
+    private readonly TimeProvider _time;
+    private readonly ILogger<OperatorService> _logger;
+
+    public OperatorService(
+        UnderdomeDbContext db,
+        IPinHasher pinHasher,
+        ISettingsStore settings,
+        IAuditWriter audit,
+        IOptions<PanelAuthOptions> options,
+        TimeProvider time,
+        ILogger<OperatorService> logger)
+    {
+        _db = db;
+        _pinHasher = pinHasher;
+        _settings = settings;
+        _audit = audit;
+        _options = options;
+        _time = time;
+        _logger = logger;
+    }
+
+    /// <summary>Elenco pubblico (anonimo, solo LAN) degli operatori abilitati per la schermata di login (Q45).</summary>
+    public async Task<IReadOnlyList<LoginOperatorSummary>> ListLoginOperatorsAsync(CancellationToken cancellationToken = default)
+        => await _db.Operators.AsNoTracking()
+            .Where(o => o.IsEnabled)
+            .OrderBy(o => o.Name)
+            .Select(o => new LoginOperatorSummary(o.Id, o.Name))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>Elenco completo degli operatori per l'amministratore e la CLI (mai hash o timbro).</summary>
+    public async Task<IReadOnlyList<OperatorView>> ListAllAsync(CancellationToken cancellationToken = default)
+    {
+        var now = _time.GetUtcNow();
+        var entities = await _db.Operators.AsNoTracking()
+            .OrderBy(o => o.Name)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return entities.Select(o => ToView(o, now)).ToList();
+    }
+
+    /// <summary>Recupera i dati dell'operatore autenticato corrente e la scadenza di inattivita'.</summary>
+    public async Task<(AuthenticatedOperator Operator, int InactivityMinutes)?> GetAuthenticatedAsync(
+        Guid operatorId,
+        CancellationToken cancellationToken = default)
+    {
+        var op = await _db.Operators.AsNoTracking()
+            .Where(o => o.Id == operatorId && o.IsEnabled)
+            .Select(o => new { o.Id, o.Name, o.Role })
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (op is null)
+        {
+            return null;
+        }
+
+        var inactivityMinutes = Math.Max(1, await _settings.GetIntAsync(SettingKeys.PanelInactivityMinutes, cancellationToken).ConfigureAwait(false));
+        return (new AuthenticatedOperator(op.Id, op.Name, op.Role.ToString()), inactivityMinutes);
+    }
+
+    /// <summary>Verifica PIN, gestisce blocco progressivo e audit (SC-14).</summary>
+    public async Task<LoginAttemptResult> AuthenticateAsync(
+        Guid operatorId,
+        string pin,
+        string? remoteIp,
+        CancellationToken cancellationToken = default)
+    {
+        var now = _time.GetUtcNow();
+        var op = await _db.Operators
+            .FirstOrDefaultAsync(o => o.Id == operatorId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (op is null || !op.IsEnabled)
+        {
+            // Evita timing oracle su operatore inesistente o disabilitato.
+            _pinHasher.DummyVerify(pin);
+            var reason = op is null ? "unknown" : "disabled";
+            await _audit.WriteAsync(
+                Actor.System,
+                AuditActions.OperatorLoginFailed,
+                "Operator",
+                operatorId.ToString("D"),
+                new { remoteIp, reason },
+                cancellationToken).ConfigureAwait(false);
+            PanelAuthLog.LoginFailed(_logger, operatorId, remoteIp, reason);
+            return LoginAttemptResult.InvalidCredentials();
+        }
+
+        if (op.LockedUntil is { } lockedUntil && lockedUntil > now)
+        {
+            var retryAfter = Math.Max(1, (int)Math.Ceiling((lockedUntil - now).TotalSeconds));
+            await _audit.WriteAsync(
+                Actor.Operator(op.Id),
+                AuditActions.OperatorLoginFailed,
+                "Operator",
+                op.Id.ToString("D"),
+                new { remoteIp, reason = "locked", retryAfterSeconds = retryAfter },
+                cancellationToken).ConfigureAwait(false);
+            PanelAuthLog.LoginBlockedByLockout(_logger, op.Id, remoteIp, retryAfter);
+            return LoginAttemptResult.LockedOut(retryAfter);
+        }
+
+        bool valid;
+        if (!_pinHasher.IsValidPinFormat(pin))
+        {
+            _pinHasher.DummyVerify(pin);
+            valid = false;
+        }
+        else
+        {
+            valid = _pinHasher.VerifyPin(pin, op.PinHash);
+        }
+
+        if (!valid)
+        {
+            var opts = _options.Value;
+            op.FailedAttempts++;
+            op.UpdatedAt = now;
+
+            int? lockoutMinutes = null;
+            if (op.FailedAttempts >= opts.MaxFailedAttempts)
+            {
+                var stepIndex = Math.Min(op.FailedAttempts - opts.MaxFailedAttempts, opts.LockoutMinutesSteps.Count - 1);
+                lockoutMinutes = opts.LockoutMinutesSteps[stepIndex];
+                op.LockedUntil = now.AddMinutes(lockoutMinutes.Value);
+            }
+
+            await _audit.WriteAsync(
+                Actor.Operator(op.Id),
+                AuditActions.OperatorLoginFailed,
+                "Operator",
+                op.Id.ToString("D"),
+                new { remoteIp, failedAttempts = op.FailedAttempts },
+                cancellationToken).ConfigureAwait(false);
+
+            if (lockoutMinutes is { } minutes)
+            {
+                await _audit.WriteAsync(
+                    Actor.Operator(op.Id),
+                    AuditActions.OperatorLockedOut,
+                    "Operator",
+                    op.Id.ToString("D"),
+                    new { remoteIp, failedAttempts = op.FailedAttempts, lockoutMinutes = minutes, lockedUntil = op.LockedUntil },
+                    cancellationToken).ConfigureAwait(false);
+                PanelAuthLog.OperatorLockedOut(_logger, op.Id, op.Name, minutes, op.FailedAttempts, remoteIp);
+            }
+            else
+            {
+                PanelAuthLog.LoginFailed(_logger, op.Id, remoteIp, "invalid-pin");
+            }
+
+            return LoginAttemptResult.InvalidCredentials();
+        }
+
+        op.FailedAttempts = 0;
+        op.LockedUntil = null;
+        op.UpdatedAt = now;
+
+        var inactivityMinutes = Math.Max(1, await _settings.GetIntAsync(SettingKeys.PanelInactivityMinutes, cancellationToken).ConfigureAwait(false));
+        await _audit.WriteAsync(
+            Actor.Operator(op.Id),
+            AuditActions.OperatorLoginSucceeded,
+            "Operator",
+            op.Id.ToString("D"),
+            new { remoteIp },
+            cancellationToken).ConfigureAwait(false);
+        PanelAuthLog.LoginSucceeded(_logger, op.Id, op.Name, op.Role.ToString(), remoteIp);
+
+        return LoginAttemptResult.Succeeded(op, inactivityMinutes);
+    }
+
+    /// <summary>Crea un nuovo operatore (da pannello Admin o da CLI).</summary>
+    public async Task<OperatorMutationResult> CreateAsync(
+        string name,
+        string pin,
+        OperatorRole role,
+        Actor actor,
+        string via,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        if (!TryNormalizeName(name, out var normalizedName))
+        {
+            return OperatorMutationResult.Fail(OperatorMutationStatus.InvalidInput, "Nome operatore non valido (1–64 caratteri).");
+        }
+
+        if (!Enum.IsDefined(role))
+        {
+            return OperatorMutationResult.Fail(OperatorMutationStatus.InvalidInput, "Ruolo operatore non valido.");
+        }
+
+        if (!_pinHasher.IsValidPinFormat(pin))
+        {
+            var opts = _options.Value;
+            return OperatorMutationResult.Fail(
+                OperatorMutationStatus.InvalidInput,
+                $"Il PIN deve contenere solo cifre ({opts.MinPinLength}–{opts.MaxPinLength} cifre).");
+        }
+
+        var exists = await _db.Operators.AsNoTracking()
+            .AnyAsync(o => o.Name == normalizedName, cancellationToken)
+            .ConfigureAwait(false);
+        if (exists)
+        {
+            return OperatorMutationResult.Fail(OperatorMutationStatus.Conflict, "Esiste gia' un operatore con questo nome.");
+        }
+
+        var now = _time.GetUtcNow();
+        var op = new Operator
+        {
+            Id = Guid.CreateVersion7(now),
+            Name = normalizedName,
+            PinHash = _pinHasher.HashPin(pin),
+            Role = role,
+            IsEnabled = true,
+            FailedAttempts = 0,
+            LockedUntil = null,
+            SecurityStamp = GenerateSecurityStamp(),
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+
+        _db.Operators.Add(op);
+        try
+        {
+            await _audit.WriteAsync(
+                actor,
+                AuditActions.OperatorCreated,
+                "Operator",
+                op.Id.ToString("D"),
+                new { name = op.Name, role = op.Role.ToString(), via },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+        {
+            return OperatorMutationResult.Fail(OperatorMutationStatus.Conflict, "Esiste gia' un operatore con questo nome.");
+        }
+
+        PanelAuthLog.OperatorCreated(_logger, op.Id, op.Name, op.Role.ToString(), via);
+        return OperatorMutationResult.Ok(ToView(op, now));
+    }
+
+    /// <summary>Aggiorna nome, ruolo, stato, PIN o sblocco di un operatore dal pannello Admin.</summary>
+    public async Task<OperatorMutationResult> UpdateAsync(
+        Guid operatorId,
+        UpdateOperatorCommand command,
+        Actor actor,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(actor);
+
+        var op = await _db.Operators
+            .FirstOrDefaultAsync(o => o.Id == operatorId, cancellationToken)
+            .ConfigureAwait(false);
+        if (op is null)
+        {
+            return OperatorMutationResult.Fail(OperatorMutationStatus.NotFound, "Operatore non trovato.");
+        }
+
+        string? normalizedName = null;
+        if (command.Name is not null)
+        {
+            if (!TryNormalizeName(command.Name, out normalizedName))
+            {
+                return OperatorMutationResult.Fail(OperatorMutationStatus.InvalidInput, "Nome operatore non valido (1–64 caratteri).");
+            }
+
+            if (!string.Equals(op.Name, normalizedName, StringComparison.OrdinalIgnoreCase))
+            {
+                var duplicate = await _db.Operators.AsNoTracking()
+                    .AnyAsync(o => o.Id != operatorId && o.Name == normalizedName, cancellationToken)
+                    .ConfigureAwait(false);
+                if (duplicate)
+                {
+                    return OperatorMutationResult.Fail(OperatorMutationStatus.Conflict, "Esiste gia' un operatore con questo nome.");
+                }
+            }
+        }
+
+        if (command.Role is { } requestedRole && !Enum.IsDefined(requestedRole))
+        {
+            return OperatorMutationResult.Fail(OperatorMutationStatus.InvalidInput, "Ruolo operatore non valido.");
+        }
+
+        if (command.NewPin is not null && !_pinHasher.IsValidPinFormat(command.NewPin))
+        {
+            var opts = _options.Value;
+            return OperatorMutationResult.Fail(
+                OperatorMutationStatus.InvalidInput,
+                $"Il PIN deve contenere solo cifre ({opts.MinPinLength}–{opts.MaxPinLength} cifre).");
+        }
+
+        // Protezione ultimo Admin attivo (criterio 7).
+        var targetRole = command.Role ?? op.Role;
+        var targetEnabled = command.IsEnabled ?? op.IsEnabled;
+        if (op.IsEnabled && op.Role == OperatorRole.Admin && (!targetEnabled || targetRole != OperatorRole.Admin))
+        {
+            var otherActiveAdmins = await _db.Operators.AsNoTracking()
+                .CountAsync(o => o.Id != op.Id && o.IsEnabled && o.Role == OperatorRole.Admin, cancellationToken)
+                .ConfigureAwait(false);
+            if (otherActiveAdmins == 0)
+            {
+                return OperatorMutationResult.Fail(
+                    OperatorMutationStatus.Conflict,
+                    "Impossibile disabilitare o declassare l'ultimo amministratore attivo.");
+            }
+        }
+
+        var now = _time.GetUtcNow();
+        var updatedProfile = false;
+        var pinChanged = false;
+        var unlocked = false;
+        var rotateStamp = false;
+
+        if (normalizedName is not null && !string.Equals(op.Name, normalizedName, StringComparison.Ordinal))
+        {
+            op.Name = normalizedName;
+            updatedProfile = true;
+        }
+
+        if (command.Role is { } newRole && newRole != op.Role)
+        {
+            op.Role = newRole;
+            updatedProfile = true;
+            rotateStamp = true;
+        }
+
+        if (command.IsEnabled is { } newEnabled && newEnabled != op.IsEnabled)
+        {
+            op.IsEnabled = newEnabled;
+            updatedProfile = true;
+            if (!newEnabled)
+            {
+                rotateStamp = true;
+            }
+        }
+
+        if (command.NewPin is not null)
+        {
+            op.PinHash = _pinHasher.HashPin(command.NewPin);
+            pinChanged = true;
+            rotateStamp = true;
+        }
+
+        if (command.Unlock == true)
+        {
+            op.FailedAttempts = 0;
+            op.LockedUntil = null;
+            unlocked = true;
+        }
+
+        if (rotateStamp)
+        {
+            op.SecurityStamp = GenerateSecurityStamp();
+        }
+
+        if (updatedProfile || pinChanged || unlocked)
+        {
+            op.UpdatedAt = now;
+            try
+            {
+                if (updatedProfile)
+                {
+                    await _audit.WriteAsync(
+                        actor,
+                        AuditActions.OperatorUpdated,
+                        "Operator",
+                        op.Id.ToString("D"),
+                        new { name = op.Name, role = op.Role.ToString(), isEnabled = op.IsEnabled },
+                        cancellationToken).ConfigureAwait(false);
+                    PanelAuthLog.OperatorUpdated(_logger, op.Id, op.Name);
+                }
+
+                if (pinChanged)
+                {
+                    await _audit.WriteAsync(
+                        actor,
+                        AuditActions.OperatorPinChanged,
+                        "Operator",
+                        op.Id.ToString("D"),
+                        new { name = op.Name, via = "panel" },
+                        cancellationToken).ConfigureAwait(false);
+                    PanelAuthLog.OperatorPinChanged(_logger, op.Id, "panel");
+                }
+
+                if (unlocked)
+                {
+                    await _audit.WriteAsync(
+                        actor,
+                        AuditActions.OperatorUnlocked,
+                        "Operator",
+                        op.Id.ToString("D"),
+                        new { name = op.Name },
+                        cancellationToken).ConfigureAwait(false);
+                    PanelAuthLog.OperatorUnlocked(_logger, op.Id);
+                }
+            }
+            catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+            {
+                return OperatorMutationResult.Fail(OperatorMutationStatus.Conflict, "Esiste gia' un operatore con questo nome.");
+            }
+        }
+
+        return OperatorMutationResult.Ok(ToView(op, now));
+    }
+
+    /// <summary>Reimposta il PIN per nome dalla CLI, sblocca eventuale lockout e ruota <c>SecurityStamp</c>.</summary>
+    public async Task<OperatorMutationResult> ResetPinByNameAsync(
+        string name,
+        string newPin,
+        Actor actor,
+        string via,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        if (!TryNormalizeName(name, out var normalizedName))
+        {
+            return OperatorMutationResult.Fail(OperatorMutationStatus.InvalidInput, "Nome operatore non valido.");
+        }
+
+        if (!_pinHasher.IsValidPinFormat(newPin))
+        {
+            var opts = _options.Value;
+            return OperatorMutationResult.Fail(
+                OperatorMutationStatus.InvalidInput,
+                $"Il PIN deve contenere solo cifre ({opts.MinPinLength}–{opts.MaxPinLength} cifre).");
+        }
+
+        var op = await _db.Operators
+            .FirstOrDefaultAsync(o => o.Name == normalizedName, cancellationToken)
+            .ConfigureAwait(false);
+        if (op is null)
+        {
+            return OperatorMutationResult.Fail(OperatorMutationStatus.NotFound, $"Operatore '{normalizedName}' non trovato.");
+        }
+
+        var now = _time.GetUtcNow();
+        op.PinHash = _pinHasher.HashPin(newPin);
+        op.FailedAttempts = 0;
+        op.LockedUntil = null;
+        op.SecurityStamp = GenerateSecurityStamp();
+        op.UpdatedAt = now;
+
+        await _audit.WriteAsync(
+            actor,
+            AuditActions.OperatorPinChanged,
+            "Operator",
+            op.Id.ToString("D"),
+            new { name = op.Name, via },
+            cancellationToken).ConfigureAwait(false);
+        PanelAuthLog.OperatorPinChanged(_logger, op.Id, via);
+
+        return OperatorMutationResult.Ok(ToView(op, now));
+    }
+
+    /// <summary>Registra il logout esplicito dell'operatore nel registro audit.</summary>
+    public async Task RecordLogoutAsync(Guid operatorId, CancellationToken cancellationToken = default)
+    {
+        await _audit.WriteAsync(
+            Actor.Operator(operatorId),
+            AuditActions.OperatorLogout,
+            "Operator",
+            operatorId.ToString("D"),
+            details: null,
+            cancellationToken).ConfigureAwait(false);
+        PanelAuthLog.Logout(_logger, operatorId);
+    }
+
+    public static bool TryParseRole(string? raw, out OperatorRole role)
+    {
+        role = default;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        // Rifiuta valori numerici (es. "0", "1"): si accettano solo i nomi testuali.
+        if (char.IsDigit(trimmed[0]) || trimmed[0] is '+' or '-')
+        {
+            return false;
+        }
+
+        return Enum.TryParse(trimmed, ignoreCase: true, out role) && Enum.IsDefined(role);
+    }
+
+    public static bool TryNormalizeName(string? raw, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        if (trimmed.Length == 0 || trimmed.Length > MaxNameLength)
+        {
+            return false;
+        }
+
+        foreach (var ch in trimmed)
+        {
+            if (char.IsControl(ch))
+            {
+                return false;
+            }
+        }
+
+        normalized = trimmed;
+        return true;
+    }
+
+    public static string GenerateSecurityStamp()
+        => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(SecurityStampBytes));
+
+    private static OperatorView ToView(Operator op, DateTimeOffset now)
+        => new(
+            op.Id,
+            op.Name,
+            op.Role.ToString(),
+            op.IsEnabled,
+            op.FailedAttempts,
+            op.LockedUntil is { } until && until > now ? until : null,
+            op.CreatedAt);
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException ex)
+        => ex.InnerException is SqliteException { SqliteErrorCode: 19 };
+}
+
+/// <summary>Voce anonima per la selezione operatore sul tablet (Q45): mai ruoli, hash o stato blocco.</summary>
+public sealed record LoginOperatorSummary(Guid Id, string Name);
+
+/// <summary>Identita' dell'operatore autenticato restituita da login e <c>/api/auth/me</c>.</summary>
+public sealed record AuthenticatedOperator(Guid Id, string Name, string Role);
+
+/// <summary>Vista completa di un operatore per l'amministratore (mai hash o timbro di sicurezza).</summary>
+public sealed record OperatorView(
+    Guid Id,
+    string Name,
+    string Role,
+    bool IsEnabled,
+    int FailedAttempts,
+    DateTimeOffset? LockedUntil,
+    DateTimeOffset CreatedAt);
+
+public sealed record UpdateOperatorCommand(
+    string? Name = null,
+    OperatorRole? Role = null,
+    bool? IsEnabled = null,
+    string? NewPin = null,
+    bool? Unlock = null);
+
+public enum LoginAttemptStatus
+{
+    Succeeded,
+    InvalidCredentials,
+    LockedOut,
+}
+
+public sealed record LoginAttemptResult(
+    LoginAttemptStatus Status,
+    Operator? Operator,
+    int InactivityMinutes,
+    int RetryAfterSeconds)
+{
+    public static LoginAttemptResult Succeeded(Operator op, int inactivityMinutes)
+        => new(LoginAttemptStatus.Succeeded, op, inactivityMinutes, 0);
+
+    public static LoginAttemptResult InvalidCredentials()
+        => new(LoginAttemptStatus.InvalidCredentials, null, 0, 0);
+
+    public static LoginAttemptResult LockedOut(int retryAfterSeconds)
+        => new(LoginAttemptStatus.LockedOut, null, 0, retryAfterSeconds);
+}
+
+public enum OperatorMutationStatus
+{
+    Ok,
+    InvalidInput,
+    NotFound,
+    Conflict,
+}
+
+public sealed record OperatorMutationResult(
+    OperatorMutationStatus Status,
+    OperatorView? Operator,
+    string? Error)
+{
+    public static OperatorMutationResult Ok(OperatorView op) => new(OperatorMutationStatus.Ok, op, null);
+
+    public static OperatorMutationResult Fail(OperatorMutationStatus status, string error) => new(status, null, error);
+}

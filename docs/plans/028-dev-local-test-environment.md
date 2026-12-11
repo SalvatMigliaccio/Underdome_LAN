@@ -97,8 +97,8 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 10. Stato
 
-`bozza`
+`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
 
-## Domande aperte
+## Domande decise
 
 Domande trasversali (`Q36`–`Q42`) nel piano `016`; domanda condivisa `Q52` (flusso `FakeAgent` + `scripts/dev.ps1`) nel piano `021`. Nessuna domanda aggiuntiva.

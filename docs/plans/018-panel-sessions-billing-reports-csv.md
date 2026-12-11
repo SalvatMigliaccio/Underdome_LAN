@@ -130,9 +130,9 @@ Casi obbligatori di `billing-rules`: coperti in integrazione end-to-end nel test
 
 ## 10. Stato
 
-`bozza`
+`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
 
-## Domande aperte
+## Domande decise
 
 Domande trasversali (`Q36`–`Q42`) nel piano `016`. Specifica di questo piano:
 

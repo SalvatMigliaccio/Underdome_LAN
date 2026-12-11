@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Underdome.Domain.Stations;
 using Underdome.Server.Hosting;
+using Underdome.Server.Panel.Auth;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
 using Underdome.Server.Time;
@@ -38,6 +39,7 @@ public sealed class BackupRunner : IBackupRunner, IDisposable
     private readonly DataPaths _paths;
     private readonly IOptions<BackupOptions> _options;
     private readonly IOptions<TlsOptions> _tls;
+    private readonly IOptions<PanelAuthOptions>? _panelAuth;
     private readonly ServerTimeZone _zone;
     private readonly TimeProvider _time;
     private readonly IFileSystem _fs;
@@ -53,12 +55,14 @@ public sealed class BackupRunner : IBackupRunner, IDisposable
         TimeProvider time,
         IFileSystem fileSystem,
         IServiceScopeFactory scopes,
-        ILogger<BackupRunner> logger)
+        ILogger<BackupRunner> logger,
+        IOptions<PanelAuthOptions>? panelAuth = null)
     {
         _location = location;
         _paths = paths;
         _options = options;
         _tls = tls;
+        _panelAuth = panelAuth;
         _zone = zone;
         _time = time;
         _fs = fileSystem;
@@ -384,6 +388,18 @@ public sealed class BackupRunner : IBackupRunner, IDisposable
         {
             throw new BackupPhaseException(PhaseMedia, new InvalidOperationException(
                 "Q17: Backup:MediaDirectory coincide con la cartella dei certificati o la contiene: media non copiati."), 0);
+        }
+
+        // Q42: anche la cartella keys\ (chiavi Data Protection + pepper PIN DPAPI) non va mai nei backup.
+        var keysDirectory = _panelAuth?.Value.KeysDirectory;
+        if (!string.IsNullOrWhiteSpace(keysDirectory))
+        {
+            var keys = _paths.Resolve(keysDirectory);
+            if (Overlaps(mediaDirectory, keys))
+            {
+                throw new BackupPhaseException(PhaseMedia, new InvalidOperationException(
+                    "Q42: Backup:MediaDirectory coincide con la cartella delle chiavi o la contiene: media non copiati."), 0);
+            }
         }
 
         var target = Path.Combine(destinationDirectory, MediaFolderName);

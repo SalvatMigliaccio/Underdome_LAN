@@ -95,8 +95,8 @@ Casi obbligatori di `billing-rules`: `formatCents` verificato sui valori esatti 
 
 ## 10. Stato
 
-`bozza`
+`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
 
-## Domande aperte
+## Domande decise
 
 Tutte le domande trasversali (`Q36`–`Q42`, inclusa `Q36` su `@microsoft/signalr` e `Q41` su tab `AGGIORNAMENTI`) sono nel piano `016`. Nessuna domanda specifica aggiuntiva.

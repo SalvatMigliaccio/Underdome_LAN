@@ -1,5 +1,6 @@
 using Underdome.Server.Agents;
 using Underdome.Server.Hosting;
+using Underdome.Server.Panel.Auth;
 using Underdome.Server.Persistence;
 using Underdome.Server.Time;
 using Underdome.Server.Wake;
@@ -15,11 +16,15 @@ namespace Underdome.Server.Admin;
 // Req: SC-13, NF-09
 public static class AdminHost
 {
-    public static IHost Build(Action<HostApplicationBuilder>? configure = null)
-    {
-        var environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
+    /// <summary>Risolve l'ambiente dell'host admin da <c>ASPNETCORE_ENVIRONMENT</c>/<c>DOTNET_ENVIRONMENT</c> (predefinito Production).</summary>
+    public static string ResolveEnvironment()
+        => Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
             ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
             ?? Environments.Production;
+
+    public static IHost Build(Action<HostApplicationBuilder>? configure = null)
+    {
+        var environment = ResolveEnvironment();
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
             Args = [],
@@ -41,6 +46,7 @@ public static class AdminHost
         builder.Services.AddUnderdomeServerTimeZone(builder.Configuration);
         builder.Services.AddUnderdomeAgentAdministration(builder.Configuration);
         builder.Services.AddUnderdomeWakeCore(builder.Configuration);
+        builder.Services.AddUnderdomePanelAuthCore(builder.Configuration);
 
         configure?.Invoke(builder);
         return builder.Build();

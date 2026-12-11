@@ -20,6 +20,10 @@ const requiredVariables = [
   '--ud-font-mono',
   '--ud-font-sans',
   '--ud-dur',
+  '--ud-touch-min',
+  '--ud-backdrop',
+  '--ud-ring-yellow',
+  '--ud-ring-yellow-fade',
 ] as const;
 
 describe('FE-01 / PN-16 token condivisi', () => {
