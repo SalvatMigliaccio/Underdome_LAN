@@ -48,8 +48,11 @@ if (($selected -contains 'Panel' -or $selected -contains 'Client') -and
 
 $pwshPath = (Get-Process -Id $PID).Path
 $started = [System.Collections.Generic.List[string]]::new()
+
+$reloadPath = '$env:PATH = [Environment]::GetEnvironmentVariable(''Path'',''Machine'') + '';'' + [Environment]::GetEnvironmentVariable(''Path'',''User'')'
+
 foreach ($name in $selected) {
-    $command = "`$Host.UI.RawUI.WindowTitle = 'Underdome dev - $name'; $($components[$name].Command)"
+    $command = "$reloadPath; `$Host.UI.RawUI.WindowTitle = 'Underdome dev - $name'; $($components[$name].Command)"
     if ($PSCmdlet.ShouldProcess($name, 'Avvio in una nuova finestra PowerShell')) {
         Start-Process -FilePath $pwshPath -WorkingDirectory $root -ArgumentList @('-NoExit', '-Command', $command)
         $started.Add($name)

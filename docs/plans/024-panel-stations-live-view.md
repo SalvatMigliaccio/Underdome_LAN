@@ -101,6 +101,10 @@ Casi obbligatori di `billing-rules`: `liveEstimate.ts` verificato su sessione so
 
 `implementato, in attesa di qa-engineer` (2026-12-11). Implementata la scheda `POSTAZIONI` live in `web/panel/src/features/stations/` e collegata a `App.tsx` e `PanelShell.tsx` con suite Vitest completa (§7).
 
+**Verifica `qa-engineer` (2026-12-11): esito verificato** dopo le 3 correzioni (`canLock`, `canRestart`/`canShutdownIdle` allineati a `CommandService.cs` e `it.stations.loadError` in `i18n/it.ts`). Tutti i criteri 1–8 passati, 1:1 DTO allineati, 19 casi QA indipendenti aggiunti (`qa-live-estimate-and-rules.test.ts`, `qa-stations-behavior.test.tsx`); suite `web/` verde (**183/183** test Vitest).
+
+**Stato finale: `chiuso` (2026-12-11).** Verificato da `qa-engineer`; non richiede `security-reviewer` dedicato (Q37). Collaudo visivo/audio touch sul tablet Surface Pro 5 da eseguire con l'utente.
+
 ## Domande decise
 
 Nessuna domanda nuova (tutte coperte da `Q36`–`Q42`, `Q46`, `Q47`).
