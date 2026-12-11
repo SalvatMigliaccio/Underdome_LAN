@@ -45,4 +45,61 @@ public static class AuditActions
 
     /// <summary>Esito di comando dichiarato per un comando inesistente o di un'altra postazione (piano 011, SC-13).</summary>
     public const string CommandResultForeign = "CommandResultForeign";
+
+    /// <summary>Richiesta di accesso creata dalla postazione (piano 012, CV-03).</summary>
+    public const string AccessRequestCreated = "AccessRequestCreated";
+
+    /// <summary>Richiesta di accesso annullata dalla postazione (piano 012, CV-03).</summary>
+    public const string AccessRequestCancelled = "AccessRequestCancelled";
+
+    /// <summary>Richiesta di accesso accettata dal gestore con apertura della sessione (piano 012, D-08).</summary>
+    public const string AccessRequestAccepted = "AccessRequestAccepted";
+
+    /// <summary>Richiesta di accesso rifiutata dal gestore (piano 012, D-08).</summary>
+    public const string AccessRequestRejected = "AccessRequestRejected";
+
+    /// <summary>Richiesta di accesso scaduta per timeout (piano 012, CV-03).</summary>
+    public const string AccessRequestExpired = "AccessRequestExpired";
+
+    /// <summary>Sessione aperta dal gestore dal pannello (piano 012, TR-01, D-23).</summary>
+    public const string SessionOpened = "SessionOpened";
+
+    /// <summary>Primo gioco avviato nella sessione: inizio del tempo fatturabile (piano 012, TR-03).</summary>
+    public const string SessionFirstGameStarted = "SessionFirstGameStarted";
+
+    /// <summary>Gioco successivo avviato nella sessione (piano 012, TR-03).</summary>
+    public const string SessionGameStarted = "SessionGameStarted";
+
+    /// <summary>Gioco chiuso nella sessione (piano 012, TR-03).</summary>
+    public const string SessionGameStopped = "SessionGameStopped";
+
+    /// <summary>Sessione messa in pausa dal gestore (piano 012, TR-05).</summary>
+    public const string SessionPaused = "SessionPaused";
+
+    /// <summary>Sessione ripresa dal gestore dopo una pausa (piano 012, TR-05).</summary>
+    public const string SessionResumed = "SessionResumed";
+
+    /// <summary>Sessione chiusa con calcolo del conto (piano 012, TR-02, TR-04).</summary>
+    public const string SessionEnded = "SessionEnded";
+
+    /// <summary>Conto chiuso (pagato o da pagare) con avvio della pulizia (piano 012, D-19, Q28).</summary>
+    public const string BillSettled = "BillSettled";
+
+    /// <summary>Sessione non pagata contrassegnata come pagata in seguito (piano 012, PN-07).</summary>
+    public const string SessionMarkedPaid = "SessionMarkedPaid";
+
+    /// <summary>Conto di una sessione chiusa ricalcolato dagli eventi con importo diverso dalla cache (piano 012, TR-04).</summary>
+    public const string BillRecalculated = "BillRecalculated";
+
+    /// <summary>Magic packet Wake-on-LAN inviato per una postazione o un MAC diretto (piano 014, WL-01).</summary>
+    public const string WakeSent = "WakeSent";
+
+    /// <summary>Postazione in <c>WakingUp</c> collegata con <c>Hello</c> entro il timeout (piano 014, WL-03).</summary>
+    public const string WakeSucceeded = "WakeSucceeded";
+
+    /// <summary>Accensione Wake-on-LAN fallita per scadenza del timeout o errore di invio (piano 014, WL-03, NF-06).</summary>
+    public const string WakeFailed = "WakeFailed";
+
+    /// <summary>Sveglia programmata eseguita dal server (piano 014, WL-02, D-21).</summary>
+    public const string WakeScheduleFired = "WakeScheduleFired";
 }

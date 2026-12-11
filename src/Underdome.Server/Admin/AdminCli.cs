@@ -1,24 +1,30 @@
 using System.Globalization;
+using System.Net;
+using System.Net.NetworkInformation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Underdome.Domain.Stations;
 using Underdome.Server.Agents;
 using Underdome.Server.Persistence;
 using Underdome.Server.Time;
+using Underdome.Server.Wake;
 
 namespace Underdome.Server.Admin;
 
 /// <summary>
-/// Riga di comando di amministrazione (piano 010, par. 5.8; D-29), finche' non c'e' il pannello (M3):
+/// Riga di comando di amministrazione (piano 010, par. 5.8; piano 014, par. 5.4; D-29), finche' non c'e' il pannello (M3):
 /// <c>Underdome.Server.exe admin enrollment-code --station &lt;n&gt;</c>, <c>revoke-token --station &lt;n&gt;</c>,
-/// <c>stations</c>, <c>help</c>. Solo da processo elevato. Il codice di registrazione compare solo sulla console,
+/// <c>stations</c>, <c>wake --station &lt;n&gt;</c>, <c>wake --mac &lt;AA-BB-CC-DD-EE-FF&gt; [--broadcast &lt;ip&gt;]</c>, <c>help</c>.
+/// Solo da processo elevato. Il codice di registrazione compare solo sulla console,
 /// mai nei log. Non migra e non crea il database: lo fa il servizio all'avvio.
-/// Codici di uscita: 0 riuscito, 3 database non disponibile, 4 postazione inesistente, 5 non amministratore,
-/// 64 argomenti non validi.
+/// Codici di uscita: 0 riuscito, 1 operazione non riuscita, 3 database non disponibile, 4 postazione inesistente,
+/// 5 non amministratore, 64 argomenti non validi.
 /// </summary>
-// Req: SC-13, NF-06
+// Req: SC-13, WL-01, NF-06
 public sealed class AdminCli
 {
     public const int ExitSuccess = 0;
+    public const int ExitOperationFailed = 1;
     public const int ExitDatabaseUnavailable = 3;
     public const int ExitStationNotFound = 4;
     public const int ExitNotElevated = 5;
@@ -56,14 +62,14 @@ public sealed class AdminCli
     public async Task<int> RunAsync(IReadOnlyList<string> args, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(args);
-        if (!TryParse(args, out var command, out var stationNumber))
+        if (!TryParse(args, out var parsed))
         {
             await _error.WriteLineAsync("Argomenti non validi.").ConfigureAwait(false);
             await WriteUsageAsync(_error).ConfigureAwait(false);
             return ExitUsage;
         }
 
-        if (command == Command.Help)
+        if (parsed.Command == Command.Help)
         {
             await WriteUsageAsync(_output).ConfigureAwait(false);
             return ExitSuccess;
@@ -85,13 +91,32 @@ public sealed class AdminCli
                 return ExitDatabaseUnavailable;
             }
 
-            var admin = services.GetRequiredService<AgentAdminService>();
-            var zone = services.GetRequiredService<ServerTimeZone>();
-            return command switch
+            return parsed.Command switch
             {
-                Command.EnrollmentCode => await EnrollmentCodeAsync(admin, zone, stationNumber, cancellationToken).ConfigureAwait(false),
-                Command.RevokeToken => await RevokeTokenAsync(admin, stationNumber, cancellationToken).ConfigureAwait(false),
-                _ => await StationsAsync(admin, zone, cancellationToken).ConfigureAwait(false),
+                Command.EnrollmentCode => await EnrollmentCodeAsync(
+                    services.GetRequiredService<AgentAdminService>(),
+                    services.GetRequiredService<ServerTimeZone>(),
+                    parsed.StationNumber,
+                    cancellationToken).ConfigureAwait(false),
+                Command.RevokeToken => await RevokeTokenAsync(
+                    services.GetRequiredService<AgentAdminService>(),
+                    parsed.StationNumber,
+                    cancellationToken).ConfigureAwait(false),
+                Command.WakeStation => await WakeStationAsync(
+                    services.GetRequiredService<IWakeService>(),
+                    services.GetRequiredService<IOptions<WakeOptions>>().Value,
+                    parsed.StationNumber,
+                    cancellationToken).ConfigureAwait(false),
+                Command.WakeMac => await WakeMacAsync(
+                    services.GetRequiredService<IWakeService>(),
+                    services.GetRequiredService<IOptions<WakeOptions>>().Value,
+                    parsed.MacAddress!,
+                    parsed.BroadcastAddress,
+                    cancellationToken).ConfigureAwait(false),
+                _ => await StationsAsync(
+                    services.GetRequiredService<AgentAdminService>(),
+                    services.GetRequiredService<ServerTimeZone>(),
+                    cancellationToken).ConfigureAwait(false),
             };
         }
     }
@@ -149,6 +174,66 @@ public sealed class AdminCli
         return ExitSuccess;
     }
 
+    private async Task<int> WakeStationAsync(
+        IWakeService wake,
+        WakeOptions options,
+        int stationNumber,
+        CancellationToken cancellationToken)
+    {
+        var result = await wake.WakeByNumberAsync(stationNumber, Actor.System, Via, cancellationToken).ConfigureAwait(false);
+        switch (result.Outcome)
+        {
+            case WakeOutcome.Sent:
+            {
+                var targets = string.Join(", ", result.Targets.Select(static t => t.ToString()));
+                await _output.WriteLineAsync(
+                    $"Postazione {stationNumber}: pacchetto inviato a {targets} (porta {options.Port}, {options.Repeat} invii).")
+                    .ConfigureAwait(false);
+                return ExitSuccess;
+            }
+
+            case WakeOutcome.NotFound:
+                await _error.WriteLineAsync($"La postazione {stationNumber} non esiste.").ConfigureAwait(false);
+                return ExitStationNotFound;
+
+            case WakeOutcome.Disabled:
+                await _error.WriteLineAsync($"La postazione {stationNumber} e' disabilitata.").ConfigureAwait(false);
+                return ExitOperationFailed;
+
+            case WakeOutcome.NoMacAddress:
+                await _error.WriteLineAsync($"La postazione {stationNumber} non ha un indirizzo MAC registrato.").ConfigureAwait(false);
+                return ExitOperationFailed;
+
+            default:
+                await _error.WriteLineAsync($"Invio Wake-on-LAN per la postazione {stationNumber} non riuscito: {result.Error ?? result.Outcome.ToString()}.")
+                    .ConfigureAwait(false);
+                return ExitOperationFailed;
+        }
+    }
+
+    private async Task<int> WakeMacAsync(
+        IWakeService wake,
+        WakeOptions options,
+        string normalizedMac,
+        IPAddress? broadcastOverride,
+        CancellationToken cancellationToken)
+    {
+        var mac = PhysicalAddress.Parse(normalizedMac);
+        var result = await wake.SendDirectAsync(mac, broadcastOverride, Actor.System, Via, cancellationToken).ConfigureAwait(false);
+        if (!result.IsSent)
+        {
+            await _error.WriteLineAsync($"Invio Wake-on-LAN per {normalizedMac} non riuscito: {result.Error ?? result.Outcome.ToString()}.")
+                .ConfigureAwait(false);
+            return ExitOperationFailed;
+        }
+
+        var targets = string.Join(", ", result.Targets.Select(static t => t.ToString()));
+        await _output.WriteLineAsync(
+            $"Pacchetto inviato a {targets} per {normalizedMac} (porta {options.Port}, {options.Repeat} invii).")
+            .ConfigureAwait(false);
+        return ExitSuccess;
+    }
+
     private async Task<bool> IsDatabaseReadyAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         var location = services.GetRequiredService<DatabaseLocation>();
@@ -172,17 +257,18 @@ public sealed class AdminCli
     private static Task WriteUsageAsync(TextWriter writer) => writer.WriteLineAsync(
         """
         Uso (da prompt dei comandi come amministratore):
-          Underdome.Server.exe admin enrollment-code --station <n>   genera il codice di registrazione (10 minuti, monouso)
-          Underdome.Server.exe admin revoke-token --station <n>      revoca il token della postazione
-          Underdome.Server.exe admin stations                        elenco delle postazioni con lo stato di connessione
-          Underdome.Server.exe admin help                            questo aiuto
-        Codici di uscita: 0 riuscito, 3 database non disponibile, 4 postazione inesistente, 5 non amministratore, 64 argomenti non validi.
+          Underdome.Server.exe admin enrollment-code --station <n>        genera il codice di registrazione (10 minuti, monouso)
+          Underdome.Server.exe admin revoke-token --station <n>           revoca il token della postazione
+          Underdome.Server.exe admin stations                             elenco delle postazioni con lo stato di connessione
+          Underdome.Server.exe admin wake --station <n>                   invia il magic packet al MAC registrato della postazione
+          Underdome.Server.exe admin wake --mac <MAC> [--broadcast <ip>]  invia il magic packet a un MAC (collaudo PC pilota)
+          Underdome.Server.exe admin help                                 questo aiuto
+        Codici di uscita: 0 riuscito, 1 operazione non riuscita, 3 database non disponibile, 4 postazione inesistente, 5 non amministratore, 64 argomenti non validi.
         """);
 
-    private static bool TryParse(IReadOnlyList<string> args, out Command command, out int stationNumber)
+    private static bool TryParse(IReadOnlyList<string> args, out ParsedArgs parsed)
     {
-        command = Command.Help;
-        stationNumber = 0;
+        parsed = default;
         if (args.Count == 0)
         {
             return false;
@@ -191,17 +277,29 @@ public sealed class AdminCli
         switch (args[0].ToUpperInvariant())
         {
             case "HELP" or "--HELP" or "-H" or "/?" when args.Count == 1:
-                command = Command.Help;
+                parsed = new ParsedArgs(Command.Help);
                 return true;
             case "STATIONS" when args.Count == 1:
-                command = Command.Stations;
+                parsed = new ParsedArgs(Command.Stations);
                 return true;
             case "ENROLLMENT-CODE":
-                command = Command.EnrollmentCode;
-                return TryParseStation(args, out stationNumber);
+                if (!TryParseStation(args, out var enrollStation))
+                {
+                    return false;
+                }
+
+                parsed = new ParsedArgs(Command.EnrollmentCode, StationNumber: enrollStation);
+                return true;
             case "REVOKE-TOKEN":
-                command = Command.RevokeToken;
-                return TryParseStation(args, out stationNumber);
+                if (!TryParseStation(args, out var revokeStation))
+                {
+                    return false;
+                }
+
+                parsed = new ParsedArgs(Command.RevokeToken, StationNumber: revokeStation);
+                return true;
+            case "WAKE":
+                return TryParseWake(args, out parsed);
             default:
                 return false;
         }
@@ -216,11 +314,73 @@ public sealed class AdminCli
             && stationNumber > 0;
     }
 
+    private static bool TryParseWake(IReadOnlyList<string> args, out ParsedArgs parsed)
+    {
+        parsed = default;
+        if (args.Count == 3 && string.Equals(args[1], "--station", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!int.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out var stationNumber) || stationNumber <= 0)
+            {
+                return false;
+            }
+
+            parsed = new ParsedArgs(Command.WakeStation, StationNumber: stationNumber);
+            return true;
+        }
+
+        if (args.Count is not (3 or 5))
+        {
+            return false;
+        }
+
+        string? normalizedMac = null;
+        IPAddress? broadcast = null;
+        for (var i = 1; i < args.Count; i += 2)
+        {
+            var flag = args[i];
+            var value = args[i + 1];
+            if (string.Equals(flag, "--mac", StringComparison.OrdinalIgnoreCase))
+            {
+                if (normalizedMac is not null || !NetworkFormats.TryNormalizeMac(value, out normalizedMac))
+                {
+                    return false;
+                }
+            }
+            else if (string.Equals(flag, "--broadcast", StringComparison.OrdinalIgnoreCase))
+            {
+                if (broadcast is not null || !WakeOptionsValidator.TryParseValidBroadcastIpv4(value, out broadcast))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (normalizedMac is null)
+        {
+            return false;
+        }
+
+        parsed = new ParsedArgs(Command.WakeMac, MacAddress: normalizedMac, BroadcastAddress: broadcast);
+        return true;
+    }
+
+    private readonly record struct ParsedArgs(
+        Command Command,
+        int StationNumber = 0,
+        string? MacAddress = null,
+        IPAddress? BroadcastAddress = null);
+
     private enum Command
     {
         Help,
         Stations,
         EnrollmentCode,
         RevokeToken,
+        WakeStation,
+        WakeMac,
     }
 }

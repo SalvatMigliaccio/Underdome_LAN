@@ -23,6 +23,10 @@ Piani che estendono questa guida: 008 (certificato e DPAPI), 010 (registrazione 
 | Codice di registrazione agenti: validità / limite per IP / globale | 10 minuti / 5 per IP e 25 globali ogni 60 s | `Agents:EnrollmentCodeLifetimeMinutes`, `Agents:EnrollRateLimit:PermitLimit`, `GlobalPermitLimit`, `WindowSeconds` |
 | Presenza e token agenti: heartbeat / offline / rivalidazione | 10 s / 30 s / 30 s | `Agents:HeartbeatIntervalSeconds`, `Agents:OfflineAfterSeconds`, `Agents:TokenRevalidationSeconds` |
 | Scadenza comandi agli agenti: interattivi / spegnimento-manutenzione / controllo | 30 s / 600 s / 5 s | `Commands:DefaultExpirySeconds`, `Commands:ExpiryOverridesSeconds`, `Commands:SweepIntervalSeconds` |
+| Controllo scadenza richieste di accesso | 5 s | `AccessRequests:SweepIntervalSeconds` |
+| Wake-on-LAN: porta UDP / ripetizioni / pausa tra invii | 9 / 3 / 100 ms | `Wake:Port`, `Wake:Repeat`, `Wake:RepeatDelayMilliseconds` |
+| Wake-on-LAN: indirizzi broadcast di riserva | nessuno (broadcast diretto dalla sottorete, poi `255.255.255.255`) | `Wake:BroadcastAddresses` |
+| Wake-on-LAN: controllo sveglie / recupero / controllo timeout | 30 s / 10 min / 5 s (timeout accensione: `Wake.TimeoutSeconds` = 180 s nel database) | `Wake:ScheduleCheckSeconds`, `Wake:ScheduleGraceMinutes`, `Wake:MonitorIntervalSeconds` |
 
 Il server **non parte** se trova un endpoint `http://`, nessun endpoint in `Kestrel:Endpoints`, oppure `urls`, `ASPNETCORE_URLS`, `DOTNET_URLS`, `ASPNETCORE_HTTP_PORTS`/`HTTPS_PORTS` valorizzati (SC-13). Non usa User Secrets: i segreti stanno cifrati con DPAPI (MN-03, piano 008).
 
@@ -329,11 +333,16 @@ $server = "C:\Program Files\Underdome\Server\Underdome.Server.exe"
 # Elenco delle postazioni con stato e connettività stimata dal database:
 & $server admin stations
 
+# Accensione Wake-on-LAN (postazione registrata oppure MAC diretto per collaudo):
+& $server admin wake --station 1
+& $server admin wake --mac AA-BB-CC-DD-EE-FF
+& $server admin wake --mac AA-BB-CC-DD-EE-FF --broadcast 192.168.1.255
+
 # Guida ai comandi:
 & $server admin help
 ```
 
-Codici di uscita della CLI: `0` riuscito, `3` database non trovato o non aggiornato (avvia prima il servizio), `4` postazione inesistente, `5` processo non elevato, `64` argomenti non validi.
+Codici di uscita della CLI: `0` riuscito, `1` operazione non riuscita (es. MAC mancante, postazione disabilitata o errore di rete), `3` database non trovato o non aggiornato (avvia prima il servizio), `4` postazione inesistente, `5` processo non elevato, `64` argomenti non validi.
 
 ### 13.1 Collaudo sul tablet e sul PC pilota (criterio 14 del piano 010)
 
@@ -348,3 +357,33 @@ Prima dell'agente reale (M4) è possibile provare registrazione, pinning della C
    ```
 
 4. Atteso: registrazione riuscita (`Token ricevuto (non mostrato)`), `Online` con tariffa e minimo della postazione, heartbeat ogni 10 s; sul tablet `& $server admin stations` mostra la postazione `online` con IP, MAC e versione; revocando con `admin revoke-token --station 1`, la connessione si chiude entro `Agents:TokenRevalidationSeconds` (30 s). Annota l'esito nel piano `docs/plans/010-agent-enrollment-hub-auth.md` (§10, criterio 14).
+
+## 14. Wake-on-LAN e collaudo sul PC pilota (piano 014, WL-01..04, Q30–Q32)
+
+Il server invia il magic packet (102 byte) in UDP sulla LAN (predefinito: porta `9`, `3` invii a distanza di `100 ms`). Per una postazione registrata calcola il broadcast diretto della sottorete dalla scheda di rete attiva del tablet che corrisponde a `LastIp` (es. `192.168.1.255`); se nessuna scheda corrisponde o `LastIp` manca, usa `Wake:BroadcastAddresses`; se vuota, `255.255.255.255`. Il server non apre nessuna porta in ascolto per il Wake-on-LAN.
+
+Le sveglie programmate (`WakeSchedules`) usano l'ora della sala (`Server:TimeZone`, `Europe/Rome`): se il server era spento all'ora prevista, recupera la sveglia solo entro `Wake:ScheduleGraceMinutes` (`10` minuti), altrimenti la salta.
+
+### 14.1 Collaudo sul PC pilota (con l'utente, criterio 10 del piano 014)
+
+Esegui questi passi sul **PC pilota** e sul **tablet** (PowerShell amministratore sul tablet):
+
+1. **Prerequisiti WL-04 sul PC pilota**: attiva Wake-on-LAN nel BIOS/UEFI (es. "Wake on PCI-E/LAN", disattiva ErP/Deep Sleep se spegne la scheda di rete); in Windows → Gestione dispositivi → scheda di rete Ethernet → Proprietà → Avanzate attiva **Wake on Magic Packet** e in Risparmio energia attiva **Consenti al dispositivo di riattivare il computer** (solo magic packet); **disattiva Avvio rapido** (`powercfg /h off` da PowerShell amministratore, oppure Pannello di controllo → Opzioni risparmio energia → Specifica comportamento pulsanti di alimentazione).
+2. **Annota MAC e IP del PC pilota**:
+
+   ```powershell
+   Get-NetAdapter | Select-Object Name, MacAddress
+   Get-NetIPAddress -AddressFamily IPv4 | Where-Object PrefixOrigin -ne WellKnown | Select-Object InterfaceAlias, IPAddress, PrefixLength
+   ```
+
+3. **Spegni il PC pilota** da Start → Arresta il sistema (non sospensione).
+4. **Sul tablet** (prompt o PowerShell aperto come amministratore, con il servizio avviato almeno una volta così il database esiste):
+
+   ```powershell
+   & "C:\Program Files\Underdome\Server\Underdome.Server.exe" admin wake --mac <AA-BB-CC-DD-EE-FF>
+   ```
+
+   Il comando invia il pacchetto senza modificare la tabella `Stations` e registra una voce `WakeSent` (`via = "cli"`) in `AuditEntries`.
+5. **Atteso**: il PC pilota si accende entro ~10 s. Se con `255.255.255.255` non si accende, ripeti passando il broadcast diretto della sottorete (es. `--broadcast 192.168.1.255`) e, se serve in seguito, aggiungi quell'indirizzo in `Wake:BroadcastAddresses` dentro `appsettings.Local.json`.
+6. **Prova dopo mancanza di corrente**: con il PC pilota spento, stacca la spina (o l'interruttore dell'alimentatore) per qualche secondo, riattaccala e ripeti il passo 4. Alcune schede madri perdono il WoL finché il PC non viene acceso una volta; annota l'esito e le voci del BIOS usate nel piano `docs/plans/014-wake-on-lan.md` (§10) e nella checklist del pilota (`pilot-pc-checklist`).
+7. **In M4, con l'agente installato**: verifica l'accensione da `WakeAsync` (o `admin wake --station <n>` / pannello): con l'agente attivo la postazione passa a `Online` entro 3 minuti (`WakeSucceeded`); con il servizio agente fermo, dopo 3 minuti (`Wake.TimeoutSeconds`) torna `Offline` con avviso `WakeFailed`.

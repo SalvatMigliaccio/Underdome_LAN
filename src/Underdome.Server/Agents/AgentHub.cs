@@ -6,6 +6,7 @@ using Underdome.Contracts.Agents;
 using Underdome.Domain.Stations;
 using Underdome.Server.Commands;
 using Underdome.Server.Persistence;
+using Underdome.Server.Wake;
 
 namespace Underdome.Server.Agents;
 
@@ -151,7 +152,24 @@ public sealed class AgentHub : Hub<IAgentClient>
         var config = await BuildConfigAsync(station.ProfileId, station.Number, station.DisplayName, now).ConfigureAwait(false);
         var catalogVersion = await _settings.GetIntAsync(SettingKeys.CatalogVersion).ConfigureAwait(false);
 
-        _presence.MarkOnline(stationId, now);
+        var wakeDuration = _presence.MarkOnline(stationId, now);
+        if (wakeDuration is { } elapsed)
+        {
+            var elapsedMs = (long)Math.Round(elapsed.TotalMilliseconds, MidpointRounding.AwayFromZero);
+            await _audit.WriteAsync(
+                Actor.Agent(stationId),
+                AuditActions.WakeSucceeded,
+                "Station",
+                stationId.ToString(),
+                new
+                {
+                    stationNumber = station.Number,
+                    elapsedSeconds = Math.Round(elapsed.TotalSeconds, 3),
+                    elapsedMs,
+                }).ConfigureAwait(false);
+            WakeLog.WakeSucceeded(_logger, station.Number, elapsedMs);
+        }
+
         Context.Items[HelloDoneKey] = true;
 
         // Piano 011, par. 5.5: consegna i comandi Pending/Delivered non scaduti ignorando LastExecutedCommandId.

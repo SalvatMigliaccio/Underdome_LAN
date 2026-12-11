@@ -115,7 +115,11 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 10. Stato
 
-`approvato` (2026-12-10). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q01–Q35), comprese le correzioni alla progettazione Q06 (`AgentRestarted`, D-26), Q28 (`BeginCleanup`, D-27) e Q26 (`Lock`, D-28).
+`implementato, in attesa di qa-engineer` (2026-12-11). Implementati `Underdome.Server/Wake/*`, estensione `StationPresenceTracker`/`AgentHub` (`WakingUp` e `WakeSucceeded`), `AdminCli` (`admin wake --station`/`--mac`), `AuditActions`, guida `docs/guides/server-install.md` (§14), checklist `pilot-pc-checklist`, e test unitari/di integrazione per i criteri 1–9 (criterio 10 = collaudo fisico su PC pilota con l'utente).
+
+**Verifica `qa-engineer` (2026-12-11): esito verificato.** Criteri 1–9 e documentazione passo 10 (§5.5 in `server-install.md` e `pilot-pc-checklist`) passati; aggiunti 35 casi indipendenti in `tests/Underdome.Server.Tests/Wake/QaWakeTests.cs` (99/99 test `Wake` + `AdminCliTests` verdi); prove negative sull'eseguibile Release reale confermate (`--Wake:*` invalidi → `EventId 1002`/`EXIT_CODE=3`, `admin wake` non elevato → `5`, argomenti invalidi → `64`). Nessun difetto riscontrato.
+
+**Stato: `testato` (2026-12-11).** Resta la revisione unica di `security-reviewer` a fine M2 (Q02) e il collaudo fisico su PC pilota (criterio 10, WL-04).
 
 ## Domande decise
 

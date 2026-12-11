@@ -9,7 +9,9 @@ using Underdome.Server.Backup;
 using Underdome.Server.Commands;
 using Underdome.Server.Hosting;
 using Underdome.Server.Persistence;
+using Underdome.Server.Sessions;
 using Underdome.Server.Tls;
+using Underdome.Server.Wake;
 
 if (AdminCli.IsAdminCommand(args))
 {
@@ -23,6 +25,8 @@ builder.Services.AddUnderdomePersistence(builder.Configuration);
 builder.Services.AddUnderdomeBackup(builder.Configuration);
 builder.Services.AddUnderdomeAgents(builder.Configuration);
 builder.Services.AddUnderdomeStationsAndCommands(builder.Configuration);
+builder.Services.AddUnderdomeSessions(builder.Configuration);
+builder.Services.AddUnderdomeWake(builder.Configuration);
 
 var app = builder.Build();
 app.UseUnderdomeAgents();

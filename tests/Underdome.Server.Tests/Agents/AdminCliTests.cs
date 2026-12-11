@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.NetworkInformation;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -9,6 +11,8 @@ using Underdome.Server.Admin;
 using Underdome.Server.Agents;
 using Underdome.Server.Persistence;
 using Underdome.Server.Tests.Support;
+using Underdome.Server.Tests.Wake;
+using Underdome.Server.Wake;
 
 namespace Underdome.Server.Tests.Agents;
 
@@ -165,6 +169,8 @@ public sealed partial class AdminCliTests
         Assert.Equal(AdminCli.ExitSuccess, exit);
         Assert.Empty(error.ToString());
         Assert.Contains("enrollment-code", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("wake --mac", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("wake --station", output.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -197,6 +203,12 @@ public sealed partial class AdminCliTests
     [InlineData("enrollment-code --station abc")]
     [InlineData("revoke-token --station -1")]
     [InlineData("stations extra")]
+    [InlineData("wake")]
+    [InlineData("wake --station 0")]
+    [InlineData("wake --mac invalid")]
+    [InlineData("wake --mac 01-00-5E-00-00-01")]
+    [InlineData("wake --mac AA-BB-CC-DD-EE-FF --broadcast not-an-ip")]
+    [InlineData("wake --broadcast 192.168.1.255")]
     public async Task InvalidArguments_ReturnsExitCode64(string argsLine)
     {
         var args = argsLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -241,13 +253,148 @@ public sealed partial class AdminCliTests
         Assert.False(AdminCli.IsAdminCommand(["--environment", "Development"]));
     }
 
+    [Fact]
+    [Trait("Req", "WL-01")]
+    [Trait("Req", "SC-13")]
+    public async Task WakeMac_NotElevated_ReturnsExitCode5AndSendsNothing()
+    {
+        var hostBuilt = false;
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var cli = new AdminCli(
+            () =>
+            {
+                hostBuilt = true;
+                throw new InvalidOperationException("Non deve costruire l'host senza elevazione.");
+            },
+            new FakeElevationCheck(false),
+            output,
+            error);
+
+        var exit = await cli.RunAsync(["wake", "--mac", "AA-BB-CC-DD-EE-FF"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(AdminCli.ExitNotElevated, exit);
+        Assert.False(hostBuilt);
+        Assert.Empty(output.ToString());
+        Assert.Contains("amministratore", error.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    [Trait("Req", "WL-01")]
+    [Trait("Req", "SC-13")]
+    [Trait("Req", "NF-06")]
+    public async Task WakeMac_WhenElevated_SendsPacketsWritesCliAuditAndLeavesStationsUnchanged()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var time = new TimerTimeProvider(TestData.T0);
+        await using var factory = AgentTestHost.Create(time);
+        _ = factory.Server;
+
+        var sender = new FakeWakePacketSender(time);
+        var cliLogs = new FakeLogCollector();
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var cli = CreateCli(factory.DataDirectory, time, cliLogs, elevated: true, output, error, sender);
+
+        var exit = await cli.RunAsync(["wake", "--mac", "aa:bb:cc:dd:ee:ff", "--broadcast", "192.168.1.255"], ct);
+
+        Assert.Equal(AdminCli.ExitSuccess, exit);
+        Assert.Empty(error.ToString());
+        Assert.Contains("pacchetto inviato a 192.168.1.255", output.ToString(), StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(3, sender.Sent.Count);
+        var expectedPacket = MagicPacket.Build(PhysicalAddress.Parse("AA-BB-CC-DD-EE-FF"));
+        Assert.All(sender.Sent, p =>
+        {
+            Assert.Equal(new IPEndPoint(IPAddress.Parse("192.168.1.255"), 9), p.Target);
+            Assert.Equal(expectedPacket, p.Packet);
+        });
+
+        // Nessun MAC scritto nella tabella Stations.
+        var stationsWithMac = await factory.WithDbAsync(db => db.Stations.AsNoTracking().CountAsync(s => s.MacAddress != null, ct));
+        Assert.Equal(0, stationsWithMac);
+
+        // AuditEntry WakeSent con via = "cli".
+        var audits = await factory.WithDbAsync(db => db.AuditEntries.AsNoTracking()
+            .Where(a => a.Action == AuditActions.WakeSent)
+            .ToListAsync(ct));
+        var entry = Assert.Single(audits);
+        Assert.Equal(ActorType.System, entry.ActorType);
+        Assert.Equal("AA-BB-CC-DD-EE-FF", entry.TargetId);
+        Assert.Contains("\"cli\"", entry.DetailsJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Req", "WL-01")]
+    [Trait("Req", "SC-13")]
+    [Trait("Req", "NF-06")]
+    public async Task WakeStation_WhenRegisteredAndMissingMacAndUnknown_ReturnsExpectedExitCodes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var time = new TimerTimeProvider(TestData.T0);
+        await using var factory = AgentTestHost.Create(time);
+        var enrolled = await FakeAgent.EnrollAsync(factory, 1, "AA-BB-CC-DD-EE-01", "192.168.1.21");
+        await factory.WithDbAsync(async db =>
+        {
+            var s = await db.Stations.SingleAsync(x => x.Id == enrolled.StationId, ct);
+            s.LastIp = "192.168.1.21";
+            await db.SaveChangesAsync(ct);
+            return 0;
+        });
+
+        var sender = new FakeWakePacketSender(time);
+        var interfaces = new FakeNetworkInterfaceProvider(
+            new NetworkInterfaceSubnet(IPAddress.Parse("192.168.1.5"), IPAddress.Parse("255.255.255.0")));
+        var cliLogs = new FakeLogCollector();
+
+        // Postazione 1 con MAC registrato -> 0 + 3 pacchetti a 192.168.1.255:9 + AuditEntry WakeSent con via = cli
+        using (var output = new StringWriter())
+        using (var error = new StringWriter())
+        {
+            var cli = CreateCli(factory.DataDirectory, time, cliLogs, elevated: true, output, error, sender, interfaces);
+            var exit = await cli.RunAsync(["wake", "--station", "1"], ct);
+            Assert.Equal(AdminCli.ExitSuccess, exit);
+            Assert.Empty(error.ToString());
+            Assert.Contains("192.168.1.255", output.ToString(), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(3, sender.Sent.Count);
+        Assert.All(sender.Sent, p => Assert.Equal(new IPEndPoint(IPAddress.Parse("192.168.1.255"), 9), p.Target));
+
+        var audits = await factory.WithDbAsync(db => db.AuditEntries.AsNoTracking()
+            .Where(a => a.Action == AuditActions.WakeSent)
+            .ToListAsync(ct));
+        Assert.Contains(audits, a => a.DetailsJson is not null && a.DetailsJson.Contains("\"cli\"", StringComparison.Ordinal));
+
+        // Postazione 2 senza MAC -> ExitOperationFailed (1)
+        using (var output = new StringWriter())
+        using (var error = new StringWriter())
+        {
+            var cli = CreateCli(factory.DataDirectory, time, cliLogs, elevated: true, output, error, sender, interfaces);
+            var exit = await cli.RunAsync(["wake", "--station", "2"], ct);
+            Assert.Equal(AdminCli.ExitOperationFailed, exit);
+            Assert.Contains("MAC", error.ToString(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Postazione 99 inesistente -> ExitStationNotFound (4)
+        using (var output = new StringWriter())
+        using (var error = new StringWriter())
+        {
+            var cli = CreateCli(factory.DataDirectory, time, cliLogs, elevated: true, output, error, sender, interfaces);
+            var exit = await cli.RunAsync(["wake", "--station", "99"], ct);
+            Assert.Equal(AdminCli.ExitStationNotFound, exit);
+        }
+    }
+
     private static AdminCli CreateCli(
         string dataDirectory,
         TimeProvider time,
         FakeLogCollector logs,
         bool elevated,
         TextWriter output,
-        TextWriter error)
+        TextWriter error,
+        IWakePacketSender? wakeSender = null,
+        INetworkInterfaceProvider? networkInterfaces = null)
         => new(
             () => AdminHost.Build(builder =>
             {
@@ -255,11 +402,21 @@ public sealed partial class AdminCliTests
                 {
                     ["Storage:DataDirectory"] = dataDirectory,
                     ["Storage:RestrictAcl"] = "false",
+                    ["Wake:RepeatDelayMilliseconds"] = "0",
                 });
                 builder.Logging.ClearProviders();
                 builder.Logging.AddProvider(new FakeLoggerProvider(logs));
                 builder.Logging.SetMinimumLevel(LogLevel.Trace);
                 builder.Services.AddSingleton(time);
+                if (wakeSender is not null)
+                {
+                    builder.Services.AddSingleton(wakeSender);
+                }
+
+                if (networkInterfaces is not null)
+                {
+                    builder.Services.AddSingleton(networkInterfaces);
+                }
             }),
             new FakeElevationCheck(elevated),
             output,

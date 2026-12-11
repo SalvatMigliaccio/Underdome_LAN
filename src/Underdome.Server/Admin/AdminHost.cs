@@ -2,6 +2,7 @@ using Underdome.Server.Agents;
 using Underdome.Server.Hosting;
 using Underdome.Server.Persistence;
 using Underdome.Server.Time;
+using Underdome.Server.Wake;
 
 namespace Underdome.Server.Admin;
 
@@ -39,6 +40,7 @@ public static class AdminHost
         builder.Services.AddUnderdomeDatabaseAccess(builder.Configuration);
         builder.Services.AddUnderdomeServerTimeZone(builder.Configuration);
         builder.Services.AddUnderdomeAgentAdministration(builder.Configuration);
+        builder.Services.AddUnderdomeWakeCore(builder.Configuration);
 
         configure?.Invoke(builder);
         return builder.Build();

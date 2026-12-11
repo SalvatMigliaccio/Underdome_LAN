@@ -9,8 +9,10 @@ Il PC pilota è **una sola postazione** su cui si prova tutto prima di estenderl
 
 ## Fase 0 – prima di qualunque codice sulle postazioni
 - [ ] `msinfo32`: Avvio protetto "Attivato", TPM 2.0 presente (Vanguard, Ricochet).
-- [ ] Wake-on-LAN attivo nel BIOS e nelle proprietà della scheda di rete; "Avvio rapido" di Windows disattivato; accensione da spento riuscita dal tablet (WL-04).
-- [ ] Indirizzo MAC e IP annotati.
+- [ ] Prerequisiti Wake-on-LAN (WL-04): attivo nel BIOS/UEFI, scheda di rete con "Wake on Magic Packet" e "Consenti al dispositivo di riattivare il computer", **Avvio rapido disattivato** (`powercfg /h off` o Opzioni risparmio energia).
+- [ ] Indirizzo MAC e IP del PC pilota annotati (`Get-NetAdapter | Select Name, MacAddress`, `Get-NetIPAddress -AddressFamily IPv4`).
+- [ ] Collaudo Wake-on-LAN da spento (Start → Arresta, non sospensione): sul tablet (prompt elevato) `Underdome.Server.exe admin wake --mac <MAC>` accende il PC entro ~10 s; se `255.255.255.255` non funziona, ripetere con `--broadcast <broadcast-sottorete>` (WL-01, WL-04).
+- [ ] Collaudo Wake-on-LAN dopo mancanza di corrente simulata (stacco e riattacco spina a PC spento): ripetere l'invio dal tablet e annotare esito e impostazioni BIOS (WL-04).
 - [ ] Utente Windows **standard** creato a mano. Con quell'utente: Fortnite, Rocket League, League of Legends e Warzone partono e si gioca una partita ciascuno (SC-01, NF-01). Annotare ogni richiesta di amministratore (DL-03).
 - [ ] Per ogni launcher e per Discord: accesso con un account di prova, logout dell'utente Windows, eliminazione del profilo; al nuovo accesso **nessun account resta collegato**. Annotare i file che sopravvivono fuori dal profilo (SC-06, SC-07, SC-09).
 - [ ] Un client installa un gioco gratuito di prova da Steam con utente standard: riesce? (DL-01, DL-03)
@@ -26,5 +28,6 @@ Il PC pilota è **una sola postazione** su cui si prova tutto prima di estenderl
 - [ ] CPU/RAM di shell e agente durante il gioco: < 1% e < 300 MB (NF-03).
 - [ ] Fine sessione: pulizia riuscita, postazione di nuovo Pronta, nessun account rimasto (SC-06, SC-10).
 - [ ] Comando dal pannello eseguito in meno di 2 s (NF-02).
+- [ ] Wake-on-LAN con agente (M4): accensione da `WakeAsync` → `Online` entro 3 minuti (`WakeSucceeded`); con agente non avviato → `Offline` e avviso `WakeFailed` dopo 3 minuti (WL-01, WL-03).
 
 Esito "passato" solo con tutte le voci verdi. Altrimenti si apre un problema con l'ID del requisito e non si estende a 3 postazioni.

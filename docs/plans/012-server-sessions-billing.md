@@ -110,7 +110,16 @@ Test d'integrazione con `TestDatabase` o `UnderdomeServerFactory` + `FakeAgent` 
 
 ## 10. Stato
 
-`approvato` (2026-12-10). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q01–Q35), comprese le correzioni alla progettazione Q06 (`AgentRestarted`, D-26), Q28 (`BeginCleanup`, D-27) e Q26 (`Lock`, D-28).
+`implementato, in attesa di qa-engineer` (2026-12-11).
+
+Note di implementazione (`server-engineer`):
+- Implementati i servizi in `src/Underdome.Server/Sessions/`: `SessionOptions` + `SessionOptionsValidator` (`AccessRequests:SweepIntervalSeconds = 5` in `appsettings.json`, `ValidateOnStart()` dentro `HostRunner` con EventId `1002`), `BillView`, `SessionBilling` (`ISessionBilling`, solo `long`/`decimal`, delega a `BillingCalculator`, riallineamento cache `AmountCents` con `Warning` EventId `1263` e `AuditEntry` `BillRecalculated`), `SessionService` (`ISessionService` con risultati tipizzati `SessionOperationResult`/`SessionOperationStatus`, una sola transazione o partecipazione a transazione esterna, invio comandi e `SessionUpdated` solo dopo il commit, nessun accesso diretto a `station.CurrentState`), `AccessRequestExpiryService` (`BackgroundService` con attesa di `ApplicationStarted` e `TimeProvider`), `SessionsLog` (EventId `1250–1265`), `SessionsServiceCollectionExtensions` (`AddUnderdomeSessions` registrato in `Program.cs`).
+- Estesi `AuditActions.cs` con le azioni di richieste di accesso, sessioni e conto e `docs/guides/server-install.md` con `AccessRequests:SweepIntervalSeconds`.
+- Test di integrazione aggiunti in `tests/Underdome.Server.Tests/Sessions/` (`SessionSnapshotTests`, `AccessRequestTests`, `SessionLifecycleTests`, `SessionBillingCasesTests`): coperti criteri 1–11 e tutti i casi obbligatori di `billing-rules` attraverso il servizio completo.
+
+**Verifica `qa-engineer` (2026-12-11): esito verificato.** Tutti i criteri 1–11 e i 13 casi obbligatori di `billing-rules` passati end-to-end; 0 occorrenze di `double`/`float`/`TotalSeconds`/`CurrentState =` in `src/Underdome.Server/Sessions/`; aggiunti 8 casi indipendenti in `tests/Underdome.Server.Tests/Sessions/QaSessionsTests.cs` (43/43 test `Sessions` verdi); prova eseguibile Release su `AccessRequests:SweepIntervalSeconds` invalido → `EventId 1002`, `EXIT_CODE=3`. Nessun difetto riscontrato.
+
+**Stato finale: `chiuso` (2026-12-11).** Verificato da `qa-engineer`; non richiede `security-reviewer` dedicato (Q02, incluso come contesto nella revisione finale M2).
 
 ## Domande decise
 

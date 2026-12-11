@@ -45,5 +45,11 @@
   //   "SubjectAlternativeNames": [ "192.168.1.10", "UNDERDOME-TABLET" ],
   //   "PermittedSubnets": [ "192.168.1.0/24" ],
   //   "PermittedDnsNames": [ "UNDERDOME-TABLET" ]
+  // },
+  // Wake-on-LAN (piano 014, WL-01, Q30). Nel caso normale il server calcola il broadcast diretto
+  // dalla scheda di rete nella stessa sottorete della postazione; BroadcastAddresses serve solo
+  // se quella sottorete non corrisponde o per indirizzi aggiuntivi.
+  // "Wake": {
+  //   "BroadcastAddresses": [ "192.168.1.255" ]
   // }
 }
