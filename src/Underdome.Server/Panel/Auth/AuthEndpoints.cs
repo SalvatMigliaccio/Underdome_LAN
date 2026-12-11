@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.Features;
 using Underdome.Server.Agents;
+using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 
 namespace Underdome.Server.Panel.Auth;
@@ -136,6 +137,7 @@ public static class AuthEndpoints
         var operatorId = PanelAuthentication.GetOperatorId(http.User);
         await operators.RecordLogoutAsync(operatorId, cancellationToken).ConfigureAwait(false);
         await http.SignOutAsync(PanelAuthentication.Scheme).ConfigureAwait(false);
+        http.RequestServices.GetService<IPanelConnectionRegistry>()?.CloseOperator(operatorId);
         return Results.NoContent();
     }
 

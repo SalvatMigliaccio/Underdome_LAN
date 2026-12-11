@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Underdome.Contracts.Stations;
 using Underdome.Domain.Stations;
 using Underdome.Server.Commands;
+using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
 
@@ -67,15 +68,18 @@ public sealed class StationStateService : IStationStateService
     private readonly UnderdomeDbContext _db;
     private readonly TimeProvider _time;
     private readonly ILogger<StationStateService> _logger;
+    private readonly IPanelNotifier _panelNotifier;
 
     public StationStateService(
         UnderdomeDbContext db,
         TimeProvider time,
-        ILogger<StationStateService> logger)
+        ILogger<StationStateService> logger,
+        IPanelNotifier? panelNotifier = null)
     {
         _db = db;
         _time = time;
         _logger = logger;
+        _panelNotifier = panelNotifier ?? NoOpPanelNotifier.Instance;
     }
 
     public async Task<StationTransitionResult> ApplyAsync(
@@ -172,6 +176,7 @@ public sealed class StationStateService : IStationStateService
             {
                 await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 CommandsLog.StateTransitionApplied(_logger, station.Number, currentState, domainResult.State, trigger, actor.Type);
+                await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
                 return StationTransitionResult.Success(domainResult.State);
             }
             catch (DbUpdateConcurrencyException)

@@ -9,6 +9,7 @@ using Underdome.Domain.Sessions;
 using Underdome.Domain.Stations;
 using Underdome.Server.Agents;
 using Underdome.Server.Commands;
+using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
 using Underdome.Server.Stations;
@@ -28,16 +29,27 @@ public enum SessionOperationStatus
     NotPaused,
     NoRateConfigured,
     Expired,
+    ValidationError,
 }
 
+/// <summary>Richiesta di rettifica manuale di una sessione (piano 018, par. 5.1; PN-09).</summary>
+// Req: PN-09, NF-06
+public sealed record SessionAdjustmentRequest(
+    string Reason,
+    DateTimeOffset? NewStart = null,
+    DateTimeOffset? NewEnd = null,
+    long? AmountOverrideCents = null,
+    bool ClearAmountOverride = false);
+
 /// <summary>Risultato delle operazioni di <see cref="ISessionService"/>: mai eccezioni per i casi previsti.</summary>
-// Req: TR-01, TR-02, TR-03, TR-05, CV-03, D-08, D-19
+// Req: TR-01, TR-02, TR-03, TR-05, TR-06, CV-03, D-08, D-19, PN-09
 public sealed record SessionOperationResult(
     SessionOperationStatus Status,
     Guid? AccessRequestId = null,
     Guid? SessionId = null,
     Guid? CommandId = null,
-    BillView? Bill = null)
+    BillView? Bill = null,
+    string? Error = null)
 {
     public bool IsOk => Status == SessionOperationStatus.Ok;
 
@@ -47,7 +59,7 @@ public sealed record SessionOperationResult(
         Guid? commandId = null,
         BillView? bill = null) => new(SessionOperationStatus.Ok, accessRequestId, sessionId, commandId, bill);
 
-    public static SessionOperationResult Fail(SessionOperationStatus status) => new(status);
+    public static SessionOperationResult Fail(SessionOperationStatus status, string? error = null) => new(status, Error: error);
 }
 
 /// <summary>Ciclo di vita di richieste di accesso, sessioni e conto sul server (piano 012, par. 5.1–5.4).</summary>
@@ -137,6 +149,19 @@ public interface ISessionService
         Actor actor,
         CancellationToken cancellationToken = default);
 
+    Task<SessionOperationResult> AdjustSessionAsync(
+        Guid sessionId,
+        SessionAdjustmentRequest request,
+        Actor actor,
+        CancellationToken cancellationToken = default);
+
+    Task<SessionOperationResult> ResolveGapAsync(
+        Guid sessionId,
+        Guid gapEventId,
+        bool billable,
+        Actor actor,
+        CancellationToken cancellationToken = default);
+
     Task<BillView?> GetBillAsync(Guid sessionId, CancellationToken cancellationToken = default);
 
     Task<SessionView?> GetOpenSessionAsync(Guid stationId, CancellationToken cancellationToken = default);
@@ -155,6 +180,7 @@ public sealed class SessionService : ISessionService
     private readonly IHubContext<AgentHub, IAgentClient> _hub;
     private readonly TimeProvider _time;
     private readonly ILogger<SessionService> _logger;
+    private readonly IPanelNotifier _panelNotifier;
 
     public SessionService(
         UnderdomeDbContext db,
@@ -165,7 +191,8 @@ public sealed class SessionService : ISessionService
         StationPresenceTracker presence,
         IHubContext<AgentHub, IAgentClient> hub,
         TimeProvider time,
-        ILogger<SessionService> logger)
+        ILogger<SessionService> logger,
+        IPanelNotifier? panelNotifier = null)
     {
         _db = db;
         _stateService = stateService;
@@ -176,6 +203,7 @@ public sealed class SessionService : ISessionService
         _hub = hub;
         _time = time;
         _logger = logger;
+        _panelNotifier = panelNotifier ?? NoOpPanelNotifier.Instance;
     }
 
     public async Task<SessionOperationResult> CreateAccessRequestAsync(
@@ -250,6 +278,24 @@ public sealed class SessionService : ISessionService
             }
 
             SessionsLog.AccessRequestCreated(_logger, station.Number, request.Id, expiresAt);
+            if (ownsTransaction)
+            {
+                await _panelNotifier.NotifyAccessRequestCreatedAsync(
+                    new AccessRequestView(
+                        request.Id,
+                        stationId,
+                        station.Number,
+                        station.DisplayName,
+                        request.RequestedAt,
+                        request.ExpiresAt,
+                        request.Status,
+                        request.HandledBy,
+                        request.HandledAt,
+                        request.SessionId),
+                    cancellationToken).ConfigureAwait(false);
+                await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
+            }
+
             return SessionOperationResult.Ok(accessRequestId: request.Id);
         }
     }
@@ -313,6 +359,21 @@ public sealed class SessionService : ISessionService
             }
 
             SessionsLog.AccessRequestCancelled(_logger, station.Number, pending.Id);
+            if (ownsTransaction)
+            {
+                await _panelNotifier.NotifyAccessRequestResolvedAsync(
+                    new AccessRequestResolutionView(
+                        pending.Id,
+                        stationId,
+                        station.Number,
+                        AccessRequestStatus.Cancelled,
+                        null,
+                        pending.HandledAt,
+                        null),
+                    cancellationToken).ConfigureAwait(false);
+                await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
+            }
+
             return SessionOperationResult.Ok(accessRequestId: pending.Id);
         }
     }
@@ -330,6 +391,8 @@ public sealed class SessionService : ISessionService
             : null;
 
         Guid stationId;
+        int stationNumber;
+        DateTimeOffset handledAt;
         Guid sessionId;
         Guid commandId;
         SessionView? postCommitView;
@@ -416,6 +479,8 @@ public sealed class SessionService : ISessionService
             request.HandledBy = actor.Id;
             request.HandledAt = now;
             request.SessionId = session.Id;
+            stationNumber = station.Number;
+            handledAt = now;
 
             var issued = await _commands
                 .IssueAsync(
@@ -463,6 +528,17 @@ public sealed class SessionService : ISessionService
         {
             await _commands.TryDispatchAsync(commandId, cancellationToken).ConfigureAwait(false);
             await TrySendSessionUpdatedAsync(stationId, postCommitView, cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifyAccessRequestResolvedAsync(
+                new AccessRequestResolutionView(
+                    requestId,
+                    stationId,
+                    stationNumber,
+                    AccessRequestStatus.Accepted,
+                    actor.Id,
+                    handledAt,
+                    sessionId),
+                cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
         }
 
         return SessionOperationResult.Ok(accessRequestId: requestId, sessionId: sessionId, commandId: commandId);
@@ -480,6 +556,9 @@ public sealed class SessionService : ISessionService
             ? await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false)
             : null;
 
+        Guid stationId;
+        int stationNumber;
+        DateTimeOffset handledAt;
         Guid commandId;
 
         await using (tx)
@@ -502,12 +581,14 @@ public sealed class SessionService : ISessionService
                 return await AbortAsync(tx, SessionOperationStatus.InvalidState, cancellationToken).ConfigureAwait(false);
             }
 
+            stationId = request.StationId;
             var station = await FindStationSummaryAsync(request.StationId, cancellationToken).ConfigureAwait(false);
             if (station is null)
             {
                 return await AbortAsync(tx, SessionOperationStatus.NotFound, cancellationToken).ConfigureAwait(false);
             }
 
+            stationNumber = station.Number;
             var transition = await _stateService
                 .ApplyAsync(request.StationId, StationTrigger.AccessRejected, actor, "access:rejected", cancellationToken)
                 .ConfigureAwait(false);
@@ -517,6 +598,7 @@ public sealed class SessionService : ISessionService
             }
 
             var now = _time.GetUtcNow();
+            handledAt = now;
             request.Status = AccessRequestStatus.Rejected;
             request.HandledBy = actor.Id;
             request.HandledAt = now;
@@ -560,6 +642,17 @@ public sealed class SessionService : ISessionService
         if (ownsTransaction)
         {
             await _commands.TryDispatchAsync(commandId, cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifyAccessRequestResolvedAsync(
+                new AccessRequestResolutionView(
+                    requestId,
+                    stationId,
+                    stationNumber,
+                    AccessRequestStatus.Rejected,
+                    actor.Id,
+                    handledAt,
+                    null),
+                cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
         }
 
         return SessionOperationResult.Ok(accessRequestId: requestId, commandId: commandId);
@@ -584,6 +677,7 @@ public sealed class SessionService : ISessionService
         var ownsTransaction = _db.Database.CurrentTransaction is null;
         var expiredCount = 0;
         var commandsToDispatch = new List<Guid>(dueIds.Count);
+        var expiredResolutions = new List<AccessRequestResolutionView>(dueIds.Count);
 
         foreach (var requestId in dueIds)
         {
@@ -675,6 +769,14 @@ public sealed class SessionService : ISessionService
 
                 expiredCount++;
                 commandsToDispatch.Add(issued.CommandId.Value);
+                expiredResolutions.Add(new AccessRequestResolutionView(
+                    request.Id,
+                    request.StationId,
+                    station.Number,
+                    AccessRequestStatus.Expired,
+                    null,
+                    currentNow,
+                    null));
             }
         }
 
@@ -683,6 +785,12 @@ public sealed class SessionService : ISessionService
             foreach (var commandId in commandsToDispatch)
             {
                 await _commands.TryDispatchAsync(commandId, cancellationToken).ConfigureAwait(false);
+            }
+
+            foreach (var resolution in expiredResolutions)
+            {
+                await _panelNotifier.NotifyAccessRequestResolvedAsync(resolution, cancellationToken).ConfigureAwait(false);
+                await _panelNotifier.NotifyStationChangedAsync(resolution.StationId, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -810,6 +918,7 @@ public sealed class SessionService : ISessionService
         {
             await _commands.TryDispatchAsync(commandId, cancellationToken).ConfigureAwait(false);
             await TrySendSessionUpdatedAsync(stationId, postCommitView, cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
         }
 
         return SessionOperationResult.Ok(sessionId: sessionId, commandId: commandId);
@@ -938,6 +1047,7 @@ public sealed class SessionService : ISessionService
         if (ownsTransaction)
         {
             await TrySendSessionUpdatedAsync(stationId, postCommitView, cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
         }
 
         return SessionOperationResult.Ok(sessionId: sessionId);
@@ -1047,6 +1157,7 @@ public sealed class SessionService : ISessionService
         if (ownsTransaction)
         {
             await TrySendSessionUpdatedAsync(stationId, postCommitView, cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
         }
 
         return SessionOperationResult.Ok(sessionId: sessionId);
@@ -1162,6 +1273,7 @@ public sealed class SessionService : ISessionService
         {
             await _commands.TryDispatchAsync(commandId, cancellationToken).ConfigureAwait(false);
             await TrySendSessionUpdatedAsync(stationId, postCommitView, cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
         }
 
         return SessionOperationResult.Ok(sessionId: sessionId, commandId: commandId);
@@ -1277,6 +1389,7 @@ public sealed class SessionService : ISessionService
         {
             await _commands.TryDispatchAsync(commandId, cancellationToken).ConfigureAwait(false);
             await TrySendSessionUpdatedAsync(stationId, postCommitView, cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
         }
 
         return SessionOperationResult.Ok(sessionId: sessionId, commandId: commandId);
@@ -1444,6 +1557,8 @@ public sealed class SessionService : ISessionService
         {
             await _commands.TryDispatchAsync(commandId, cancellationToken).ConfigureAwait(false);
             await TrySendSessionUpdatedAsync(stationId, postCommitView, cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifySessionClosedAsync(billView, cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
         }
 
         return SessionOperationResult.Ok(sessionId: sessionId, commandId: commandId, bill: billView);
@@ -1464,6 +1579,7 @@ public sealed class SessionService : ISessionService
 
         Guid stationId;
         Guid commandId;
+        BillView billView;
         SessionView? postCommitView;
 
         await using (tx)
@@ -1549,6 +1665,7 @@ public sealed class SessionService : ISessionService
                 });
 
             var billingResult = await _billing.CalculateAsync(session, cancellationToken).ConfigureAwait(false);
+            billView = SessionBilling.ToBillView(session, station.Number, billingResult);
             postCommitView = BuildSessionView(session, billingResult, isPaused: false, now);
 
             if (!await TryCommitAsync(tx, stationId, cancellationToken).ConfigureAwait(false))
@@ -1563,9 +1680,10 @@ public sealed class SessionService : ISessionService
         {
             await _commands.TryDispatchAsync(commandId, cancellationToken).ConfigureAwait(false);
             await TrySendSessionUpdatedAsync(stationId, postCommitView, cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
         }
 
-        return SessionOperationResult.Ok(sessionId: sessionId, commandId: commandId);
+        return SessionOperationResult.Ok(sessionId: sessionId, commandId: commandId, bill: billView);
     }
 
     public async Task<SessionOperationResult> MarkPaidAsync(
@@ -1585,6 +1703,7 @@ public sealed class SessionService : ISessionService
             : null;
 
         Guid stationId;
+        BillView billView;
         SessionView? postCommitView = null;
 
         await using (tx)
@@ -1627,6 +1746,9 @@ public sealed class SessionService : ISessionService
                     amountCents = session.AmountCents,
                 });
 
+            var billingResult = await _billing.CalculateAsync(session, cancellationToken).ConfigureAwait(false);
+            billView = SessionBilling.ToBillView(session, station.Number, billingResult);
+
             // Non invia una sessione vecchia se la postazione ne ha gia' aperta una piu' recente.
             var latestSessionId = await _db.Sessions.AsNoTracking()
                 .Where(s => s.StationId == stationId)
@@ -1637,7 +1759,6 @@ public sealed class SessionService : ISessionService
                 .ConfigureAwait(false);
             if (latestSessionId == session.Id)
             {
-                var billingResult = await _billing.CalculateAsync(session, cancellationToken).ConfigureAwait(false);
                 postCommitView = BuildSessionView(session, billingResult, isPaused: false, now);
             }
 
@@ -1654,7 +1775,348 @@ public sealed class SessionService : ISessionService
             await TrySendSessionUpdatedAsync(stationId, postCommitView, cancellationToken).ConfigureAwait(false);
         }
 
-        return SessionOperationResult.Ok(sessionId: sessionId);
+        if (ownsTransaction)
+        {
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
+        }
+
+        return SessionOperationResult.Ok(sessionId: sessionId, bill: billView);
+    }
+
+    public async Task<SessionOperationResult> AdjustSessionAsync(
+        Guid sessionId,
+        SessionAdjustmentRequest request,
+        Actor actor,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(actor);
+        if (actor.Type != ActorType.Operator)
+        {
+            return SessionOperationResult.Fail(SessionOperationStatus.InvalidState);
+        }
+
+        const long maxOverrideCents = 100_000_000L;
+        var trimmedReason = request.Reason?.Trim() ?? string.Empty;
+        if (trimmedReason.Length is < 3 or > 300)
+        {
+            return SessionOperationResult.Fail(
+                SessionOperationStatus.ValidationError,
+                "Il motivo della rettifica e' obbligatorio e deve essere lungo tra 3 e 300 caratteri.");
+        }
+
+        if (trimmedReason.Any(char.IsControl))
+        {
+            return SessionOperationResult.Fail(
+                SessionOperationStatus.ValidationError,
+                "Il motivo della rettifica non puo' contenere caratteri di controllo.");
+        }
+
+        if (request.ClearAmountOverride && request.AmountOverrideCents.HasValue)
+        {
+            return SessionOperationResult.Fail(
+                SessionOperationStatus.ValidationError,
+                "Non e' possibile specificare contemporaneamente un importo forzato e la rimozione dell'override.");
+        }
+
+        if (!request.NewStart.HasValue
+            && !request.NewEnd.HasValue
+            && !request.AmountOverrideCents.HasValue
+            && !request.ClearAmountOverride)
+        {
+            return SessionOperationResult.Fail(
+                SessionOperationStatus.ValidationError,
+                "Specificare almeno un campo da rettificare (newStart, newEnd, amountOverrideCents o clearAmountOverride).");
+        }
+
+        if (request.AmountOverrideCents is { } overrideCents && (overrideCents < 0 || overrideCents > maxOverrideCents))
+        {
+            return SessionOperationResult.Fail(
+                SessionOperationStatus.ValidationError,
+                "L'importo rettificato deve essere compreso tra 0 e 100000000 centesimi.");
+        }
+
+        var normalizedStart = request.NewStart?.ToUniversalTime();
+        var normalizedEnd = request.NewEnd?.ToUniversalTime();
+        if (normalizedStart.HasValue && normalizedEnd.HasValue && normalizedEnd.Value < normalizedStart.Value)
+        {
+            return SessionOperationResult.Fail(
+                SessionOperationStatus.ValidationError,
+                "L'orario di fine rettificato non puo' precedere l'orario di inizio.");
+        }
+
+        var ownsTransaction = _db.Database.CurrentTransaction is null;
+        IDbContextTransaction? tx = ownsTransaction
+            ? await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+
+        Guid stationId;
+        BillView billView;
+        SessionView? postCommitView = null;
+        var notifyStation = false;
+
+        await using (tx)
+        {
+            var session = await _db.Sessions
+                .SingleOrDefaultAsync(s => s.Id == sessionId, cancellationToken)
+                .ConfigureAwait(false);
+            if (session is null)
+            {
+                return await AbortAsync(tx, SessionOperationStatus.NotFound, cancellationToken).ConfigureAwait(false);
+            }
+
+            stationId = session.StationId;
+            var station = await FindStationSummaryAsync(stationId, cancellationToken).ConfigureAwait(false);
+            if (station is null)
+            {
+                return await AbortAsync(tx, SessionOperationStatus.NotFound, cancellationToken).ConfigureAwait(false);
+            }
+
+            var before = await _billing.CalculateAsync(session, cancellationToken).ConfigureAwait(false);
+            var now = _time.GetUtcNow();
+            var effectiveOverride = request.ClearAmountOverride ? (long?)null : request.AmountOverrideCents;
+
+            // PN-09: append-only, mai modificare o cancellare eventi esistenti.
+            _db.SessionEvents.Add(new EntitySessionEvent
+            {
+                Id = Guid.CreateVersion7(now),
+                SessionId = session.Id,
+                StationId = stationId,
+                Type = SessionEventType.Adjusted,
+                OccurredAt = now,
+                Source = SessionEventSource.Server,
+                AgentSequence = null,
+                ActorId = actor.Id,
+                PayloadJson = JsonDefaults.Serialize(new AdjustedData(
+                    trimmedReason,
+                    normalizedStart,
+                    normalizedEnd,
+                    effectiveOverride)),
+                RecordedAt = now,
+            });
+
+            var (after, isPaused) = await _billing.CalculateWithStateAsync(session, cancellationToken).ConfigureAwait(false);
+            if (session.Status == SessionStatus.Closed)
+            {
+                session.AmountCents = after.AmountCents;
+            }
+
+            AddAuditEntry(
+                now,
+                actor,
+                AuditActions.SessionAdjusted,
+                "Session",
+                session.Id.ToString(),
+                new
+                {
+                    stationId,
+                    stationNumber = station.Number,
+                    operatorId = actor.Id,
+                    reason = trimmedReason,
+                    oldAmountCents = before.AmountCents,
+                    newAmountCents = after.AmountCents,
+                    oldTimeStartedAt = before.TimeStartedAt,
+                    newTimeStartedAt = after.TimeStartedAt,
+                    oldEndedAt = before.EndedAt,
+                    newEndedAt = after.EndedAt,
+                    oldIsOverridden = before.IsOverridden,
+                    newIsOverridden = after.IsOverridden,
+                    newStart = normalizedStart,
+                    newEnd = normalizedEnd,
+                    amountOverrideCents = effectiveOverride,
+                    clearAmountOverride = request.ClearAmountOverride,
+                });
+
+            billView = SessionBilling.ToBillView(session, station.Number, after);
+
+            var latestSessionId = await _db.Sessions.AsNoTracking()
+                .Where(s => s.StationId == stationId)
+                .OrderByDescending(s => s.OpenedAt)
+                .ThenByDescending(s => s.Id)
+                .Select(s => s.Id)
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (session.Status == SessionStatus.Open || latestSessionId == session.Id)
+            {
+                postCommitView = BuildSessionView(session, after, isPaused, now);
+                notifyStation = true;
+            }
+
+            if (!await TryCommitAsync(tx, stationId, cancellationToken).ConfigureAwait(false))
+            {
+                return SessionOperationResult.Fail(SessionOperationStatus.InvalidState);
+            }
+
+            SessionsLog.SessionAdjusted(_logger, session.Id, station.Number, before.AmountCents, after.AmountCents);
+        }
+
+        if (ownsTransaction)
+        {
+            if (postCommitView is not null)
+            {
+                await TrySendSessionUpdatedAsync(stationId, postCommitView, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (notifyStation)
+            {
+                await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return SessionOperationResult.Ok(sessionId: sessionId, bill: billView);
+    }
+
+    public async Task<SessionOperationResult> ResolveGapAsync(
+        Guid sessionId,
+        Guid gapEventId,
+        bool billable,
+        Actor actor,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        if (actor.Type != ActorType.Operator)
+        {
+            return SessionOperationResult.Fail(SessionOperationStatus.InvalidState);
+        }
+
+        if (gapEventId == Guid.Empty)
+        {
+            return SessionOperationResult.Fail(SessionOperationStatus.NotFound);
+        }
+
+        var ownsTransaction = _db.Database.CurrentTransaction is null;
+        IDbContextTransaction? tx = ownsTransaction
+            ? await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+
+        Guid stationId;
+        BillView billView;
+        SessionView? postCommitView = null;
+        var acknowledgedAlerts = new List<(Guid AlertId, Guid AcknowledgedBy, DateTimeOffset AcknowledgedAt)>();
+
+        await using (tx)
+        {
+            var session = await _db.Sessions
+                .SingleOrDefaultAsync(s => s.Id == sessionId, cancellationToken)
+                .ConfigureAwait(false);
+            if (session is null)
+            {
+                return await AbortAsync(tx, SessionOperationStatus.NotFound, cancellationToken).ConfigureAwait(false);
+            }
+
+            stationId = session.StationId;
+            var station = await FindStationSummaryAsync(stationId, cancellationToken).ConfigureAwait(false);
+            if (station is null)
+            {
+                return await AbortAsync(tx, SessionOperationStatus.NotFound, cancellationToken).ConfigureAwait(false);
+            }
+
+            var gapExists = await _db.SessionEvents.AsNoTracking()
+                .AnyAsync(
+                    e => e.Id == gapEventId && e.SessionId == sessionId && e.Type == SessionEventType.GapDetected,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (!gapExists)
+            {
+                return await AbortAsync(tx, SessionOperationStatus.NotFound, cancellationToken).ConfigureAwait(false);
+            }
+
+            var now = _time.GetUtcNow();
+
+            // TR-06: decisione append-only sul buco.
+            _db.SessionEvents.Add(new EntitySessionEvent
+            {
+                Id = Guid.CreateVersion7(now),
+                SessionId = session.Id,
+                StationId = stationId,
+                Type = SessionEventType.GapResolved,
+                OccurredAt = now,
+                Source = SessionEventSource.Server,
+                AgentSequence = null,
+                ActorId = actor.Id,
+                PayloadJson = JsonDefaults.Serialize(new GapResolvedData(gapEventId, billable)),
+                RecordedAt = now,
+            });
+
+            var (billingResult, isPaused) = await _billing.CalculateWithStateAsync(session, cancellationToken).ConfigureAwait(false);
+            if (session.Status == SessionStatus.Closed)
+            {
+                session.AmountCents = billingResult.AmountCents;
+            }
+
+            if (billingResult.UnresolvedGaps == 0 && actor.Id is { } operatorId)
+            {
+                var openGapAlerts = await _db.Alerts
+                    .Where(a => a.SessionId == session.Id
+                        && a.Type == AlertType.SessionGap
+                        && a.AcknowledgedAt == null)
+                    .ToListAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                foreach (var alert in openGapAlerts)
+                {
+                    alert.AcknowledgedBy = operatorId;
+                    alert.AcknowledgedAt = now;
+                    acknowledgedAlerts.Add((alert.Id, operatorId, now));
+                }
+            }
+
+            AddAuditEntry(
+                now,
+                actor,
+                AuditActions.SessionGapResolved,
+                "Session",
+                session.Id.ToString(),
+                new
+                {
+                    stationId,
+                    stationNumber = station.Number,
+                    gapEventId,
+                    billable,
+                    amountCents = billingResult.AmountCents,
+                    unresolvedGaps = billingResult.UnresolvedGaps,
+                    acknowledgedAlertIds = acknowledgedAlerts.Select(a => a.AlertId).ToArray(),
+                });
+
+            billView = SessionBilling.ToBillView(session, station.Number, billingResult);
+
+            var latestSessionId = await _db.Sessions.AsNoTracking()
+                .Where(s => s.StationId == stationId)
+                .OrderByDescending(s => s.OpenedAt)
+                .ThenByDescending(s => s.Id)
+                .Select(s => s.Id)
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (session.Status == SessionStatus.Open || latestSessionId == session.Id)
+            {
+                postCommitView = BuildSessionView(session, billingResult, isPaused, now);
+            }
+
+            if (!await TryCommitAsync(tx, stationId, cancellationToken).ConfigureAwait(false))
+            {
+                return SessionOperationResult.Fail(SessionOperationStatus.InvalidState);
+            }
+
+            SessionsLog.SessionGapResolved(_logger, session.Id, station.Number, gapEventId, billable, billingResult.UnresolvedGaps);
+        }
+
+        if (ownsTransaction)
+        {
+            if (postCommitView is not null)
+            {
+                await TrySendSessionUpdatedAsync(stationId, postCommitView, cancellationToken).ConfigureAwait(false);
+            }
+
+            foreach (var ack in acknowledgedAlerts)
+            {
+                await _panelNotifier.NotifyAlertAcknowledgedAsync(ack.AlertId, ack.AcknowledgedBy, ack.AcknowledgedAt, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
+        }
+
+        return SessionOperationResult.Ok(sessionId: sessionId, bill: billView);
     }
 
     public Task<BillView?> GetBillAsync(Guid sessionId, CancellationToken cancellationToken = default)
@@ -1713,12 +2175,12 @@ public sealed class SessionService : ISessionService
         await TrySendSessionUpdatedAsync(stationId, view, cancellationToken).ConfigureAwait(false);
     }
 
-    private sealed record StationSummary(Guid Id, int Number, int EnrollmentEpoch);
+    private sealed record StationSummary(Guid Id, int Number, string DisplayName, int EnrollmentEpoch);
 
     private Task<StationSummary?> FindStationSummaryAsync(Guid stationId, CancellationToken cancellationToken) =>
         _db.Stations.AsNoTracking()
             .Where(s => s.Id == stationId)
-            .Select(s => new StationSummary(s.Id, s.Number, s.EnrollmentEpoch))
+            .Select(s => new StationSummary(s.Id, s.Number, s.DisplayName, s.EnrollmentEpoch))
             .SingleOrDefaultAsync(cancellationToken);
 
     private Task<long?> FindActiveRateCentsPerHourAsync(

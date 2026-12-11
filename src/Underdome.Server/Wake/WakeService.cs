@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Underdome.Contracts.Stations;
 using Underdome.Domain.Stations;
 using Underdome.Server.Agents;
+using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 
 namespace Underdome.Server.Wake;
@@ -73,6 +74,7 @@ public sealed class WakeService : IWakeService
     private readonly IOptions<WakeOptions> _options;
     private readonly TimeProvider _time;
     private readonly ILogger<WakeService> _logger;
+    private readonly IPanelNotifier _panelNotifier;
 
     public WakeService(
         UnderdomeDbContext db,
@@ -83,7 +85,8 @@ public sealed class WakeService : IWakeService
         IWakePacketSender sender,
         IOptions<WakeOptions> options,
         TimeProvider time,
-        ILogger<WakeService> logger)
+        ILogger<WakeService> logger,
+        IPanelNotifier? panelNotifier = null)
     {
         _db = db;
         _settings = settings;
@@ -94,6 +97,7 @@ public sealed class WakeService : IWakeService
         _options = options;
         _time = time;
         _logger = logger;
+        _panelNotifier = panelNotifier ?? NoOpPanelNotifier.Instance;
     }
 
     public Task<WakeResult> WakeAsync(Guid stationId, Actor actor, CancellationToken cancellationToken = default)
@@ -302,6 +306,7 @@ public sealed class WakeService : IWakeService
             },
             cancellationToken).ConfigureAwait(false);
 
+        await _panelNotifier.NotifyStationChangedAsync(station.Id, cancellationToken).ConfigureAwait(false);
         return WakeResult.Sent(targets);
     }
 

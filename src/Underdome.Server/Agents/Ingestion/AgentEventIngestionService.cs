@@ -6,6 +6,7 @@ using Underdome.Contracts.Agents;
 using Underdome.Domain.Sessions;
 using Underdome.Domain.Stations;
 using Underdome.Server.Commands;
+using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
 using Underdome.Server.Sessions;
@@ -42,6 +43,7 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
     private readonly AgentOptions _options;
     private readonly TimeProvider _time;
     private readonly ILogger<AgentEventIngestionService> _logger;
+    private readonly IPanelNotifier _panelNotifier;
 
     public AgentEventIngestionService(
         UnderdomeDbContext db,
@@ -52,7 +54,8 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
         IAgentConnectionRegistry connections,
         IOptions<AgentOptions> options,
         TimeProvider time,
-        ILogger<AgentEventIngestionService> logger)
+        ILogger<AgentEventIngestionService> logger,
+        IPanelNotifier? panelNotifier = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _db = db;
@@ -64,6 +67,7 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
         _options = options.Value;
         _time = time;
         _logger = logger;
+        _panelNotifier = panelNotifier ?? NoOpPanelNotifier.Instance;
     }
 
     public async Task<EventAck> IngestBatchAsync(
@@ -154,7 +158,7 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
                 AgentsLog.EventRejected(_logger, stationInfo.Number, ev.EventId, ev.Sequence, ev.Type, reason);
             }
 
-            // Comandi e notifiche SessionUpdated si inviano solo dopo il commit della transazione dell'evento.
+            // Comandi e notifiche SessionUpdated / pannello si inviano solo dopo il commit della transazione dell'evento.
             if (outcome.CommandIdToDispatch is { } commandId)
             {
                 await _commands.TryDispatchAsync(commandId, cancellationToken).ConfigureAwait(false);
@@ -163,6 +167,34 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
             if (outcome.SessionIdToNotify is { } sessionIdToNotify)
             {
                 await _sessions.TryNotifySessionUpdatedAsync(stationId, sessionIdToNotify, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (outcome.CreatedAccessRequest is { } createdReq)
+            {
+                await _panelNotifier.NotifyAccessRequestCreatedAsync(createdReq, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (outcome.ResolvedAccessRequest is { } resolvedReq)
+            {
+                await _panelNotifier.NotifyAccessRequestResolvedAsync(resolvedReq, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (outcome.ClosedSessionBill is { } closedBill)
+            {
+                await _panelNotifier.NotifySessionClosedAsync(closedBill, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (outcome.RaisedAlerts is { Count: > 0 } raisedAlerts)
+            {
+                foreach (var alertView in raisedAlerts)
+                {
+                    await _panelNotifier.NotifyAlertRaisedAsync(alertView, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            if (outcome.NotifyStationChanged)
+            {
+                await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -207,9 +239,8 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
             try
             {
                 applyOutcome = await EvaluateAndStageEventAsync(
-                    stationId,
+                    station,
                     stationNumber,
-                    station.EnrollmentEpoch,
                     ev,
                     now,
                     clockSkewAlertAlreadyRaised,
@@ -229,6 +260,20 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
             }
 
             station.LastAgentSequence = ev.Sequence;
+
+            var stagedAlerts = _db.ChangeTracker.Entries<Alert>()
+                .Where(e => e.State == EntityState.Added)
+                .Select(e => new AlertView(
+                    e.Entity.Id,
+                    e.Entity.Type,
+                    e.Entity.StationId,
+                    e.Entity.StationId == stationId ? stationNumber : null,
+                    e.Entity.SessionId,
+                    e.Entity.CreatedAt,
+                    e.Entity.AcknowledgedBy,
+                    e.Entity.AcknowledgedAt,
+                    e.Entity.DetailsJson))
+                .ToList();
 
             try
             {
@@ -255,27 +300,35 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
                 return SingleEventOutcome.Stop(ev.Sequence - 1);
             }
 
+            var notifyStation = applyOutcome.Rejection is null || stagedAlerts.Count > 0;
             return new SingleEventOutcome(
                 LastSequence: ev.Sequence,
                 StopBatch: false,
                 Rejection: applyOutcome.Rejection,
                 ClockSkewAlertRaised: applyOutcome.ClockSkewAlertRaised,
                 CommandIdToDispatch: applyOutcome.CommandIdToDispatch,
-                SessionIdToNotify: applyOutcome.SessionIdToNotify);
+                SessionIdToNotify: applyOutcome.SessionIdToNotify,
+                CreatedAccessRequest: applyOutcome.CreatedAccessRequest,
+                ResolvedAccessRequest: applyOutcome.ResolvedAccessRequest,
+                ClosedSessionBill: applyOutcome.ClosedSessionBill,
+                RaisedAlerts: stagedAlerts.Count > 0 ? stagedAlerts : null,
+                NotifyStationChanged: notifyStation);
         }
 
         return SingleEventOutcome.Stop(ev.Sequence - 1);
     }
 
     private async Task<EventApplyOutcome> EvaluateAndStageEventAsync(
-        Guid stationId,
+        Station station,
         int stationNumber,
-        int enrollmentEpoch,
         AgentEvent ev,
         DateTimeOffset now,
         bool clockSkewAlertAlreadyRaised,
         CancellationToken cancellationToken)
     {
+        var stationId = station.Id;
+        var enrollmentEpoch = station.EnrollmentEpoch;
+
         if (ev.EventId == Guid.Empty || !Enum.IsDefined(ev.Type))
         {
             return EventApplyOutcome.Rejected(EventRejectionReason.Malformed);
@@ -302,9 +355,9 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
             AgentEventType.StateChanged =>
                 await HandleStateChangedAsync(stationId, ev, now, cancellationToken).ConfigureAwait(false),
             AgentEventType.AccessRequested =>
-                await HandleAccessRequestedAsync(stationId, ev, cancellationToken).ConfigureAwait(false),
+                await HandleAccessRequestedAsync(station, ev, cancellationToken).ConfigureAwait(false),
             AgentEventType.AccessCancelled =>
-                await HandleAccessCancelledAsync(stationId, ev, cancellationToken).ConfigureAwait(false),
+                await HandleAccessCancelledAsync(station, ev, cancellationToken).ConfigureAwait(false),
             AgentEventType.FirstGameStarted or AgentEventType.GameStarted =>
                 await HandleGameStartedAsync(stationId, stationNumber, enrollmentEpoch, ev, now, skew, clockSkewAlertAlreadyRaised, cancellationToken).ConfigureAwait(false),
             AgentEventType.GameStopped =>
@@ -313,9 +366,9 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
                 await HandleCloseRequestedAsync(stationId, stationNumber, ev, now, skew, clockSkewAlertAlreadyRaised, cancellationToken).ConfigureAwait(false),
             AgentEventType.CleanupStarted => HandleCleanupStarted(stationId, stationNumber, ev, now),
             AgentEventType.CleanupSucceeded =>
-                await HandleSimpleStationTriggerAsync(stationId, ev, StationTrigger.CleanupSucceeded, "event:CleanupSucceeded", cancellationToken).ConfigureAwait(false),
+                await HandleCleanupSucceededAsync(station, ev, cancellationToken).ConfigureAwait(false),
             AgentEventType.CleanupFailed =>
-                await HandleCleanupFailedAsync(stationId, stationNumber, ev, now, cancellationToken).ConfigureAwait(false),
+                await HandleCleanupFailedAsync(station, stationNumber, ev, now, cancellationToken).ConfigureAwait(false),
             AgentEventType.GapDetected =>
                 await HandleGapDetectedAsync(stationId, stationNumber, enrollmentEpoch, ev, now, skew, clockSkewAlertAlreadyRaised, cancellationToken).ConfigureAwait(false),
             AgentEventType.MaintenanceCompleted =>
@@ -464,7 +517,7 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
     }
 
     private async Task<EventApplyOutcome> HandleAccessRequestedAsync(
-        Guid stationId,
+        Station station,
         AgentEvent ev,
         CancellationToken cancellationToken)
     {
@@ -474,15 +527,33 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
         }
 
         var result = await _sessions
-            .CreateAccessRequestAsync(stationId, ev.OccurredAt, cancellationToken)
+            .CreateAccessRequestAsync(station.Id, ev.OccurredAt, cancellationToken)
             .ConfigureAwait(false);
-        return result.IsOk
-            ? EventApplyOutcome.Applied()
-            : EventApplyOutcome.Rejected(EventRejectionReason.TransitionNotAllowed);
+        if (!result.IsOk)
+        {
+            return EventApplyOutcome.Rejected(EventRejectionReason.TransitionNotAllowed);
+        }
+
+        var created = _db.ChangeTracker.Entries<AccessRequest>()
+            .FirstOrDefault(e => e.State == EntityState.Added && e.Entity.Id == result.AccessRequestId)?.Entity;
+        var view = created is not null
+            ? new AccessRequestView(
+                created.Id,
+                station.Id,
+                station.Number,
+                station.DisplayName,
+                created.RequestedAt,
+                created.ExpiresAt,
+                created.Status,
+                created.HandledBy,
+                created.HandledAt,
+                created.SessionId)
+            : null;
+        return EventApplyOutcome.Applied(createdAccessRequest: view);
     }
 
     private async Task<EventApplyOutcome> HandleAccessCancelledAsync(
-        Guid stationId,
+        Station station,
         AgentEvent ev,
         CancellationToken cancellationToken)
     {
@@ -492,11 +563,17 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
         }
 
         var result = await _sessions
-            .CancelAccessRequestAsync(stationId, ev.OccurredAt, cancellationToken)
+            .CancelAccessRequestAsync(station.Id, ev.OccurredAt, cancellationToken)
             .ConfigureAwait(false);
-        return result.IsOk
-            ? EventApplyOutcome.Applied()
-            : EventApplyOutcome.Rejected(EventRejectionReason.TransitionNotAllowed);
+        if (!result.IsOk)
+        {
+            return EventApplyOutcome.Rejected(EventRejectionReason.TransitionNotAllowed);
+        }
+
+        var resolution = result.AccessRequestId is { } reqId
+            ? new AccessRequestResolutionView(reqId, station.Id, station.Number, AccessRequestStatus.Cancelled, null, ev.OccurredAt, null)
+            : null;
+        return EventApplyOutcome.Applied(resolvedAccessRequest: resolution);
     }
 
     private async Task<EventApplyOutcome> HandleGameStartedAsync(
@@ -748,7 +825,7 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
             .EndSessionFromAgentAsync(session.Id, stationId, ev.EventId, ev.Sequence, ev.OccurredAt, cancellationToken)
             .ConfigureAwait(false);
         return result.IsOk
-            ? EventApplyOutcome.Applied(commandIdToDispatch: result.CommandId, sessionIdToNotify: session.Id)
+            ? EventApplyOutcome.Applied(commandIdToDispatch: result.CommandId, sessionIdToNotify: session.Id, closedSessionBill: result.Bill)
             : EventApplyOutcome.Rejected(EventRejectionReason.TransitionNotAllowed);
     }
 
@@ -799,8 +876,52 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
         return FromTransitionResult(result);
     }
 
+    private async Task<EventApplyOutcome> HandleCleanupSucceededAsync(
+        Station station,
+        AgentEvent ev,
+        CancellationToken cancellationToken)
+    {
+        if (ev.Payload is not null)
+        {
+            return EventApplyOutcome.Rejected(EventRejectionReason.Malformed);
+        }
+
+        var result = await _stateService
+            .ApplyAsync(station.Id, StationTrigger.CleanupSucceeded, Actor.Agent(station.Id), "event:CleanupSucceeded", cancellationToken)
+            .ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            return FromTransitionResult(result);
+        }
+
+        // D-20 / Q46: se era stato richiesto "Termina sessione e spegni", azzera il flag ed emette Shutdown.
+        Guid? shutdownCommandId = null;
+        if (station.PendingShutdownAfterCleanup)
+        {
+            station.PendingShutdownAfterCleanup = false;
+            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            var issued = await _commands
+                .IssueAsync(
+                    station.Id,
+                    CommandType.Shutdown,
+                    payload: null,
+                    Actor.System,
+                    issuedBySessionService: false,
+                    via: "end-and-shutdown",
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            if (issued.IsIssued)
+            {
+                shutdownCommandId = issued.CommandId;
+            }
+        }
+
+        return EventApplyOutcome.Applied(commandIdToDispatch: shutdownCommandId);
+    }
+
     private async Task<EventApplyOutcome> HandleCleanupFailedAsync(
-        Guid stationId,
+        Station station,
         int stationNumber,
         AgentEvent ev,
         DateTimeOffset now,
@@ -811,6 +932,7 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
             return EventApplyOutcome.Rejected(EventRejectionReason.Malformed);
         }
 
+        var stationId = station.Id;
         var errorCode = CommandService.SanitizeErrorCode(cleanupPayload.ErrorCode) ?? "invalid";
         var result = await _stateService
             .ApplyAsync(stationId, StationTrigger.CleanupFailed, Actor.Agent(stationId), errorCode, cancellationToken)
@@ -819,6 +941,9 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
         {
             return FromTransitionResult(result);
         }
+
+        // D-20 / CV-02: se la pulizia fallisce la postazione resta Blocked e lo spegnimento pendente viene annullato.
+        station.PendingShutdownAfterCleanup = false;
 
         AddAlert(
             now,
@@ -1108,13 +1233,21 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
         EventRejectionReason? Rejection,
         bool ClockSkewAlertRaised,
         Guid? CommandIdToDispatch,
-        Guid? SessionIdToNotify)
+        Guid? SessionIdToNotify,
+        AccessRequestView? CreatedAccessRequest,
+        AccessRequestResolutionView? ResolvedAccessRequest,
+        BillView? ClosedSessionBill)
     {
-        public static EventApplyOutcome Applied(Guid? commandIdToDispatch = null, Guid? sessionIdToNotify = null) =>
-            new(null, false, commandIdToDispatch, sessionIdToNotify);
+        public static EventApplyOutcome Applied(
+            Guid? commandIdToDispatch = null,
+            Guid? sessionIdToNotify = null,
+            AccessRequestView? createdAccessRequest = null,
+            AccessRequestResolutionView? resolvedAccessRequest = null,
+            BillView? closedSessionBill = null) =>
+            new(null, false, commandIdToDispatch, sessionIdToNotify, createdAccessRequest, resolvedAccessRequest, closedSessionBill);
 
         public static EventApplyOutcome Rejected(EventRejectionReason reason, bool clockSkewAlertRaised = false) =>
-            new(reason, clockSkewAlertRaised, null, null);
+            new(reason, clockSkewAlertRaised, null, null, null, null, null);
     }
 
     private readonly record struct SingleEventOutcome(
@@ -1123,12 +1256,17 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
         EventRejectionReason? Rejection,
         bool ClockSkewAlertRaised,
         Guid? CommandIdToDispatch,
-        Guid? SessionIdToNotify)
+        Guid? SessionIdToNotify,
+        AccessRequestView? CreatedAccessRequest,
+        AccessRequestResolutionView? ResolvedAccessRequest,
+        BillView? ClosedSessionBill,
+        IReadOnlyList<AlertView>? RaisedAlerts,
+        bool NotifyStationChanged)
     {
         public static SingleEventOutcome AlreadyApplied(long lastSequence) =>
-            new(lastSequence, false, null, false, null, null);
+            new(lastSequence, false, null, false, null, null, null, null, null, null, false);
 
         public static SingleEventOutcome Stop(long lastSequence) =>
-            new(lastSequence, true, null, false, null, null);
+            new(lastSequence, true, null, false, null, null, null, null, null, null, false);
     }
 }

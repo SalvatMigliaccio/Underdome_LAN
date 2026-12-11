@@ -5,6 +5,7 @@ using Underdome.Contracts.Agents;
 using Underdome.Contracts.Stations;
 using Underdome.Domain.Stations;
 using Underdome.Server.Agents;
+using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
 using Underdome.Server.Stations;
@@ -68,6 +69,15 @@ public interface ICommandService
         bool issuedBySessionService,
         CancellationToken cancellationToken = default);
 
+    internal Task<IssueResult> IssueAsync(
+        Guid stationId,
+        CommandType type,
+        CommandPayload? payload,
+        Actor actor,
+        bool issuedBySessionService,
+        string? via,
+        CancellationToken cancellationToken = default);
+
     internal Task<bool> TryDispatchAsync(Guid commandId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<CommandEnvelope>> GetDeliverableAsync(
@@ -98,6 +108,7 @@ public sealed class CommandService : ICommandService
     private readonly IOptions<CommandOptions> _options;
     private readonly TimeProvider _time;
     private readonly ILogger<CommandService> _logger;
+    private readonly IPanelNotifier _panelNotifier;
 
     public CommandService(
         UnderdomeDbContext db,
@@ -106,7 +117,8 @@ public sealed class CommandService : ICommandService
         ICommandDispatcher dispatcher,
         IOptions<CommandOptions> options,
         TimeProvider time,
-        ILogger<CommandService> logger)
+        ILogger<CommandService> logger,
+        IPanelNotifier? panelNotifier = null)
     {
         _db = db;
         _stateService = stateService;
@@ -115,6 +127,7 @@ public sealed class CommandService : ICommandService
         _options = options;
         _time = time;
         _logger = logger;
+        _panelNotifier = panelNotifier ?? NoOpPanelNotifier.Instance;
     }
 
     public Task<IssueResult> IssueAsync(
@@ -123,7 +136,7 @@ public sealed class CommandService : ICommandService
         CommandPayload? payload,
         Actor actor,
         CancellationToken cancellationToken = default)
-        => IssueInternalAsync(stationId, type, payload, actor, issuedBySessionService: false, cancellationToken);
+        => IssueInternalAsync(stationId, type, payload, actor, issuedBySessionService: false, via: null, cancellationToken);
 
     Task<IssueResult> ICommandService.IssueAsync(
         Guid stationId,
@@ -132,7 +145,17 @@ public sealed class CommandService : ICommandService
         Actor actor,
         bool issuedBySessionService,
         CancellationToken cancellationToken)
-        => IssueInternalAsync(stationId, type, payload, actor, issuedBySessionService, cancellationToken);
+        => IssueInternalAsync(stationId, type, payload, actor, issuedBySessionService, via: null, cancellationToken);
+
+    Task<IssueResult> ICommandService.IssueAsync(
+        Guid stationId,
+        CommandType type,
+        CommandPayload? payload,
+        Actor actor,
+        bool issuedBySessionService,
+        string? via,
+        CancellationToken cancellationToken)
+        => IssueInternalAsync(stationId, type, payload, actor, issuedBySessionService, via, cancellationToken);
 
     private async Task<IssueResult> IssueInternalAsync(
         Guid stationId,
@@ -140,6 +163,7 @@ public sealed class CommandService : ICommandService
         CommandPayload? payload,
         Actor actor,
         bool issuedBySessionService,
+        string? via,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(actor);
@@ -221,6 +245,7 @@ public sealed class CommandService : ICommandService
                 stationNumber = station.Number,
                 type = type.ToString(),
                 expiresAt,
+                via,
             }),
         });
 
@@ -233,14 +258,20 @@ public sealed class CommandService : ICommandService
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         CommandsLog.CommandIssued(_logger, station.Number, commandId, type, expiresAt);
 
+        var finalStatus = CommandStatus.Pending;
         if (_presence.Get(stationId).Connectivity == ConnectivityState.Online)
         {
             var envelope = new CommandEnvelope(commandId, type, payload, now, expiresAt);
             if (await _dispatcher.TrySendAsync(stationId, envelope, cancellationToken).ConfigureAwait(false))
             {
                 await MarkDeliveredAsync([commandId], cancellationToken).ConfigureAwait(false);
+                finalStatus = CommandStatus.Delivered;
             }
         }
+
+        await _panelNotifier.NotifyCommandStatusChangedAsync(
+            new CommandStatusView(commandId, stationId, type, finalStatus, now, expiresAt, null, null),
+            cancellationToken).ConfigureAwait(false);
 
         return IssueResult.Issued(commandId);
     }
@@ -265,6 +296,9 @@ public sealed class CommandService : ICommandService
         }
 
         await MarkDeliveredAsync([command.Id], cancellationToken).ConfigureAwait(false);
+        await _panelNotifier.NotifyCommandStatusChangedAsync(
+            new CommandStatusView(command.Id, command.StationId, command.Type, CommandStatus.Delivered, command.IssuedAt, command.ExpiresAt, null, null),
+            cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -387,18 +421,33 @@ public sealed class CommandService : ICommandService
             }),
         });
 
+        var stateAffected = false;
+        AccessRequestResolutionView? lockRejectedRequest = null;
         if (result.Outcome == CommandOutcome.Succeeded)
         {
             var issuer = command.IssuedBy is { } operatorId
                 ? Actor.Operator(operatorId)
                 : Actor.System;
-            await ApplySuccessEffectAsync(stationId, command.Type, issuer, cancellationToken).ConfigureAwait(false);
+            (stateAffected, lockRejectedRequest) = await ApplySuccessEffectAsync(stationId, command.Type, issuer, cancellationToken).ConfigureAwait(false);
         }
 
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         CommandsLog.CommandCompleted(_logger, stationId, command.Id, command.Type, result.Outcome, sanitizedError);
+        await _panelNotifier.NotifyCommandStatusChangedAsync(
+            new CommandStatusView(command.Id, stationId, command.Type, newStatus, command.IssuedAt, command.ExpiresAt, now, sanitizedError),
+            cancellationToken).ConfigureAwait(false);
+        if (lockRejectedRequest is not null)
+        {
+            await _panelNotifier.NotifyAccessRequestResolvedAsync(lockRejectedRequest, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (stateAffected)
+        {
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
+        }
+
         return CompleteOutcome.Completed;
     }
 
@@ -420,6 +469,7 @@ public sealed class CommandService : ICommandService
         }
 
         var expiredCount = 0;
+        var expiredNotifications = new List<CommandStatusView>(due.Count);
         await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
         foreach (var command in due)
@@ -457,6 +507,15 @@ public sealed class CommandService : ICommandService
                 }),
             });
             expiredCount++;
+            expiredNotifications.Add(new CommandStatusView(
+                command.Id,
+                command.StationId,
+                command.Type,
+                CommandStatus.Expired,
+                command.IssuedAt,
+                command.ExpiresAt,
+                now,
+                null));
         }
 
         if (expiredCount > 0)
@@ -469,12 +528,16 @@ public sealed class CommandService : ICommandService
         if (expiredCount > 0)
         {
             CommandsLog.CommandsExpired(_logger, expiredCount);
+            foreach (var notification in expiredNotifications)
+            {
+                await _panelNotifier.NotifyCommandStatusChangedAsync(notification, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         return expiredCount;
     }
 
-    private async Task ApplySuccessEffectAsync(
+    private async Task<(bool StateAffected, AccessRequestResolutionView? RejectedRequest)> ApplySuccessEffectAsync(
         Guid stationId,
         CommandType type,
         Actor issuer,
@@ -483,14 +546,18 @@ public sealed class CommandService : ICommandService
         switch (type)
         {
             case CommandType.Shutdown:
-                await _stateService.ApplyAsync(stationId, StationTrigger.Shutdown, issuer, "command:Shutdown", cancellationToken)
+            {
+                var r = await _stateService.ApplyAsync(stationId, StationTrigger.Shutdown, issuer, "command:Shutdown", cancellationToken)
                     .ConfigureAwait(false);
-                break;
+                return (r.IsSuccess, null);
+            }
 
             case CommandType.RetryCleanup:
-                await _stateService.ApplyAsync(stationId, StationTrigger.RetryCleanup, issuer, "command:RetryCleanup", cancellationToken)
+            {
+                var r = await _stateService.ApplyAsync(stationId, StationTrigger.RetryCleanup, issuer, "command:RetryCleanup", cancellationToken)
                     .ConfigureAwait(false);
-                break;
+                return (r.IsSuccess, null);
+            }
 
             case CommandType.EnterMaintenance:
             {
@@ -503,11 +570,12 @@ public sealed class CommandService : ICommandService
                     .ConfigureAwait(false);
                 if (currentState is not (null or StationState.Off or StationState.Maintenance))
                 {
-                    await _stateService.ApplyAsync(stationId, StationTrigger.EnterMaintenance, issuer, "command:EnterMaintenance", cancellationToken)
+                    var r = await _stateService.ApplyAsync(stationId, StationTrigger.EnterMaintenance, issuer, "command:EnterMaintenance", cancellationToken)
                         .ConfigureAwait(false);
+                    return (r.IsSuccess, null);
                 }
 
-                break;
+                return (false, null);
             }
 
             case CommandType.Lock:
@@ -531,6 +599,7 @@ public sealed class CommandService : ICommandService
                                 r => r.StationId == stationId && r.Status == AccessRequestStatus.Pending,
                                 cancellationToken)
                             .ConfigureAwait(false);
+                        AccessRequestResolutionView? resolution = null;
                         if (pending is not null)
                         {
                             var now = _time.GetUtcNow();
@@ -554,15 +623,25 @@ public sealed class CommandService : ICommandService
                                     via = "command:Lock",
                                 }),
                             });
+                            resolution = new AccessRequestResolutionView(
+                                pending.Id,
+                                stationId,
+                                station.Number,
+                                AccessRequestStatus.Rejected,
+                                issuer.Id,
+                                now,
+                                null);
                         }
+
+                        return (true, resolution);
                     }
                 }
 
-                break;
+                return (false, null);
             }
 
             default:
-                break;
+                return (false, null);
         }
     }
 

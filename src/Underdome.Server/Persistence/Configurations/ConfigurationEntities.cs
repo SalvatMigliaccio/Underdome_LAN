@@ -38,6 +38,7 @@ internal sealed class StationConfiguration : IEntityTypeConfiguration<Station>
         builder.Property(s => s.Id).ValueGeneratedNever();
         builder.Property(s => s.LastAgentSequence).HasDefaultValue(0L);
         builder.Property(s => s.EnrollmentEpoch).HasDefaultValue(0);
+        builder.Property(s => s.PendingShutdownAfterCleanup).HasDefaultValue(false);
         builder.Property(s => s.StateVersion).IsConcurrencyToken();
 
         builder.HasIndex(s => s.Number).IsUnique();

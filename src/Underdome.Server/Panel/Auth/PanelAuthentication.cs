@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
 using Underdome.Domain.Stations;
+using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
 
@@ -156,6 +157,7 @@ public static class PanelAuthentication
             context.Properties.ExpiresUtc = now.AddMinutes(inactivityMinutes);
             context.Properties.Items[LastActivityUtcItem] = now.UtcTicks.ToString(CultureInfo.InvariantCulture);
             context.ShouldRenew = true;
+            services.GetService<IPanelConnectionRegistry>()?.RecordActivity(operatorId, now);
         }
     }
 

@@ -73,10 +73,17 @@ public sealed class OperatorPersistenceTests
             await ctx.SaveChangesAsync(Ct);
         }
 
-        var migrations = await SqliteTestHelpers.ScalarListAsync(dbFile, "SELECT MigrationId FROM __EFMigrationsHistory");
-        Assert.Equal(3, migrations.Count);
-        Assert.Contains(migrations, m => m.EndsWith("_AddOperators", StringComparison.Ordinal));
-        SqliteConnection.ClearAllPools();
+        try
+        {
+            var migrations = await SqliteTestHelpers.ScalarListAsync(dbFile, "SELECT MigrationId FROM __EFMigrationsHistory");
+            Assert.Equal(4, migrations.Count);
+            Assert.Contains(migrations, m => m.EndsWith("_AddOperators", StringComparison.Ordinal));
+            Assert.Contains(migrations, m => m.EndsWith("_AddStationPendingShutdown", StringComparison.Ordinal));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+        }
     }
 
     private static Operator NewOperator(string name) => new()

@@ -405,6 +405,11 @@ namespace Underdome.Server.Persistence.Migrations
                     b.Property<int>("Number")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("PendingShutdownAfterCleanup")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid>("ProfileId")
                         .HasColumnType("TEXT");
 

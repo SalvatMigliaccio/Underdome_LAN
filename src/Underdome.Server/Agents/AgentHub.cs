@@ -7,6 +7,7 @@ using Underdome.Contracts.Agents;
 using Underdome.Domain.Stations;
 using Underdome.Server.Agents.Ingestion;
 using Underdome.Server.Commands;
+using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
 using Underdome.Server.Wake;
@@ -38,6 +39,7 @@ public sealed class AgentHub : Hub<IAgentClient>
     private readonly AgentOptions _options;
     private readonly TimeProvider _time;
     private readonly ILogger<AgentHub> _logger;
+    private readonly IPanelNotifier _panelNotifier;
 
     public AgentHub(
         UnderdomeDbContext db,
@@ -52,7 +54,8 @@ public sealed class AgentHub : Hub<IAgentClient>
         IAgentAlertIngestionService alertIngestion,
         IOptions<AgentOptions> options,
         TimeProvider time,
-        ILogger<AgentHub> logger)
+        ILogger<AgentHub> logger,
+        IPanelNotifier? panelNotifier = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _db = db;
@@ -68,6 +71,7 @@ public sealed class AgentHub : Hub<IAgentClient>
         _options = options.Value;
         _time = time;
         _logger = logger;
+        _panelNotifier = panelNotifier ?? NoOpPanelNotifier.Instance;
     }
 
     private Guid StationId => AgentAuthentication.StationId(Context.User);
@@ -246,6 +250,7 @@ public sealed class AgentHub : Hub<IAgentClient>
         }
 
         AgentsLog.HelloAccepted(_logger, station.Number, hello.AgentVersion, hello.LocalState, mac);
+        await _panelNotifier.NotifyStationChangedAsync(stationId).ConfigureAwait(false);
 
         return new HelloResponse(now, config, catalogVersion, station.LastAgentSequence, pendingCommands);
     }
@@ -262,22 +267,29 @@ public sealed class AgentHub : Hub<IAgentClient>
 
         var stationId = StationId;
         var now = _time.GetUtcNow();
+        var previousStatus = _presence.Get(stationId).LastStatus;
+        var foregroundChanged = !string.Equals(previousStatus?.ForegroundApp, status.ForegroundApp, StringComparison.Ordinal)
+            || previousStatus?.RunningCatalogItemId != status.RunningCatalogItemId;
+
         _presence.Touch(stationId, now, status);
-        if (!_presence.TryReservePersist(stationId, now, TimeSpan.FromSeconds(_options.HeartbeatIntervalSeconds)))
+        if (_presence.TryReservePersist(stationId, now, TimeSpan.FromSeconds(_options.HeartbeatIntervalSeconds)))
         {
-            return;
+            await _db.Stations.Where(s => s.Id == stationId)
+                .ExecuteUpdateAsync(set => set.SetProperty(s => s.LastSeenAt, now))
+                .ConfigureAwait(false);
+
+            // Il server e' l'autorita': uno stato diverso si riconcilia con gli eventi (piano 013), qui solo Debug.
+            var serverState = await _db.Stations.AsNoTracking().Where(s => s.Id == stationId).Select(s => s.CurrentState)
+                .SingleAsync().ConfigureAwait(false);
+            if (serverState != status.State)
+            {
+                AgentsLog.StateMismatch(_logger, StationNumber, status.State, serverState);
+            }
         }
 
-        await _db.Stations.Where(s => s.Id == stationId)
-            .ExecuteUpdateAsync(set => set.SetProperty(s => s.LastSeenAt, now))
-            .ConfigureAwait(false);
-
-        // Il server e' l'autorita': uno stato diverso si riconcilia con gli eventi (piano 013), qui solo Debug.
-        var serverState = await _db.Stations.AsNoTracking().Where(s => s.Id == stationId).Select(s => s.CurrentState)
-            .SingleAsync().ConfigureAwait(false);
-        if (serverState != status.State)
+        if (foregroundChanged)
         {
-            AgentsLog.StateMismatch(_logger, StationNumber, status.State, serverState);
+            await _panelNotifier.NotifyStationChangedAsync(stationId).ConfigureAwait(false);
         }
     }
 

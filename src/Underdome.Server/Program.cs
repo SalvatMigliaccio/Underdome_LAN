@@ -9,6 +9,7 @@ using Underdome.Server.Backup;
 using Underdome.Server.Commands;
 using Underdome.Server.Hosting;
 using Underdome.Server.Panel.Auth;
+using Underdome.Server.Panel.Endpoints;
 using Underdome.Server.Persistence;
 using Underdome.Server.Sessions;
 using Underdome.Server.Tls;
@@ -26,6 +27,7 @@ builder.Services.AddUnderdomePersistence(builder.Configuration);
 builder.Services.AddUnderdomeBackup(builder.Configuration);
 builder.Services.AddUnderdomeAgents(builder.Configuration);
 builder.Services.AddUnderdomePanelAuth(builder.Configuration);
+builder.Services.AddUnderdomePanelApi();
 builder.Services.AddUnderdomeStationsAndCommands(builder.Configuration);
 builder.Services.AddUnderdomeSessions(builder.Configuration);
 builder.Services.AddUnderdomeAgentIngestion();
@@ -36,6 +38,7 @@ app.UseUnderdomeAgents();
 app.MapUnderdomeHealth();
 app.MapUnderdomeAgents();
 app.MapUnderdomePanelAuth();
+app.MapUnderdomePanelApi();
 
 return await HostRunner.RunAsync(app).ConfigureAwait(false);
 

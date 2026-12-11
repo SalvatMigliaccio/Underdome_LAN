@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Underdome.Contracts.Agents;
 using Underdome.Server.Commands;
+using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
 
@@ -73,13 +74,15 @@ public sealed class AgentAlertIngestionService : IAgentAlertIngestionService
     private readonly AgentOptions _options;
     private readonly TimeProvider _time;
     private readonly ILogger<AgentAlertIngestionService> _logger;
+    private readonly IPanelNotifier _panelNotifier;
 
     public AgentAlertIngestionService(
         UnderdomeDbContext db,
         AgentAlertRateLimiter rateLimiter,
         IOptions<AgentOptions> options,
         TimeProvider time,
-        ILogger<AgentAlertIngestionService> logger)
+        ILogger<AgentAlertIngestionService> logger,
+        IPanelNotifier? panelNotifier = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _db = db;
@@ -87,6 +90,7 @@ public sealed class AgentAlertIngestionService : IAgentAlertIngestionService
         _options = options.Value;
         _time = time;
         _logger = logger;
+        _panelNotifier = panelNotifier ?? NoOpPanelNotifier.Instance;
     }
 
     public async Task ReportAlertAsync(
@@ -168,6 +172,10 @@ public sealed class AgentAlertIngestionService : IAgentAlertIngestionService
         {
             await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             AgentsLog.AlertRecorded(_logger, stationNumber, alert.Type, alert.AlertId, sanitizedCode);
+            await _panelNotifier.NotifyAlertRaisedAsync(
+                new AlertView(entity.Id, entity.Type, entity.StationId, stationNumber, entity.SessionId, entity.CreatedAt, null, null, entity.DetailsJson),
+                cancellationToken).ConfigureAwait(false);
+            await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteErrorCode: SqliteConstraintErrorCode })
         {

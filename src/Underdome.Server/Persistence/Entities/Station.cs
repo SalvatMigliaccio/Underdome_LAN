@@ -44,4 +44,7 @@ public sealed class Station
     public DateTimeOffset? LastSeenAt { get; set; }
 
     public string? AgentVersion { get; set; }
+
+    /// <summary>Se vero, all'arrivo di <c>CleanupSucceeded</c> il server emette automaticamente <c>Shutdown</c> (D-20, piano 017).</summary>
+    public bool PendingShutdownAfterCleanup { get; set; }
 }

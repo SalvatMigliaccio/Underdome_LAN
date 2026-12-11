@@ -1,0 +1,90 @@
+/* Shell principale del pannello gestore (PN-14, PN-15, PN-16). */
+.panel-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ud-green-night);
+}
+
+.panel-shell__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.panel-shell__meta {
+  font-family: var(--ud-font-mono);
+  font-size: 0.9375rem;
+  color: var(--ud-text-muted);
+  white-space: nowrap;
+}
+
+.panel-shell__icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ud-touch-min);
+  min-height: var(--ud-touch-min);
+  padding: 0 10px;
+  border-radius: var(--ud-radius-sm);
+  border: 2px solid var(--ud-green-dim);
+  background: var(--ud-black-raised);
+  color: var(--ud-text);
+  cursor: pointer;
+  transition:
+    border-color var(--ud-dur-fast) var(--ud-ease),
+    color var(--ud-dur-fast) var(--ud-ease);
+}
+
+.panel-shell__icon-btn:hover {
+  border-color: var(--ud-green-accent);
+  color: var(--ud-green-phosphor);
+}
+
+.panel-shell__icon-btn[aria-pressed='true'] {
+  border-color: var(--ud-hazard);
+  color: var(--ud-hazard);
+}
+
+.panel-shell__realtime-banner {
+  background: var(--ud-black);
+  border-bottom: 2px solid var(--ud-hazard);
+  color: var(--ud-hazard);
+}
+
+.panel-shell__realtime-inner {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 10px 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--ud-font-mono);
+  font-size: 0.9375rem;
+}
+
+.panel-shell__main {
+  flex: 1;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 24px 24px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+@media (max-width: 640px) {
+  .panel-shell__realtime-inner {
+    padding: 10px 14px;
+  }
+
+  .panel-shell__main {
+    padding: 16px 14px 32px;
+  }
+
+  .panel-shell__meta {
+    white-space: normal;
+  }
+}

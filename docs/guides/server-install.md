@@ -423,3 +423,8 @@ $server = "C:\Program Files\Underdome\Server\Underdome.Server.exe"
 - L'opzione `--pin-stdin` legge il PIN da standard input (utile per script/test); l'argomento `--pin <valore>` è sempre rifiutato (codice `64`, SC-13) per evitare che il PIN compaia nella riga di comando dei processi.
 - Fuori da `Development` i comandi richiedono un prompt elevato (altrimenti codice `5`); sul PC di sviluppo (`ASPNETCORE_ENVIRONMENT=Development`) `create-operator`, `reset-pin` e `operators` funzionano anche senza elevazione UAC (Q44).
 - Se `keys\pin-pepper.dpapi` è danneggiato o copiato da un altro PC, il servizio non parte (EventId `1400`, codice `3`, D-30) e non lo rigenera da solo. In caso di cambio tablet con ripristino del database (passo 12.3), avvia il servizio sul nuovo tablet (che genera un nuovo pepper) e reimposta i PIN degli operatori con `admin reset-pin --name <nome>`.
+
+## 16. Pannello in tempo reale e avviso orario di sessione (piano 017, PN-01..05, Q47)
+
+- L'hub SignalR del pannello è esposto su `/hubs/panel` (solo HTTPS con cookie di sessione operatore; trasporti WebSockets e ServerSentEvents; nessun metodo mutativo sull'hub).
+- La chiave `Sessions:HourlyAlertCheckSeconds` in `appsettings.json` (predefinito `60`, ammesso `1..3600`, validata all'avvio con EventId `1002` / codice `3`) regola la frequenza del monitor `SessionHourlyMonitor`, che emette un avviso `SessionHourly` per ogni ora intera di tempo effettivo fatturabile compiuta (escludendo attesa pre-gioco e pause) solo se l'impostazione in database `Alerts.SessionHourly` è `true`.

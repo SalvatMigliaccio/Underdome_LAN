@@ -19,10 +19,17 @@ public static class SessionsServiceCollectionExtensions
             .ValidateOnStart();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<SessionOptions>, SessionOptionsValidator>());
 
+        services.AddOptions<SessionMonitoringOptions>()
+            .Bind(configuration.GetSection(SessionMonitoringOptions.SectionName))
+            .ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<SessionMonitoringOptions>, SessionMonitoringOptionsValidator>());
+
         services.AddScoped<ISessionBilling, SessionBilling>();
         services.AddScoped<ISessionService, SessionService>();
         services.AddSingleton<AccessRequestExpiryService>();
         services.AddHostedService(sp => sp.GetRequiredService<AccessRequestExpiryService>());
+        services.AddSingleton<SessionHourlyMonitor>();
+        services.AddHostedService(sp => sp.GetRequiredService<SessionHourlyMonitor>());
         return services;
     }
 }

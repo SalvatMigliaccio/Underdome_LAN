@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Underdome.Contracts.Stations;
 using Underdome.Domain.Stations;
 using Underdome.Server.Agents;
+using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
 
@@ -126,11 +127,27 @@ public sealed class WakeTimeoutMonitor : BackgroundService
             };
 
             await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-            await alerts.RaiseAsync(AlertType.WakeFailed, stationId, details: details, cancellationToken: cancellationToken)
+            var alertId = await alerts.RaiseAsync(AlertType.WakeFailed, stationId, details: details, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
             await audit.WriteAsync(Actor.System, AuditActions.WakeFailed, "Station", stationId.ToString(), details, cancellationToken)
                 .ConfigureAwait(false);
             await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+            var notifier = scope.ServiceProvider.GetService<IPanelNotifier>();
+            if (notifier is not null)
+            {
+                var alert = await db.Alerts.AsNoTracking()
+                    .SingleOrDefaultAsync(a => a.Id == alertId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (alert is not null)
+                {
+                    await notifier.NotifyAlertRaisedAsync(
+                        new AlertView(alert.Id, alert.Type, alert.StationId, station.Number, alert.SessionId, alert.CreatedAt, null, null, alert.DetailsJson),
+                        cancellationToken).ConfigureAwait(false);
+                }
+
+                await notifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
+            }
 
             WakeLog.WakeTimedOut(_logger, station.Number);
         }

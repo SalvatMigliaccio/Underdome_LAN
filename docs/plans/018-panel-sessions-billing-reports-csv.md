@@ -130,7 +130,11 @@ Casi obbligatori di `billing-rules`: coperti in integrazione end-to-end nel test
 
 ## 10. Stato
 
-`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+`implementato`, in attesa di `qa-engineer` (2026-12-11).
+
+**Verifica `qa-engineer` (2026-12-11): esito verificato.** Tutti i criteri 1–7 passati (inclusi tutti i casi `billing-rules` via REST, rettifiche append-only, risoluzione multi-buco, resoconto giornaliero con confini `Europe/Rome`/DST, paginazione storico, export CSV UTF-8 BOM + anti-formula-injection, auth `401` e CSRF `403` su tutte le rotte, 0 `double`/`float`); aggiunti 8 test indipendenti in `tests/Underdome.Server.Tests/Panel/QaPanelSessionsReportsTests.cs` (31/31 test piano 018 verdi, 0 difetti).
+
+**Stato finale: `chiuso` (2026-12-11).** Verificato da `qa-engineer`; non richiede `security-reviewer` dedicato (Q37, contesto revisione finale M3).
 
 ## Domande decise
 

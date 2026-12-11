@@ -1,0 +1,171 @@
+/* Schermata di login operatore con PinPad (PN-14, PN-15, PN-16, SC-14). */
+.login-screen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ud-green-night);
+}
+
+.login-screen__top-bar {
+  width: 100%;
+}
+
+.login-screen__main {
+  flex: 1;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 24px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+
+.login-screen__brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.login-screen__title {
+  margin: 0;
+  font-family: var(--ud-font-mono);
+  font-size: 1.5rem;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ud-green-phosphor);
+  text-shadow: var(--ud-glow-text);
+}
+
+.login-screen__card {
+  width: 100%;
+}
+
+.login-screen__card-heading {
+  margin-bottom: 16px;
+}
+
+.login-screen__content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.login-screen__prompt,
+.login-screen__status,
+.login-screen__selected {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--ud-text-muted);
+}
+
+.login-screen__selected {
+  font-family: var(--ud-font-mono);
+  color: var(--ud-green-phosphor);
+}
+
+.login-screen__operators {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.login-screen__operator {
+  min-height: var(--ud-touch-min);
+  padding: 10px 14px;
+  border-radius: var(--ud-radius-sm);
+  background: var(--ud-black-raised);
+  border: 2px solid var(--ud-green-dim);
+  color: var(--ud-text);
+  font-family: var(--ud-font-mono);
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition:
+    border-color var(--ud-dur-fast) var(--ud-ease),
+    color var(--ud-dur-fast) var(--ud-ease),
+    background-color var(--ud-dur-fast) var(--ud-ease);
+}
+
+.login-screen__operator:hover:not(:disabled) {
+  border-color: var(--ud-green-accent);
+  color: var(--ud-green-phosphor);
+}
+
+.login-screen__operator--selected {
+  background: var(--ud-green-night);
+  border-color: var(--ud-green-phosphor);
+  color: var(--ud-green-phosphor);
+  box-shadow: var(--ud-glow-box);
+}
+
+.login-screen__operator:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.login-screen__pinpad-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+.login-screen__banner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--ud-radius-sm);
+  background: var(--ud-black);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.login-screen__banner--warning {
+  border: 2px solid var(--ud-yellow);
+  color: var(--ud-yellow);
+}
+
+.login-screen__banner--error {
+  border: 2px solid var(--ud-hazard);
+  color: var(--ud-hazard);
+}
+
+.login-screen__empty {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.login-screen__empty-title {
+  margin: 0;
+  font-family: var(--ud-font-mono);
+  font-size: 1.0625rem;
+  color: var(--ud-yellow);
+}
+
+.login-screen__empty-body {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--ud-text);
+}
+
+.login-screen__cli {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--ud-radius-sm);
+  background: var(--ud-black-raised);
+  border: 1px solid var(--ud-green-dim);
+  color: var(--ud-green-phosphor);
+  font-family: var(--ud-font-mono);
+  font-size: 0.875rem;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

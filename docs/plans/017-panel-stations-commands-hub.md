@@ -141,7 +141,11 @@ Casi obbligatori di `billing-rules`: `SessionHourlyMonitor` verifica coerenza co
 
 ## 10. Stato
 
-`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+`implementato, in attesa di qa-engineer` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+
+**Verifica `qa-engineer` (2026-12-11): esito verificato.** Tutti i criteri 1–8 passati (12 test indipendenti aggiunti in `tests/Underdome.Server.Tests/Panel/QaPanelStationsHubTests.cs`, migrazione `AddStationPendingShutdown` verificata con backup `VACUUM INTO`, prova negativa Release `Sessions__HourlyAlertCheckSeconds=0` → EventId `1002`, `EXIT_CODE=3`, 0 difetti).
+
+**Stato: `testato` (2026-12-11).** Resta la revisione finale `security-reviewer` a fine M3 (Q37).
 
 ## Domande decise
 

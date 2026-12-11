@@ -132,4 +132,13 @@ public static class AuditActions
 
     /// <summary>Disconnessione esplicita di un operatore dal pannello (piano 016, SC-14).</summary>
     public const string OperatorLogout = "OperatorLogout";
+
+    /// <summary>Avviso preso in carico (chiuso) da un operatore dal pannello (piano 017, PN-05, NF-06).</summary>
+    public const string AlertAcknowledged = "AlertAcknowledged";
+
+    /// <summary>Rettifica manuale di una sessione con motivo obbligatorio (piano 018, PN-09, NF-06).</summary>
+    public const string SessionAdjusted = "SessionAdjusted";
+
+    /// <summary>Buco temporale di sessione risolto dal gestore (piano 018, TR-06, NF-06).</summary>
+    public const string SessionGapResolved = "SessionGapResolved";
 }

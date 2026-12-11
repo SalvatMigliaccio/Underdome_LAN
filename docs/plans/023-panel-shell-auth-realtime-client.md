@@ -95,7 +95,11 @@ Casi obbligatori di `billing-rules`: `formatCents` verificato sui valori esatti 
 
 ## 10. Stato
 
-`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+`implementato, in attesa di qa-engineer` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+
+**Verifica `qa-engineer` (2026-12-11): esito verificato.** Verificato allineamento 1:1 DTO server ↔ `types.ts` ed eventi `IPanelClient`, tutti i criteri 1–8 e i 7 valori `billing-rules` su `formatCents`, zero colori letterali/inline styles/emoji/segreti in storage; aggiunti 26 test indipendenti (`qa-format-sound.test.ts`, `qa-client-config.test.ts`, `qa-panel-shell-realtime.test.tsx`). Suite `web/` verde (`lint`, `typecheck`, `format:check`, `build`, Vitest **149/149**).
+
+**Stato: `testato` (2026-12-11).** Resta la revisione finale `security-reviewer` a fine M3 (Q37) e la verifica visiva/audio sul tablet Surface Pro 5.
 
 ## Domande decise
 

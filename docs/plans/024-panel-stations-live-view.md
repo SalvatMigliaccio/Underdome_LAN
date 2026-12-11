@@ -99,7 +99,7 @@ Casi obbligatori di `billing-rules`: `liveEstimate.ts` verificato su sessione so
 
 ## 10. Stato
 
-`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+`implementato, in attesa di qa-engineer` (2026-12-11). Implementata la scheda `POSTAZIONI` live in `web/panel/src/features/stations/` e collegata a `App.tsx` e `PanelShell.tsx` con suite Vitest completa (§7).
 
 ## Domande decise
 

@@ -126,4 +126,23 @@ internal static partial class SessionsLog
         ILogger logger,
         Guid stationId,
         Exception exception);
+
+    [LoggerMessage(EventId = 1266, EventName = "SessionAdjusted", Level = LogLevel.Information,
+        Message = "Sessione {SessionId} (postazione {StationNumber}) rettificata: importo {OldAmountCents} c -> {NewAmountCents} c (PN-09).")]
+    public static partial void SessionAdjusted(
+        ILogger logger,
+        Guid sessionId,
+        int stationNumber,
+        long oldAmountCents,
+        long newAmountCents);
+
+    [LoggerMessage(EventId = 1267, EventName = "SessionGapResolved", Level = LogLevel.Information,
+        Message = "Sessione {SessionId} (postazione {StationNumber}): buco {GapEventId} risolto (billable={Billable}), buchi residui {UnresolvedGaps} (TR-06).")]
+    public static partial void SessionGapResolved(
+        ILogger logger,
+        Guid sessionId,
+        int stationNumber,
+        Guid gapEventId,
+        bool billable,
+        int unresolvedGaps);
 }

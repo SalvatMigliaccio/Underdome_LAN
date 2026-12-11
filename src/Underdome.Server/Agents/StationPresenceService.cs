@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Underdome.Contracts.Stations;
+using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
 
@@ -67,6 +68,14 @@ public sealed class StationPresenceService
                 var alerts = scope.ServiceProvider.GetRequiredService<IAlertWriter>();
                 await alerts.RaiseAsync(AlertType.StationOffline, stationId, details: new { reason, state = station.CurrentState.ToString() },
                     cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                var notifier = scope.ServiceProvider.GetService<IPanelNotifier>();
+                if (notifier is not null)
+                {
+                    await notifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             AgentsLog.StationOffline(_logger, station.Number, reason, raise);
