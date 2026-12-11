@@ -67,4 +67,97 @@ internal static partial class AgentsLog
     [LoggerMessage(EventId = 1065, EventName = "AgentMessageRejected", Level = LogLevel.Warning,
         Message = "Postazione {StationNumber}: messaggio {Method} rifiutato ({Error}).")]
     public static partial void MessageRejected(ILogger logger, int stationNumber, string method, string error);
+
+    // EventId 1350-1370: ricezione eventi, segnalazioni e riconciliazione (piano 013).
+    [LoggerMessage(EventId = 1350, EventName = "AgentEventBatchTooLarge", Level = LogLevel.Warning,
+        Message = "Postazione {StationNumber}: lotto di {Count} eventi oltre il limite di {MaxEventsPerBatch} (SC-13).")]
+    public static partial void EventBatchTooLarge(ILogger logger, int stationNumber, int count, int maxEventsPerBatch);
+
+    [LoggerMessage(EventId = 1351, EventName = "AgentEventSequenceGap", Level = LogLevel.Warning,
+        Message = "Postazione {StationNumber}: buco nella numerazione degli eventi (ricevuta {ReceivedSequence}, attesa {ExpectedSequence}) (TR-04).")]
+    public static partial void EventSequenceGap(ILogger logger, int stationNumber, long receivedSequence, long expectedSequence);
+
+    [LoggerMessage(EventId = 1352, EventName = "AgentEventRejected", Level = LogLevel.Warning,
+        Message = "Postazione {StationNumber}: evento {EventId} (seq {Sequence}, tipo {EventType}) rifiutato ({Reason}) (AG-04).")]
+    public static partial void EventRejected(
+        ILogger logger,
+        int stationNumber,
+        Guid eventId,
+        long sequence,
+        Underdome.Contracts.Agents.AgentEventType eventType,
+        Underdome.Contracts.Agents.EventRejectionReason reason);
+
+    [LoggerMessage(EventId = 1353, EventName = "AgentEventClockSkew", Level = LogLevel.Warning,
+        Message = "Postazione {StationNumber}: evento {EventId} (seq {Sequence}) oltre la tolleranza oraria ({OccurredAt} vs {ServerTime}) (SC-13).")]
+    public static partial void EventClockSkew(
+        ILogger logger,
+        int stationNumber,
+        Guid eventId,
+        long sequence,
+        DateTimeOffset occurredAt,
+        DateTimeOffset serverTime);
+
+    [LoggerMessage(EventId = 1354, EventName = "AgentCleanupFailed", Level = LogLevel.Warning,
+        Message = "Postazione {StationNumber}: pulizia fallita con codice {ErrorCode}; stato Bloccata e avviso creato (SC-10).")]
+    public static partial void CleanupFailed(ILogger logger, int stationNumber, string errorCode);
+
+    [LoggerMessage(EventId = 1355, EventName = "AgentSessionGapDetected", Level = LogLevel.Warning,
+        Message = "Postazione {StationNumber}: buco nella sessione {SessionId} da {From} a {To} (TR-06).")]
+    public static partial void SessionGapDetected(
+        ILogger logger,
+        int stationNumber,
+        Guid sessionId,
+        DateTimeOffset from,
+        DateTimeOffset to);
+
+    [LoggerMessage(EventId = 1356, EventName = "AgentLateEventApplied", Level = LogLevel.Information,
+        Message = "Postazione {StationNumber}: evento tardivo {EventType} ({EventId}) applicato alla sessione chiusa {SessionId} ({OccurredAt} <= {ClosedAt}) (TR-04).")]
+    public static partial void LateEventApplied(
+        ILogger logger,
+        int stationNumber,
+        Guid sessionId,
+        Guid eventId,
+        Underdome.Contracts.Agents.AgentEventType eventType,
+        DateTimeOffset occurredAt,
+        DateTimeOffset closedAt);
+
+    [LoggerMessage(EventId = 1357, EventName = "AgentEventAfterClose", Level = LogLevel.Warning,
+        Message = "Postazione {StationNumber}: evento {EventType} ({EventId}) ricevuto dopo la chiusura della sessione {SessionId} ({OccurredAt} > {ClosedAt}) (TR-04).")]
+    public static partial void EventAfterClose(
+        ILogger logger,
+        int stationNumber,
+        Guid sessionId,
+        Guid eventId,
+        Underdome.Contracts.Agents.AgentEventType eventType,
+        DateTimeOffset occurredAt,
+        DateTimeOffset? closedAt);
+
+    [LoggerMessage(EventId = 1358, EventName = "AgentAlertRecorded", Level = LogLevel.Information,
+        Message = "Postazione {StationNumber}: segnalazione {AlertType} ({AlertId}, codice {Code}) registrata (PN-05).")]
+    public static partial void AlertRecorded(
+        ILogger logger,
+        int stationNumber,
+        Underdome.Contracts.Agents.AgentAlertType alertType,
+        Guid alertId,
+        string? code);
+
+    [LoggerMessage(EventId = 1359, EventName = "AgentSequenceAhead", Level = LogLevel.Warning,
+        Message = "Postazione {StationNumber}: LastAckedSequence dell'agente ({LastAckedSequence}) supera ServerLastSequence ({ServerLastSequence}) (possibile ripristino da backup) (NF-04).")]
+    public static partial void AgentSequenceAhead(ILogger logger, int stationNumber, long lastAckedSequence, long serverLastSequence);
+
+    [LoggerMessage(EventId = 1360, EventName = "AgentEventConcurrencyConflict", Level = LogLevel.Warning,
+        Message = "Postazione {StationNumber}: conflitto di concorrenza durante l'applicazione dell'evento seq {Sequence} (TR-04).")]
+    public static partial void EventConcurrencyConflict(ILogger logger, int stationNumber, long sequence);
+
+    [LoggerMessage(EventId = 1361, EventName = "AgentEventConstraintViolation", Level = LogLevel.Warning,
+        Message = "Postazione {StationNumber}: vincolo di integrita' violato durante l'applicazione dell'evento seq {Sequence} (TR-04).")]
+    public static partial void EventConstraintViolation(ILogger logger, int stationNumber, long sequence, Exception exception);
+
+    [LoggerMessage(EventId = 1362, EventName = "AgentAlertRateLimited", Level = LogLevel.Warning,
+        Message = "Postazione {StationId}: limite di {PermitLimit} segnalazioni in {WindowSeconds} s superato (SC-13).")]
+    public static partial void AlertRateLimited(ILogger logger, Guid stationId, int permitLimit, int windowSeconds);
+
+    [LoggerMessage(EventId = 1363, EventName = "AgentAlertOccurredAtNormalized", Level = LogLevel.Warning,
+        Message = "Postazione {StationNumber}: OccurredAt {RawOccurredAt} dell'avviso {AlertId} fuori tolleranza; normalizzato all'ora del server {ServerTime} (SC-13).")]
+    public static partial void AlertOccurredAtNormalized(ILogger logger, int stationNumber, Guid alertId, DateTimeOffset rawOccurredAt, DateTimeOffset serverTime);
 }

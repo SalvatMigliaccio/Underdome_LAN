@@ -42,6 +42,8 @@ public static class AgentProtocol
         public const string HelloRequired = "hello-required";
         public const string UnsupportedProtocol = "unsupported-protocol";
         public const string Malformed = "malformed";
+        public const string BatchTooLarge = "batch-too-large";
+        public const string RateLimited = "rate-limited";
         public const string NotImplemented = "not-implemented";
     }
 }

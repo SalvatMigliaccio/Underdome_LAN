@@ -77,10 +77,16 @@ public sealed class HelloTests
         var time = new TimerTimeProvider(TestData.T0);
         await using var factory = AgentTestHost.Create(time);
         var enrolled = await FakeAgent.EnrollAsync(factory, 2, "aa:bb:cc:dd:ee:ff");
-        await using var agent = await FakeAgent.ConnectAsync(factory, enrolled.Token);
 
-        await agent.HelloAsync(mac: "aa:bb:cc:dd:ee:ff");
-        await agent.HelloAsync(mac: "02:11:22:33:44:55");
+        await using (var agent1 = await FakeAgent.ConnectAsync(factory, enrolled.Token))
+        {
+            await agent1.HelloAsync(mac: "aa:bb:cc:dd:ee:ff");
+        }
+
+        await using (var agent2 = await FakeAgent.ConnectAsync(factory, enrolled.Token))
+        {
+            await agent2.HelloAsync(mac: "02:11:22:33:44:55");
+        }
 
         var station = await factory.WithDbAsync(db => db.Stations.AsNoTracking().SingleAsync(s => s.Id == enrolled.StationId));
         Assert.Equal("02-11-22-33-44-55", station.MacAddress);
@@ -92,6 +98,20 @@ public sealed class HelloTests
         Assert.Equal(enrolled.StationId.ToString(), entry.TargetId);
         Assert.Contains("AA-BB-CC-DD-EE-FF", entry.DetailsJson, StringComparison.Ordinal);
         Assert.Contains("02-11-22-33-44-55", entry.DetailsJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-13")]
+    public async Task Hello_SecondCallOnSameConnection_ThrowsMalformed()
+    {
+        var time = new TimerTimeProvider(TestData.T0);
+        await using var factory = AgentTestHost.Create(time);
+        var enrolled = await FakeAgent.EnrollAsync(factory, 2, "aa:bb:cc:dd:ee:02");
+        await using var agent = await FakeAgent.ConnectAsync(factory, enrolled.Token);
+
+        await agent.HelloAsync(mac: "aa:bb:cc:dd:ee:02");
+        var err = await Assert.ThrowsAsync<HubException>(() => agent.HelloAsync(mac: "aa:bb:cc:dd:ee:02"));
+        Assert.Contains(AgentProtocol.Errors.Malformed, err.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -130,8 +150,8 @@ public sealed class HelloTests
 
         // Dopo Hello i metodi dei piani successivi rispondono not-implemented.
         await agent.HelloAsync();
-        var notImpl = await Assert.ThrowsAsync<HubException>(() => agent.Connection.InvokeAsync<EventAck>(
-            AgentProtocol.ServerMethods.ReportEvents, new EventBatch([]), TestContext.Current.CancellationToken));
+        var notImpl = await Assert.ThrowsAsync<HubException>(() => agent.Connection.InvokeAsync(
+            AgentProtocol.ServerMethods.ReportInstalled, new InstalledItems([]), TestContext.Current.CancellationToken));
         Assert.Contains(AgentProtocol.Errors.NotImplemented, notImpl.Message, StringComparison.Ordinal);
     }
 

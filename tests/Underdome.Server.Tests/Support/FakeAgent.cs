@@ -99,16 +99,35 @@ public sealed class FakeAgent : IAsyncDisposable
     }
 
     /// <summary>Hello con valori di prova (sovrascrivibili).</summary>
-    public Task<HelloResponse> HelloAsync(string mac = DefaultMac, int protocolVersion = AgentProtocol.Version, StationState localState = StationState.Ready)
+    public Task<HelloResponse> HelloAsync(
+        string mac = DefaultMac,
+        int protocolVersion = AgentProtocol.Version,
+        StationState localState = StationState.Ready,
+        long lastAckedSequence = 0)
         => Connection.InvokeAsync<HelloResponse>(
             AgentProtocol.ServerMethods.Hello,
-            new AgentHello(protocolVersion, "test-1.0", mac, localState, null, 0, null, 0, TestData.T0),
+            new AgentHello(protocolVersion, "test-1.0", mac, localState, null, lastAckedSequence, null, 0, TestData.T0),
             TestContext.Current.CancellationToken);
 
     public Task HeartbeatAsync(StationState state = StationState.Ready)
         => Connection.InvokeAsync(
             AgentProtocol.ServerMethods.Heartbeat,
             new StationStatus(state, null, null, 1.5m, 1024),
+            TestContext.Current.CancellationToken);
+
+    public Task<EventAck> ReportEventsAsync(params AgentEvent[] events)
+        => ReportEventsAsync(new EventBatch(events));
+
+    public Task<EventAck> ReportEventsAsync(EventBatch batch)
+        => Connection.InvokeAsync<EventAck>(
+            AgentProtocol.ServerMethods.ReportEvents,
+            batch,
+            TestContext.Current.CancellationToken);
+
+    public Task ReportAlertAsync(AgentAlert alert)
+        => Connection.InvokeAsync(
+            AgentProtocol.ServerMethods.ReportAlert,
+            alert,
             TestContext.Current.CancellationToken);
 
     public Task CommandResultAsync(Guid commandId, CommandOutcome outcome, string? errorCode = null)

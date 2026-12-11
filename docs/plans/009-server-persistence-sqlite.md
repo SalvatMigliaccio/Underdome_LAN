@@ -194,3 +194,7 @@ Casi obbligatori di `billing-rules`: non applicabili qui (lo snapshot si prova n
 - Test aggiornati: `SeedTests`, `PreMigrationBackupTests`, `QaPersistenceTests` si aspettano 1020 (`Critical`) e 1004 invece di 1002.
 
 **Ri-verifica `qa-engineer` sulle correzioni (2026-12-10): esito verificato.** Verificati D-30 (`1020` + `1004` senza `1002`) e rilascio pool SQLite sia su porta occupata (`PoolReleaseTests`) sia su `StartupAbortedException` (`QaCorrectionsTests.HostRunner_StartupAbortedAfterDatabaseInit_ReleasesDatabasePoolAndReturnsCode3`). **Stato: `testato`** (resta la revisione unica di `security-reviewer` a fine M2 per Q02).
+
+**Revisione finale `security-reviewer` M2 (2026-12-11, Q02): esito approvato.** Verificati WAL + `synchronous=FULL`, trigger/interceptor `append-only`, migrazione incrementale `20261211093544_AddEnrollmentEpochAndAlertId` (`Stations.EnrollmentEpoch`, `SessionEvents.EnrollmentEpoch` nell'indice `IX_SessionEvents_StationId_AgentSequence`, `Alerts.AgentAlertId` con indice `IX_Alerts_StationId_AgentAlertId`) e upgrade con backup `VACUUM INTO` verificato da `qa-engineer` (`QaMigrationUpgradeTests`).
+
+**Stato finale: `chiuso` (2026-12-11).** Verificato da `qa-engineer` e approvato da `security-reviewer`.

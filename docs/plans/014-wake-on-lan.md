@@ -121,6 +121,12 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 **Stato: `testato` (2026-12-11).** Resta la revisione unica di `security-reviewer` a fine M2 (Q02) e il collaudo fisico su PC pilota (criterio 10, WL-04).
 
+**Correzione revisione `security-reviewer` M2 (2026-12-11, #7 e #8):** `WakeOptionsValidator.TryParseValidBroadcastIpv4` accetta ora solo `255.255.255.255`, reti private RFC 1918 (`10/8`, `172.16/12`, `192.168/16`) e link-local (`169.254/16`), rifiutando IP pubblici, multicast e loopback (`BroadcastAddressResolverTests`); rimossa l'aritmetica `double` su `WakeSucceeded` in `AgentHub.cs` (solo interi su `Ticks`).
+
+**Ri-verifica `qa-engineer` e revisione finale `security-reviewer` M2 (2026-12-11): esito verificato e approvato.**
+
+**Stato finale: `chiuso` (2026-12-11).** Collaudo fisico su PC pilota (criterio 10, WL-04, guida §14 e `pilot-pc-checklist`) da eseguire con l'utente.
+
 ## Domande decise
 
 | # | Domanda | Decisione (proposta approvata) |

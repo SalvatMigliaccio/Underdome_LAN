@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 using Underdome.Contracts.Agents;
+using Underdome.Server.Agents.Ingestion;
 
 namespace Underdome.Server.Agents;
 
@@ -21,7 +22,7 @@ public static class AgentsServiceCollectionExtensions
             .Bind(configuration.GetSection(AgentOptions.SectionName))
             .ValidateDataAnnotations()
             .Validate(AgentOptions.IsConsistent,
-                "NF-09: Agents:EnrollRateLimit (PermitLimit >= 1, GlobalPermitLimit >= PermitLimit, WindowSeconds >= 1), HubClientTimeoutSeconds > HubKeepAliveSeconds, OfflineAfterSeconds > HeartbeatIntervalSeconds.")
+                "NF-09: Agents:EnrollRateLimit (PermitLimit >= 1, GlobalPermitLimit >= PermitLimit, WindowSeconds >= 1), AlertRateLimit (PermitLimit >= 1, WindowSeconds >= 1), HubClientTimeoutSeconds > HubKeepAliveSeconds, OfflineAfterSeconds > HeartbeatIntervalSeconds.")
             .ValidateOnStart();
         services.AddSingleton<IAgentConnectionRegistry, AgentConnectionRegistry>();
         services.AddScoped<AgentAdminService>();
@@ -118,6 +119,17 @@ public static class AgentsServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<AgentConnectionRevalidator>());
         services.AddSingleton<PresenceMonitor>();
         services.AddHostedService(sp => sp.GetRequiredService<PresenceMonitor>());
+        return services;
+    }
+
+    /// <summary>Ricezione eventi e segnalazioni degli agenti (piano 013). Da chiamare dopo
+    /// <c>AddUnderdomeAgents</c>, <c>AddUnderdomeStationsAndCommands</c> e <c>AddUnderdomeSessions</c>.</summary>
+    // Req: TR-04, NF-04, AG-04, PN-05, SC-13
+    public static IServiceCollection AddUnderdomeAgentIngestion(this IServiceCollection services)
+    {
+        services.AddSingleton<AgentAlertRateLimiter>();
+        services.AddScoped<IAgentEventIngestionService, AgentEventIngestionService>();
+        services.AddScoped<IAgentAlertIngestionService, AgentAlertIngestionService>();
         return services;
     }
 

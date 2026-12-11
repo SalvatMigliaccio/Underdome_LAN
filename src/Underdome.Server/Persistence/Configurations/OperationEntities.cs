@@ -60,6 +60,10 @@ internal sealed class AlertConfiguration : IEntityTypeConfiguration<Alert>
         builder.HasKey(a => a.Id);
         builder.Property(a => a.Id).ValueGeneratedNever();
         builder.HasIndex(a => new { a.AcknowledgedAt, a.CreatedAt });
+        builder.HasIndex(a => new { a.StationId, a.AgentAlertId })
+            .IsUnique()
+            .HasFilter("\"AgentAlertId\" IS NOT NULL")
+            .HasDatabaseName("IX_Alerts_StationId_AgentAlertId");
         builder.HasOne<Station>().WithMany().HasForeignKey(a => a.StationId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Session>().WithMany().HasForeignKey(a => a.SessionId).OnDelete(DeleteBehavior.Restrict);
     }

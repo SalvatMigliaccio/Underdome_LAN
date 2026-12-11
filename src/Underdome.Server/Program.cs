@@ -26,6 +26,7 @@ builder.Services.AddUnderdomeBackup(builder.Configuration);
 builder.Services.AddUnderdomeAgents(builder.Configuration);
 builder.Services.AddUnderdomeStationsAndCommands(builder.Configuration);
 builder.Services.AddUnderdomeSessions(builder.Configuration);
+builder.Services.AddUnderdomeAgentIngestion();
 builder.Services.AddUnderdomeWake(builder.Configuration);
 
 var app = builder.Build();

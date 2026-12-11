@@ -219,3 +219,7 @@ Collaudo sul tablet (criterio 12): _da eseguire dopo il piano 008_.
 - `UnderdomeServerFactory`: `RestrictAcl=true` fuori da Development; `HostStartupFailedException` raccoglie i `Critical` di ogni categoria e gli `Error`/`Critical` di `HostRunner`. Test: `HostRunnerTests` (codice del componente rispettato, niente 1000/1002), `DataPathsTests` (Development 1011, Production 1012, ACL dei file), `Tls/CertificateAclTests` (1012 con l'host vero).
 
 **Ri-verifica `qa-engineer` sulle correzioni (2026-12-10): esito verificato.** Aggiunti casi in `tests/Underdome.Server.Tests/Tls/QaCorrectionsTests.cs` (`1012` su cartella dati con ACL aperta + `1004` senza `1002`; `Storage:RestrictAcl=false` rifiutato in Production e Staging). **Stato: `testato`** (resta la revisione unica di `security-reviewer` a fine M2 per Q02 e il collaudo sul tablet).
+
+**Revisione finale `security-reviewer` M2 (2026-12-11, Q02): esito approvato.** Nessun rilievo su trasporto HTTPS, ACL (D-31), exit code/EventId (D-30), assenza User Secrets e log.
+
+**Stato finale: `chiuso` (2026-12-11).** Collaudo fisico sul tablet e verifica porte di Pancafè (guida passi 1–10) da eseguire con l'utente.

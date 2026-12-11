@@ -1,11 +1,14 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Underdome.Contracts.Agents;
 using Underdome.Domain.Stations;
+using Underdome.Server.Agents.Ingestion;
 using Underdome.Server.Commands;
 using Underdome.Server.Persistence;
+using Underdome.Server.Persistence.Entities;
 using Underdome.Server.Wake;
 
 namespace Underdome.Server.Agents;
@@ -25,10 +28,13 @@ public sealed class AgentHub : Hub<IAgentClient>
     private readonly UnderdomeDbContext _db;
     private readonly ISettingsStore _settings;
     private readonly IAuditWriter _audit;
+    private readonly IAlertWriter _alerts;
     private readonly IAgentConnectionRegistry _connections;
     private readonly StationPresenceTracker _presence;
     private readonly StationPresenceService _presenceService;
     private readonly ICommandService _commands;
+    private readonly IAgentEventIngestionService _eventIngestion;
+    private readonly IAgentAlertIngestionService _alertIngestion;
     private readonly AgentOptions _options;
     private readonly TimeProvider _time;
     private readonly ILogger<AgentHub> _logger;
@@ -37,10 +43,13 @@ public sealed class AgentHub : Hub<IAgentClient>
         UnderdomeDbContext db,
         ISettingsStore settings,
         IAuditWriter audit,
+        IAlertWriter alerts,
         IAgentConnectionRegistry connections,
         StationPresenceTracker presence,
         StationPresenceService presenceService,
         ICommandService commands,
+        IAgentEventIngestionService eventIngestion,
+        IAgentAlertIngestionService alertIngestion,
         IOptions<AgentOptions> options,
         TimeProvider time,
         ILogger<AgentHub> logger)
@@ -49,10 +58,13 @@ public sealed class AgentHub : Hub<IAgentClient>
         _db = db;
         _settings = settings;
         _audit = audit;
+        _alerts = alerts;
         _connections = connections;
         _presence = presence;
         _presenceService = presenceService;
         _commands = commands;
+        _eventIngestion = eventIngestion;
+        _alertIngestion = alertIngestion;
         _options = options.Value;
         _time = time;
         _logger = logger;
@@ -72,7 +84,14 @@ public sealed class AgentHub : Hub<IAgentClient>
         var remoteIp = RemoteIp;
 
         // Q23: la nuova connessione sostituisce la vecchia, che si chiude; voce nel registro.
-        var previous = _connections.Register(new AgentConnection(stationId, StationNumber, Context.ConnectionId, tokenHash, remoteIp, Context));
+        var previous = _connections.Register(new AgentConnection(
+            stationId,
+            StationNumber,
+            Context.ConnectionId,
+            tokenHash,
+            remoteIp,
+            Context,
+            _time.GetUtcNow()));
         if (previous is not null)
         {
             previous.Context.Abort();
@@ -109,6 +128,12 @@ public sealed class AgentHub : Hub<IAgentClient>
             throw new HubException(AgentProtocol.Errors.UnsupportedProtocol);
         }
 
+        // Piano 013 (sicurezza): Hello e' ammesso una sola volta per connessione.
+        if (Context.Items.ContainsKey(HelloDoneKey))
+        {
+            throw Reject(nameof(Hello), AgentProtocol.Errors.Malformed);
+        }
+
         if (hello is null)
         {
             throw Reject(nameof(Hello), AgentProtocol.Errors.Malformed);
@@ -123,13 +148,23 @@ public sealed class AgentHub : Hub<IAgentClient>
 
         if (!NetworkFormats.TryNormalizeMac(hello.MacAddress, out var mac)
             || !NetworkFormats.IsValidAgentVersion(hello.AgentVersion)
-            || !Enum.IsDefined(hello.LocalState))
+            || !Enum.IsDefined(hello.LocalState)
+            || hello.LastAckedSequence < 0)
         {
             throw Reject(nameof(Hello), AgentProtocol.Errors.Malformed);
         }
 
         var now = _time.GetUtcNow();
         var station = await _db.Stations.SingleAsync(s => s.Id == stationId).ConfigureAwait(false);
+        var presenceBeforeHello = _presence.Get(stationId).LastMessageAt;
+        DateTimeOffset? previousLastSeenAt = (station.LastSeenAt, presenceBeforeHello) switch
+        {
+            ({ } dbSeen, { } memSeen) => dbSeen >= memSeen ? dbSeen : memSeen,
+            ({ } dbSeen, null) => dbSeen,
+            (null, { } memSeen) => memSeen,
+            _ => null,
+        };
+
         var oldMac = station.MacAddress;
         station.MacAddress = mac;
         station.LastIp = RemoteIp ?? station.LastIp;
@@ -149,13 +184,43 @@ public sealed class AgentHub : Hub<IAgentClient>
             await _db.SaveChangesAsync().ConfigureAwait(false);
         }
 
+        // Piano 013, par. 5.4: se LastAckedSequence > LastAgentSequence (es. DB ripristinato da backup),
+        // registra Warning e crea avviso AgentError con codice "sequence-ahead" (senza duplicare un avviso aperto identico).
+        if (hello.LastAckedSequence > station.LastAgentSequence)
+        {
+            AgentsLog.AgentSequenceAhead(_logger, station.Number, hello.LastAckedSequence, station.LastAgentSequence);
+            var openAgentErrors = await _db.Alerts.AsNoTracking()
+                .Where(a => a.StationId == stationId
+                    && a.Type == AlertType.AgentError
+                    && a.AcknowledgedAt == null
+                    && a.DetailsJson != null)
+                .Select(a => a.DetailsJson!)
+                .ToListAsync()
+                .ConfigureAwait(false);
+            if (!openAgentErrors.Any(json => IsMatchingSequenceAheadAlert(json, hello.LastAckedSequence, station.LastAgentSequence)))
+            {
+                await _alerts.RaiseAsync(
+                    AlertType.AgentError,
+                    stationId: stationId,
+                    details: new
+                    {
+                        stationId,
+                        stationNumber = station.Number,
+                        code = "sequence-ahead",
+                        lastAckedSequence = hello.LastAckedSequence,
+                        serverLastSequence = station.LastAgentSequence,
+                    }).ConfigureAwait(false);
+            }
+        }
+
         var config = await BuildConfigAsync(station.ProfileId, station.Number, station.DisplayName, now).ConfigureAwait(false);
         var catalogVersion = await _settings.GetIntAsync(SettingKeys.CatalogVersion).ConfigureAwait(false);
 
         var wakeDuration = _presence.MarkOnline(stationId, now);
         if (wakeDuration is { } elapsed)
         {
-            var elapsedMs = (long)Math.Round(elapsed.TotalMilliseconds, MidpointRounding.AwayFromZero);
+            var elapsedMs = elapsed.Ticks / TimeSpan.TicksPerMillisecond;
+            var elapsedSeconds = elapsed.Ticks / TimeSpan.TicksPerSecond;
             await _audit.WriteAsync(
                 Actor.Agent(stationId),
                 AuditActions.WakeSucceeded,
@@ -164,13 +229,14 @@ public sealed class AgentHub : Hub<IAgentClient>
                 new
                 {
                     stationNumber = station.Number,
-                    elapsedSeconds = Math.Round(elapsed.TotalSeconds, 3),
+                    elapsedSeconds,
                     elapsedMs,
                 }).ConfigureAwait(false);
             WakeLog.WakeSucceeded(_logger, station.Number, elapsedMs);
         }
 
         Context.Items[HelloDoneKey] = true;
+        _connections.SetPreviousLastSeen(stationId, Context.ConnectionId, previousLastSeenAt);
 
         // Piano 011, par. 5.5: consegna i comandi Pending/Delivered non scaduti ignorando LastExecutedCommandId.
         var pendingCommands = await _commands.GetDeliverableAsync(stationId).ConfigureAwait(false);
@@ -215,11 +281,17 @@ public sealed class AgentHub : Hub<IAgentClient>
         }
     }
 
-    /// <summary>Eventi dell'agente: piano 013.</summary>
-    public Task<EventAck> ReportEvents(EventBatch batch)
+    /// <summary>Ricezione ordinata e idempotente degli eventi dell'agente (piano 013, par. 5.1–5.2).</summary>
+    // Req: TR-04, NF-04, AG-04, SC-13
+    public async Task<EventAck> ReportEvents(EventBatch batch)
     {
         RequireHello(nameof(ReportEvents));
-        throw new HubException(AgentProtocol.Errors.NotImplemented);
+        if (batch is null || batch.Events is null)
+        {
+            throw Reject(nameof(ReportEvents), AgentProtocol.Errors.Malformed);
+        }
+
+        return await _eventIngestion.IngestBatchAsync(StationId, batch, Context.ConnectionAborted).ConfigureAwait(false);
     }
 
     /// <summary>Esito di un comando dichiarato dall'agente (piano 011, par. 5.6).</summary>
@@ -235,11 +307,17 @@ public sealed class AgentHub : Hub<IAgentClient>
         await _commands.CompleteAsync(StationId, result).ConfigureAwait(false);
     }
 
-    /// <summary>Segnalazione dell'agente: piani 011 e 013.</summary>
-    public Task ReportAlert(AgentAlert alert)
+    /// <summary>Segnalazione dell'agente idempotente con ripulitura dei testi (piano 013, par. 5.3).</summary>
+    // Req: PN-05, AG-04, SC-13
+    public async Task ReportAlert(AgentAlert alert)
     {
         RequireHello(nameof(ReportAlert));
-        throw new HubException(AgentProtocol.Errors.NotImplemented);
+        if (alert is null || alert.AlertId == Guid.Empty || !Enum.IsDefined(alert.Type))
+        {
+            throw Reject(nameof(ReportAlert), AgentProtocol.Errors.Malformed);
+        }
+
+        await _alertIngestion.ReportAlertAsync(StationId, alert, Context.ConnectionAborted).ConfigureAwait(false);
     }
 
     /// <summary>Elenco delle voci installate: M3/M4.</summary>
@@ -282,6 +360,28 @@ public sealed class AgentHub : Hub<IAgentClient>
     {
         AgentsLog.MessageRejected(_logger, StationNumber, method, error);
         return new HubException(error);
+    }
+
+    private static bool IsMatchingSequenceAheadAlert(string detailsJson, long lastAckedSequence, long serverLastSequence)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(detailsJson);
+            var root = doc.RootElement;
+            return root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("code", out var codeProp)
+                && string.Equals(codeProp.GetString(), "sequence-ahead", StringComparison.Ordinal)
+                && root.TryGetProperty("lastAckedSequence", out var ackedProp)
+                && ackedProp.TryGetInt64(out var storedAcked)
+                && storedAcked == lastAckedSequence
+                && root.TryGetProperty("serverLastSequence", out var serverProp)
+                && serverProp.TryGetInt64(out var storedServer)
+                && storedServer == serverLastSequence;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     // Chiude la connessione subito dopo che SignalR ha scritto il frame di errore HubException sul WebSocket:

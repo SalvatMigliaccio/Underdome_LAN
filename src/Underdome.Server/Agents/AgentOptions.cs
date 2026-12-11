@@ -44,16 +44,36 @@ public sealed class AgentOptions
     [Range(1, 3600)]
     public int TokenRevalidationSeconds { get; set; }
 
+    /// <summary>Numero massimo di eventi accettati in un singolo lotto <c>ReportEvents</c> (piano 013: 200).</summary>
+    [Range(1, 10000)]
+    public int MaxEventsPerBatch { get; set; }
+
+    /// <summary>Scarto massimo ammesso nel futuro per <c>OccurredAt</c> degli eventi dell'agente (Q24, piano 013: 120 s).</summary>
+    [Range(1, 3600)]
+    public int MaxClockSkewSeconds { get; set; }
+
+    /// <summary>Limite di frequenza per postazione su <c>ReportAlert</c> (SC-13, piano 013: 30 ogni 60 s).</summary>
+    public AlertRateLimitOptions AlertRateLimit { get; set; } = new();
+
     /// <summary>Controlli tra valori: il timeout del client supera il keep-alive, l'offline l'heartbeat,
-    /// il limite globale di registrazione e' almeno pari a quello per IP.</summary>
+    /// il limite globale di registrazione e' almeno pari a quello per IP e il rate limit degli avvisi e' positivo.</summary>
     public static bool IsConsistent(AgentOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         return options.EnrollRateLimit is { PermitLimit: >= 1, WindowSeconds: >= 1 } limit
             && limit.GlobalPermitLimit >= limit.PermitLimit
+            && options.AlertRateLimit is { PermitLimit: >= 1, WindowSeconds: >= 1 }
             && options.HubClientTimeoutSeconds > options.HubKeepAliveSeconds
             && options.OfflineAfterSeconds > options.HeartbeatIntervalSeconds;
     }
+}
+
+/// <summary>Sotto-sezione <c>Agents:AlertRateLimit</c>: finestra fissa per postazione su <c>ReportAlert</c> (SC-13).</summary>
+public sealed class AlertRateLimitOptions
+{
+    public int PermitLimit { get; set; }
+
+    public int WindowSeconds { get; set; }
 }
 
 /// <summary>Sotto-sezione <c>Agents:EnrollRateLimit</c>: finestra fissa per IP remoto e globale (SC-13).</summary>

@@ -175,6 +175,15 @@ public sealed class CommandService : ICommandService
             return IssueResult.TransitionNotAllowed(station.CurrentState);
         }
 
+        // Q26 / D-28: Lock in AccessRequested equivale ad AccessRejected, consentito solo alle fonti ammesse (Operator).
+        if (!issuedBySessionService
+            && type == CommandType.Lock
+            && station.CurrentState == StationState.AccessRequested
+            && !StationStateMachine.Apply(StationState.AccessRequested, StationTrigger.AccessRejected, actor.Type).IsSuccess)
+        {
+            return IssueResult.TransitionNotAllowed(station.CurrentState);
+        }
+
         var now = _time.GetUtcNow();
         var expiresAt = now + _options.Value.GetExpiry(type);
         var commandId = Guid.CreateVersion7(now);
@@ -503,16 +512,50 @@ public sealed class CommandService : ICommandService
 
             case CommandType.Lock:
             {
-                // Q26 / D-28: in AccessRequested equivale a rifiutare la richiesta (-> Ready); in Ready nessun cambio di stato.
-                var currentState = await _db.Stations.AsNoTracking()
+                // Q26 / D-28: in AccessRequested equivale a rifiutare la richiesta (-> Ready e chiude la AccessRequest Pending);
+                // in Ready nessun cambio di stato.
+                var station = await _db.Stations.AsNoTracking()
                     .Where(s => s.Id == stationId)
-                    .Select(s => (StationState?)s.CurrentState)
+                    .Select(s => new { s.Number, s.CurrentState })
                     .SingleOrDefaultAsync(cancellationToken)
                     .ConfigureAwait(false);
-                if (currentState == StationState.AccessRequested)
+                if (station?.CurrentState == StationState.AccessRequested)
                 {
-                    await _stateService.ApplyAsync(stationId, StationTrigger.AccessRejected, issuer, "command:Lock", cancellationToken)
+                    var transition = await _stateService
+                        .ApplyAsync(stationId, StationTrigger.AccessRejected, issuer, "command:Lock", cancellationToken)
                         .ConfigureAwait(false);
+                    if (transition.IsSuccess)
+                    {
+                        var pending = await _db.AccessRequests
+                            .SingleOrDefaultAsync(
+                                r => r.StationId == stationId && r.Status == AccessRequestStatus.Pending,
+                                cancellationToken)
+                            .ConfigureAwait(false);
+                        if (pending is not null)
+                        {
+                            var now = _time.GetUtcNow();
+                            pending.Status = AccessRequestStatus.Rejected;
+                            pending.HandledBy = issuer.Id;
+                            pending.HandledAt = now;
+
+                            _db.AuditEntries.Add(new AuditEntry
+                            {
+                                Id = Guid.CreateVersion7(now),
+                                OccurredAt = now,
+                                ActorType = issuer.Type,
+                                ActorId = issuer.Id,
+                                Action = AuditActions.AccessRequestRejected,
+                                TargetType = "AccessRequest",
+                                TargetId = pending.Id.ToString(),
+                                DetailsJson = JsonDefaults.Serialize(new
+                                {
+                                    stationId,
+                                    stationNumber = station.Number,
+                                    via = "command:Lock",
+                                }),
+                            });
+                        }
+                    }
                 }
 
                 break;

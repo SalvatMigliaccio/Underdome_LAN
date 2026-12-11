@@ -69,6 +69,9 @@ namespace Underdome.Server.Persistence.Migrations
                     b.Property<Guid?>("AcknowledgedBy")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("AgentAlertId")
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("CreatedAt")
                         .HasColumnType("INTEGER");
 
@@ -89,9 +92,12 @@ namespace Underdome.Server.Persistence.Migrations
 
                     b.HasIndex("SessionId");
 
-                    b.HasIndex("StationId");
-
                     b.HasIndex("AcknowledgedAt", "CreatedAt");
+
+                    b.HasIndex("StationId", "AgentAlertId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Alerts_StationId_AgentAlertId")
+                        .HasFilter("\"AgentAlertId\" IS NOT NULL");
 
                     b.ToTable("Alerts", (string)null);
                 });
@@ -239,6 +245,11 @@ namespace Underdome.Server.Persistence.Migrations
                     b.Property<long?>("AgentSequence")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("EnrollmentEpoch")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<long>("OccurredAt")
                         .HasColumnType("INTEGER");
 
@@ -266,8 +277,9 @@ namespace Underdome.Server.Persistence.Migrations
 
                     b.HasIndex("SessionId", "OccurredAt");
 
-                    b.HasIndex("StationId", "AgentSequence")
+                    b.HasIndex("StationId", "EnrollmentEpoch", "AgentSequence")
                         .IsUnique()
+                        .HasDatabaseName("IX_SessionEvents_StationId_AgentSequence")
                         .HasFilter("\"AgentSequence\" IS NOT NULL");
 
                     b.ToTable("SessionEvents", (string)null);
@@ -317,6 +329,11 @@ namespace Underdome.Server.Persistence.Migrations
 
                     b.Property<string>("EnrollmentCodeHash")
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("EnrollmentEpoch")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
 
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("INTEGER");

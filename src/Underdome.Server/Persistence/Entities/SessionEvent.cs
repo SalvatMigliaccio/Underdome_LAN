@@ -19,7 +19,10 @@ public sealed class SessionEvent : IAppendOnlyEntity
 
     public SessionEventSource Source { get; set; }
 
-    /// <summary>Numero di sequenza dell'agente; unico per postazione (riconsegna senza duplicati).</summary>
+    /// <summary>Epoca di registrazione della postazione al momento dell'evento (isola le sequenze dopo re-enrollment).</summary>
+    public int EnrollmentEpoch { get; set; }
+
+    /// <summary>Numero di sequenza dell'agente; unico per (postazione, epoca) (riconsegna senza duplicati).</summary>
     public long? AgentSequence { get; set; }
 
     public Guid? ActorId { get; set; }

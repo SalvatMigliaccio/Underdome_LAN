@@ -88,7 +88,32 @@ public sealed class WakeOptionsValidator : IValidateOptions<WakeOptions>
             return false;
         }
 
+        // RT-04 / SV-04: solo broadcast limitato (255.255.255.255) o sottoreti LAN private/link-local (mai IP pubblici, multicast o loopback).
+        if (!IsLanIpv4(parsed))
+        {
+            return false;
+        }
+
         address = parsed;
         return true;
+    }
+
+    private static bool IsLanIpv4(IPAddress address)
+    {
+        if (address.Equals(IPAddress.Broadcast))
+        {
+            return true;
+        }
+
+        Span<byte> bytes = stackalloc byte[4];
+        if (!address.TryWriteBytes(bytes, out var written) || written != 4)
+        {
+            return false;
+        }
+
+        return bytes[0] == 10
+            || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
+            || (bytes[0] == 192 && bytes[1] == 168)
+            || (bytes[0] == 169 && bytes[1] == 254);
     }
 }

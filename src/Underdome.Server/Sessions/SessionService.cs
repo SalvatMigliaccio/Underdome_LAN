@@ -113,6 +113,19 @@ public interface ISessionService
         DateTimeOffset? occurredAt = null,
         CancellationToken cancellationToken = default);
 
+    internal Task<SessionOperationResult> EndSessionFromAgentAsync(
+        Guid sessionId,
+        Guid stationId,
+        Guid eventId,
+        long sequence,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken = default);
+
+    internal Task TryNotifySessionUpdatedAsync(
+        Guid stationId,
+        Guid sessionId,
+        CancellationToken cancellationToken = default);
+
     Task<SessionOperationResult> SettleBillAsync(
         Guid sessionId,
         bool paid,
@@ -845,8 +858,13 @@ public sealed class SessionService : ISessionService
             }
 
             stationId = session.StationId;
+            var station = await FindStationSummaryAsync(stationId, cancellationToken).ConfigureAwait(false);
+            if (station is null)
+            {
+                return await AbortAsync(tx, SessionOperationStatus.NotFound, cancellationToken).ConfigureAwait(false);
+            }
 
-            if (await IsDuplicateEventAsync(eventId, stationId, sequence, cancellationToken).ConfigureAwait(false))
+            if (await IsDuplicateEventAsync(eventId, stationId, station.EnrollmentEpoch, sequence, cancellationToken).ConfigureAwait(false))
             {
                 if (tx is not null)
                 {
@@ -880,6 +898,7 @@ public sealed class SessionService : ISessionService
                 Type = eventType,
                 OccurredAt = occurredAt,
                 Source = SessionEventSource.Agent,
+                EnrollmentEpoch = station.EnrollmentEpoch,
                 AgentSequence = sequence,
                 ActorId = stationId,
                 PayloadJson = JsonDefaults.Serialize(new GameData(payload.CatalogItemId, payload.ProcessName)),
@@ -967,8 +986,13 @@ public sealed class SessionService : ISessionService
             }
 
             stationId = session.StationId;
+            var station = await FindStationSummaryAsync(stationId, cancellationToken).ConfigureAwait(false);
+            if (station is null)
+            {
+                return await AbortAsync(tx, SessionOperationStatus.NotFound, cancellationToken).ConfigureAwait(false);
+            }
 
-            if (await IsDuplicateEventAsync(eventId, stationId, sequence, cancellationToken).ConfigureAwait(false))
+            if (await IsDuplicateEventAsync(eventId, stationId, station.EnrollmentEpoch, sequence, cancellationToken).ConfigureAwait(false))
             {
                 if (tx is not null)
                 {
@@ -988,6 +1012,7 @@ public sealed class SessionService : ISessionService
                 Type = SessionEventType.GameStopped,
                 OccurredAt = occurredAt,
                 Source = SessionEventSource.Agent,
+                EnrollmentEpoch = station.EnrollmentEpoch,
                 AgentSequence = sequence,
                 ActorId = stationId,
                 PayloadJson = JsonDefaults.Serialize(new GameData(payload.CatalogItemId, payload.ProcessName)),
@@ -1257,11 +1282,29 @@ public sealed class SessionService : ISessionService
         return SessionOperationResult.Ok(sessionId: sessionId, commandId: commandId);
     }
 
-    public async Task<SessionOperationResult> EndSessionAsync(
+    public Task<SessionOperationResult> EndSessionAsync(
         Guid sessionId,
         Actor actor,
         DateTimeOffset? occurredAt = null,
         CancellationToken cancellationToken = default)
+        => EndSessionInternalAsync(sessionId, actor, occurredAt, closeRequestedEventId: null, agentSequence: null, cancellationToken);
+
+    Task<SessionOperationResult> ISessionService.EndSessionFromAgentAsync(
+        Guid sessionId,
+        Guid stationId,
+        Guid eventId,
+        long sequence,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken)
+        => EndSessionInternalAsync(sessionId, Actor.Client(stationId), occurredAt, eventId, sequence, cancellationToken);
+
+    private async Task<SessionOperationResult> EndSessionInternalAsync(
+        Guid sessionId,
+        Actor actor,
+        DateTimeOffset? occurredAt,
+        Guid? closeRequestedEventId,
+        long? agentSequence,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(actor);
 
@@ -1312,13 +1355,14 @@ public sealed class SessionService : ISessionService
             {
                 _db.SessionEvents.Add(new EntitySessionEvent
                 {
-                    Id = Guid.CreateVersion7(closedAt),
+                    Id = closeRequestedEventId ?? Guid.CreateVersion7(closedAt),
                     SessionId = session.Id,
                     StationId = stationId,
                     Type = SessionEventType.CloseRequested,
                     OccurredAt = closedAt,
                     Source = SessionEventSource.Agent,
-                    AgentSequence = null,
+                    EnrollmentEpoch = station.EnrollmentEpoch,
+                    AgentSequence = agentSequence,
                     ActorId = actor.Id,
                     PayloadJson = null,
                     RecordedAt = now,
@@ -1630,12 +1674,51 @@ public sealed class SessionService : ISessionService
         return BuildSessionView(session, billingResult, isPaused, _time.GetUtcNow());
     }
 
-    private sealed record StationSummary(Guid Id, int Number);
+    async Task ISessionService.TryNotifySessionUpdatedAsync(
+        Guid stationId,
+        Guid sessionId,
+        CancellationToken cancellationToken)
+    {
+        if (_presence.Get(stationId).Connectivity != ConnectivityState.Online)
+        {
+            return;
+        }
+
+        var session = await _db.Sessions.AsNoTracking()
+            .SingleOrDefaultAsync(s => s.Id == sessionId && s.StationId == stationId, cancellationToken)
+            .ConfigureAwait(false);
+        if (session is null)
+        {
+            return;
+        }
+
+        if (session.Status == SessionStatus.Closed)
+        {
+            var latestSessionId = await _db.Sessions.AsNoTracking()
+                .Where(s => s.StationId == stationId)
+                .OrderByDescending(s => s.OpenedAt)
+                .ThenByDescending(s => s.Id)
+                .Select(s => s.Id)
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (latestSessionId != session.Id)
+            {
+                return;
+            }
+        }
+
+        var now = _time.GetUtcNow();
+        var (billingResult, isPaused) = await _billing.CalculateWithStateAsync(session, cancellationToken).ConfigureAwait(false);
+        var view = BuildSessionView(session, billingResult, isPaused, now);
+        await TrySendSessionUpdatedAsync(stationId, view, cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed record StationSummary(Guid Id, int Number, int EnrollmentEpoch);
 
     private Task<StationSummary?> FindStationSummaryAsync(Guid stationId, CancellationToken cancellationToken) =>
         _db.Stations.AsNoTracking()
             .Where(s => s.Id == stationId)
-            .Select(s => new StationSummary(s.Id, s.Number))
+            .Select(s => new StationSummary(s.Id, s.Number, s.EnrollmentEpoch))
             .SingleOrDefaultAsync(cancellationToken);
 
     private Task<long?> FindActiveRateCentsPerHourAsync(
@@ -1652,13 +1735,17 @@ public sealed class SessionService : ISessionService
     private async Task<bool> IsDuplicateEventAsync(
         Guid eventId,
         Guid stationId,
+        int enrollmentEpoch,
         long? sequence,
         CancellationToken cancellationToken)
     {
         var inLocal = _db.ChangeTracker.Entries<EntitySessionEvent>().Any(e =>
             e.State == EntityState.Added
             && (e.Entity.Id == eventId
-                || (sequence.HasValue && e.Entity.StationId == stationId && e.Entity.AgentSequence == sequence.Value)));
+                || (sequence.HasValue
+                    && e.Entity.StationId == stationId
+                    && e.Entity.EnrollmentEpoch == enrollmentEpoch
+                    && e.Entity.AgentSequence == sequence.Value)));
         if (inLocal)
         {
             return true;
@@ -1667,7 +1754,10 @@ public sealed class SessionService : ISessionService
         return await _db.SessionEvents.AsNoTracking()
             .AnyAsync(
                 e => e.Id == eventId
-                    || (sequence.HasValue && e.StationId == stationId && e.AgentSequence == sequence.Value),
+                    || (sequence.HasValue
+                        && e.StationId == stationId
+                        && e.EnrollmentEpoch == enrollmentEpoch
+                        && e.AgentSequence == sequence.Value),
                 cancellationToken)
             .ConfigureAwait(false);
     }

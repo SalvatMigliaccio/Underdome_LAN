@@ -143,6 +143,12 @@ Note di implementazione (`server-engineer`):
 
 **Stato: `testato` (2026-12-10).** Resta la revisione unica di `security-reviewer` a fine M2 (Q02) e la misura LAN reale di `NF-02` in M7.
 
+**Correzione revisione `security-reviewer` M2 (2026-12-11, #5):** in `CommandService`, `CommandType.Lock` in stato `AccessRequested` verifica ora che la fonte (`actor.Type`) sia ammessa per `AccessRejected` (`Operator`, rifiutando `Actor.System`) e, al completamento `Succeeded`, chiude nella stessa transazione la `AccessRequest` `Pending` come `Rejected` scrivendo `AuditActions.AccessRequestRejected` (`CommandDeliveryTests.Lock_InAccessRequested_RejectsPendingRequestAllowsImmediateNewRequestAndRefusesSystemActor`).
+
+**Ri-verifica `qa-engineer` e revisione finale `security-reviewer` M2 (2026-12-11): esito verificato e approvato.**
+
+**Stato finale: `chiuso` (2026-12-11).** Misura LAN reale di `NF-02` in M7 sul PC pilota.
+
 ## Domande decise
 
 | # | Domanda | Decisione (proposta approvata) |

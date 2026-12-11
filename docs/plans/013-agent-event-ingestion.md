@@ -113,7 +113,21 @@ Casi obbligatori di `billing-rules`: "eventi duplicati dopo riconnessione" è il
 
 ## 10. Stato
 
-`approvato` (2026-12-10). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q01–Q35), comprese le correzioni alla progettazione Q06 (`AgentRestarted`, D-26), Q28 (`BeginCleanup`, D-27) e Q26 (`Lock`, D-28).
+`implementato, in attesa di verifica security-reviewer` (approvato 2026-12-10; implementato e verificato da `qa-engineer` 2026-12-11; applicate le correzioni della revisione `security-reviewer` M2 2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q01–Q35), comprese le correzioni alla progettazione Q06 (`AgentRestarted`, D-26), Q28 (`BeginCleanup`, D-27) e Q26 (`Lock`, D-28).
+
+Correzioni applicate da revisione `security-reviewer` (2026-12-11):
+- **#1 (SC-13/TR-02/TR-04/PN-07/PN-08)**: blocco retrodatazione `OccurredAt < OpenedAt - skew` su tutti gli eventi di sessione (aperti e tardivi), controlli anti-retrodatazione su `CloseRequested` (rispetto all'ultimo evento di sessione, alla connessione continua `AgentConnection.ConnectedAt` e all'ultimo contatto noto prima di `Hello` `AgentConnection.PreviousLastSeenAt` per impedire il bypass tramite riconnessione o sostituzione Q23, preservando la chiusura offline), e validazione confini `GapDetected` in `[OpenedAt - skew, (ClosedAt|now) + skew]`.
+- **#2 + #4a (SC-13/TR-03/TR-04/NF-04)**: migrazione EF Core `AddEnrollmentEpochAndAlertId` con `Stations.EnrollmentEpoch` (incrementato al re-enrollment), `SessionEvents.EnrollmentEpoch` nell'indice unico `(StationId, EnrollmentEpoch, AgentSequence)`, `Alerts.AgentAlertId` con indice unico filtrato `IX_Alerts_StationId_AgentAlertId`, e gestione difensiva SQLite constraint 19.
+- **#3 (SC-13/D-26/CV-02)**: validazione autorevole lato server su `BootCompletedNoSession`, `BootCompletedSessionOpen`, `BootCompletedInGame` e `BootCompletedMaintenance` rispetto a sessione aperta, `FirstGameStarted` e comando `EnterMaintenance` attivo.
+- **#4b (SC-13/NF-04/PN-05)**: deduplicazione atomica O(log N) su `IX_Alerts_StationId_AgentAlertId`, rate limit per postazione (`Agents:AlertRateLimit`, `HubException("rate-limited")`) e normalizzazione di `OccurredAt` fuori tolleranza (`rawOccurredAt` + `Warning` 1363).
+- **#6 (SC-13/NF-04)**: `Hello` ammesso una sola volta per connessione (`malformed` al secondo invio) e deduplicazione avvisi aperti `sequence-ahead` identici.
+- **#8 (CLAUDE.md regola 4)**: rimosso `double` (`.TotalSeconds`/`.TotalMilliseconds`) in `AgentEventIngestionService` e `AgentHub`, sostituito con aritmetica intera su `Ticks`.
+
+**Verifica `qa-engineer` (2026-12-11): esito verificato.** Aggiunti 23 casi indipendenti in `tests/Underdome.Server.Tests/Agents/QaEventIngestionTests.cs` e `Persistence/QaMigrationUpgradeTests.cs`; confermati tutti i criteri 1–10, l'upgrade migrazione con backup `VACUUM INTO`, le prove negative sull'eseguibile Release (`EventId 1002`, `EXIT_CODE=3`) e la fix `PreviousLastSeenAt` (199/199 test `Agents` verdi).
+
+**Revisione finale `security-reviewer` M2 (2026-12-11, Q02): esito approvato.** Confermati risolti tutti i rilievi (compreso `PreviousLastSeenAt` contro il bypass di `CloseRequested` via riconnessione/sostituzione Q23).
+
+**Stato finale: `chiuso` (2026-12-11).** Verificato da `qa-engineer` e approvato da `security-reviewer`.
 
 ## Domande decise
 

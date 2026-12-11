@@ -162,14 +162,6 @@ public sealed class QaAgentsTests
         await agent.HelloAsync();
 
         var ct = TestContext.Current.CancellationToken;
-        var reportEvents = await Assert.ThrowsAsync<HubException>(() => agent.Connection.InvokeAsync<EventAck>(
-            AgentProtocol.ServerMethods.ReportEvents, new EventBatch([]), ct));
-        Assert.Contains(AgentProtocol.Errors.NotImplemented, reportEvents.Message, StringComparison.Ordinal);
-
-        var reportAlert = await Assert.ThrowsAsync<HubException>(() => agent.Connection.InvokeAsync(
-            AgentProtocol.ServerMethods.ReportAlert, new AgentAlert(Guid.NewGuid(), AgentAlertType.StaffCall, TestData.T0, null, "aiuto"), ct));
-        Assert.Contains(AgentProtocol.Errors.NotImplemented, reportAlert.Message, StringComparison.Ordinal);
-
         var reportInstalled = await Assert.ThrowsAsync<HubException>(() => agent.Connection.InvokeAsync(
             AgentProtocol.ServerMethods.ReportInstalled, new InstalledItems([]), ct));
         Assert.Contains(AgentProtocol.Errors.NotImplemented, reportInstalled.Message, StringComparison.Ordinal);
@@ -250,6 +242,8 @@ public sealed class QaAgentsTests
     [InlineData("Agents:OfflineAfterSeconds", "5")]
     [InlineData("Agents:EnrollRateLimit:PermitLimit", "0")]
     [InlineData("Agents:EnrollmentCodeLifetimeMinutes", "0")]
+    [InlineData("Agents:MaxEventsPerBatch", "0")]
+    [InlineData("Agents:MaxClockSkewSeconds", "0")]
     public async Task Startup_InvalidAgentOptions_IsRefusedWithExitCode3(string key, string value)
     {
         await using var factory = new UnderdomeServerFactory().WithSettings(new Dictionary<string, string?>

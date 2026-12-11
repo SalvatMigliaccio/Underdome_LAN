@@ -104,7 +104,8 @@ public sealed class EnrollmentService
                         .SetProperty(s => s.AgentVersion, agentVersion)
                         .SetProperty(s => s.EnrollmentCodeHash, (string?)null)
                         .SetProperty(s => s.EnrollmentCodeExpiresAt, (DateTimeOffset?)null)
-                        .SetProperty(s => s.LastAgentSequence, 0L),
+                        .SetProperty(s => s.LastAgentSequence, 0L)
+                        .SetProperty(s => s.EnrollmentEpoch, s => s.EnrollmentEpoch + 1),
                     cancellationToken)
                 .ConfigureAwait(false);
             if (updated != 1)

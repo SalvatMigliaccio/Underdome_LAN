@@ -22,7 +22,7 @@ internal sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
     }
 }
 
-// Req: TR-04, NF-04 - Id generato da chi crea l'evento; (StationId, AgentSequence) unico.
+// Req: TR-04, NF-04, SC-13 - Id generato da chi crea l'evento; (StationId, EnrollmentEpoch, AgentSequence) unico.
 internal sealed class SessionEventConfiguration : IEntityTypeConfiguration<SessionEvent>
 {
     public void Configure(EntityTypeBuilder<SessionEvent> builder)
@@ -30,9 +30,11 @@ internal sealed class SessionEventConfiguration : IEntityTypeConfiguration<Sessi
         builder.ToTable("SessionEvents");
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Id).ValueGeneratedNever();
-        builder.HasIndex(e => new { e.StationId, e.AgentSequence })
+        builder.Property(e => e.EnrollmentEpoch).HasDefaultValue(0);
+        builder.HasIndex(e => new { e.StationId, e.EnrollmentEpoch, e.AgentSequence })
             .IsUnique()
-            .HasFilter("\"AgentSequence\" IS NOT NULL");
+            .HasFilter("\"AgentSequence\" IS NOT NULL")
+            .HasDatabaseName("IX_SessionEvents_StationId_AgentSequence");
         builder.HasIndex(e => new { e.SessionId, e.OccurredAt });
         builder.HasOne<Session>().WithMany().HasForeignKey(e => e.SessionId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Station>().WithMany().HasForeignKey(e => e.StationId).OnDelete(DeleteBehavior.Restrict);

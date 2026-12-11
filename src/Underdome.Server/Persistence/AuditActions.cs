@@ -102,4 +102,10 @@ public static class AuditActions
 
     /// <summary>Sveglia programmata eseguita dal server (piano 014, WL-02, D-21).</summary>
     public const string WakeScheduleFired = "WakeScheduleFired";
+
+    /// <summary>Avvio della pulizia dichiarato dall'agente (piano 013, AG-04, CV-02).</summary>
+    public const string CleanupStarted = "CleanupStarted";
+
+    /// <summary>Buco temporale di sessione segnalato dall'agente (piano 013, TR-06).</summary>
+    public const string SessionGapDetected = "SessionGapDetected";
 }

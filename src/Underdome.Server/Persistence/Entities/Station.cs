@@ -31,6 +31,9 @@ public sealed class Station
     /// <summary>Ultimo numero di sequenza dell'agente applicato (TR-04).</summary>
     public long LastAgentSequence { get; set; }
 
+    /// <summary>Epoca di registrazione della postazione: si incrementa a ogni nuova registrazione per isolare le sequenze (SC-13, TR-04).</summary>
+    public int EnrollmentEpoch { get; set; }
+
     public bool IsEnabled { get; set; }
 
     public StationState CurrentState { get; set; }

@@ -9,6 +9,7 @@ using Underdome.Domain.Stations;
 using Underdome.Server.Commands;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
+using Underdome.Server.Sessions;
 using Underdome.Server.Stations;
 using Underdome.Server.Tests.Support;
 
@@ -385,6 +386,71 @@ public sealed class CommandDeliveryTests
         Assert.Single(await factory.WithDbAsync(db => db.AuditEntries.AsNoTracking()
             .Where(a => a.Action == AuditActions.StateTransitionRejected && a.TargetId == enrolled2.StationId.ToString())
             .ToListAsync(ct)));
+    }
+
+    [Fact]
+    [Trait("Req", "CV-01")]
+    [Trait("Req", "CV-03")]
+    [Trait("Req", "D-28")]
+    public async Task Lock_InAccessRequested_RejectsPendingRequestAllowsImmediateNewRequestAndRefusesSystemActor()
+    {
+        var time = new TimerTimeProvider(TestData.T0);
+        await using var factory = AgentTestHost.Create(time);
+        var ct = TestContext.Current.CancellationToken;
+        var opId = Guid.CreateVersion7(TestData.T0);
+
+        var enrolled = await FakeAgent.EnrollAsync(factory, 1, "AA-BB-CC-DD-EE-01");
+        await TransitionStationAsync(factory, enrolled.StationId, StationState.Ready, ct);
+        await using var agent = await FakeAgent.ConnectAsync(factory, enrolled.Token);
+        await agent.HelloAsync(mac: "AA-BB-CC-DD-EE-01");
+
+        Guid requestId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var sessions = scope.ServiceProvider.GetRequiredService<ISessionService>();
+            var created = await sessions.CreateAccessRequestAsync(enrolled.StationId, TestData.T0, ct);
+            Assert.True(created.IsOk);
+            requestId = created.AccessRequestId!.Value;
+        }
+
+        // Lock da Actor.System in AccessRequested rifiutato (AccessRejected richiede Operator).
+        using (var scope = factory.Services.CreateScope())
+        {
+            var commands = scope.ServiceProvider.GetRequiredService<ICommandService>();
+            var sysLock = await commands.IssueAsync(enrolled.StationId, CommandType.Lock, null, Actor.System, ct);
+            Assert.Equal(IssueOutcome.TransitionNotAllowed, sysLock.Outcome);
+        }
+
+        // Lock da Operator -> Succeeded chiude la AccessRequest Pending come Rejected e porta in Ready.
+        Guid lockCmdId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var commands = scope.ServiceProvider.GetRequiredService<ICommandService>();
+            var issued = await commands.IssueAsync(enrolled.StationId, CommandType.Lock, null, Actor.Operator(opId), ct);
+            Assert.True(issued.IsIssued);
+            lockCmdId = issued.CommandId!.Value;
+        }
+
+        await agent.CommandResultAsync(lockCmdId, CommandOutcome.Succeeded);
+
+        Assert.Equal(StationState.Ready, (await factory.WithDbAsync(db => db.Stations.AsNoTracking().SingleAsync(s => s.Id == enrolled.StationId, ct))).CurrentState);
+        var request = await factory.WithDbAsync(db => db.AccessRequests.AsNoTracking().SingleAsync(r => r.Id == requestId, ct));
+        Assert.Equal(AccessRequestStatus.Rejected, request.Status);
+        Assert.Equal(opId, request.HandledBy);
+        Assert.NotNull(request.HandledAt);
+
+        var rejectedAudits = await factory.WithDbAsync(db => db.AuditEntries.AsNoTracking()
+            .Where(a => a.Action == AuditActions.AccessRequestRejected && a.TargetId == requestId.ToString())
+            .ToListAsync(ct));
+        Assert.Single(rejectedAudits);
+
+        // Una nuova richiesta di accesso riesce subito senza blocco di 5 minuti.
+        using (var scope = factory.Services.CreateScope())
+        {
+            var sessions = scope.ServiceProvider.GetRequiredService<ISessionService>();
+            var retry = await sessions.CreateAccessRequestAsync(enrolled.StationId, TestData.T0.AddSeconds(5), ct);
+            Assert.True(retry.IsOk);
+        }
     }
 
     private static async Task TransitionStationAsync(

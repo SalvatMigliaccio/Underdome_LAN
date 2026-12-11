@@ -10,6 +10,9 @@ public sealed class Alert
 
     public Guid? SessionId { get; set; }
 
+    /// <summary>Identificatore idempotente dell'avviso dichiarato dall'agente in <c>ReportAlert</c> (unico per postazione).</summary>
+    public Guid? AgentAlertId { get; set; }
+
     public AlertType Type { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }

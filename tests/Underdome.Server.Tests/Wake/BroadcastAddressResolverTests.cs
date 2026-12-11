@@ -95,6 +95,9 @@ public sealed class BroadcastAddressResolverTests
     [InlineData("Wake:BroadcastAddresses:0", "not-an-ip")]
     [InlineData("Wake:BroadcastAddresses:0", "0.0.0.0")]
     [InlineData("Wake:BroadcastAddresses:0", "::1")]
+    [InlineData("Wake:BroadcastAddresses:0", "8.8.8.8")]
+    [InlineData("Wake:BroadcastAddresses:0", "224.0.0.1")]
+    [InlineData("Wake:BroadcastAddresses:0", "127.0.0.1")]
     public async Task InvalidWakeOptions_FailsOnStartWithEventId1002(string key, string value)
     {
         await using var factory = new UnderdomeServerFactory()

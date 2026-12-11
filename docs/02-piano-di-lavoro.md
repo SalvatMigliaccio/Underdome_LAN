@@ -32,12 +32,14 @@ Rimandati dalla revisione di sicurezza: server che rifiuta l'avvio senza HTTPS (
 
 ## M2 – Server minimo (sul PC di sviluppo, poi sul tablet)
 
-- [~] Servizio Windows ASP.NET Core con SQLite e migrazioni (SV-01, SV-02). *(Piani 007 e 009 `testato`, piano 008 `chiuso` con revisione `security-reviewer` approvata; restano revisione finale `security-reviewer` a fine M2 e collaudo sul tablet.)*
-- [~] Hub agenti con autenticazione per postazione (SC-13). *(Piano 010 `chiuso`, piano 011 `testato` — stato postazioni e consegna/esiti/scadenze comandi; resta ricezione eventi 013, revisione finale `security-reviewer` M2 e collaudo su tablet/PC pilota.)*
-- [~] Sessioni a eventi e calcolo importo (TR-01..05) con test. *(Piani 005, 006 e 012 `chiuso`, piano 011 `testato`; resta solo il piano 013 per gli eventi dall'agente.)*
-- [~] Wake-on-LAN (WL-01..03). *(Piano 014 `testato` — magic packet, broadcast diretto, `WakingUp`/timeout, sveglie programmate + DST, `admin wake`; resta la revisione finale `security-reviewer` M2 e il collaudo sul PC pilota WL-04.)*
-- [x] Backup giornaliero (SV-03). *(Piano 015 `chiuso`, verificato da `qa-engineer`; collaudo su chiavetta USB sul tablet in `docs/guides/server-install.md` §12.)*
-- [~] Porta configurabile, nessun conflitto con Pancafè (SV-05). *(Piano 007 `testato`; resta verifica porte di Pancafè sul tablet, passo 1 della guida, e revisione finale M2.)*
+Chiusa il 2026-12-11: tutti i piani `docs/plans/005`–`015` sono **`chiuso`**, verificati da `qa-engineer` e approvati da `security-reviewer` (revisioni dedicate `008` e `010` + revisione finale M2 su `007`, `009`, `011`, `013`, `014`), `./scripts/ci.ps1` verde. Restano solo i collaudi fisici sul tablet e sul PC pilota da eseguire con l'utente (`docs/guides/server-install.md` passi 1, 11, 12, 13.1, 14 e skill `pilot-pc-checklist`).
+
+- [x] Servizio Windows ASP.NET Core con SQLite e migrazioni (SV-01, SV-02). *(Piani 007, 008, 009 `chiuso`; collaudo fisico servizio e CA sul tablet in `docs/guides/server-install.md` passi 1–11.)*
+- [x] Hub agenti con autenticazione per postazione (SC-13). *(Piani 010, 011, 013 `chiuso` — registrazione, token Bearer, `/hubs/agent` WebSockets, comandi, eventi, riconciliazione, CLI `admin`, `tools/Underdome.FakeAgent`; collaudo fisico in §13.1.)*
+- [x] Sessioni a eventi e calcolo importo (TR-01..05) con test. *(Piani 005, 006, 011, 012, 013 `chiuso`, tutti i casi `billing-rules` coperti in dominio e sul server.)*
+- [x] Wake-on-LAN (WL-01..03). *(Piano 014 `chiuso` — magic packet, broadcast diretto LAN, `WakingUp`/timeout, sveglie programmate + DST, `admin wake`; collaudo fisico WL-04 sul PC pilota in guida §14 e `pilot-pc-checklist`.)*
+- [x] Backup giornaliero (SV-03). *(Piano 015 `chiuso`; collaudo su chiavetta USB sul tablet in guida §12.)*
+- [x] Porta configurabile, nessun conflitto con Pancafè (SV-05). *(Piano 007 `chiuso`; verifica porte di Pancafè sul tablet al passo 1 della guida prima dell'installazione.)*
 
 ## M3 – Pannello MVP
 
