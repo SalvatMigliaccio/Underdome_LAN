@@ -33,8 +33,8 @@ Rimandati dalla revisione di sicurezza: server che rifiuta l'avvio senza HTTPS (
 ## M2 – Server minimo (sul PC di sviluppo, poi sul tablet)
 
 - [~] Servizio Windows ASP.NET Core con SQLite e migrazioni (SV-01, SV-02). *(Piani 007 e 009 `testato`, piano 008 `chiuso` con revisione `security-reviewer` approvata; restano revisione finale `security-reviewer` a fine M2 e collaudo sul tablet.)*
-- [~] Hub agenti con autenticazione per postazione (SC-13). *(Piano 010 `chiuso` — registrazione, token, `/hubs/agent`, `Hello`/`Heartbeat`, presenza, CLI `admin`, `tools/Underdome.FakeAgent`, verificato da `qa-engineer` e approvato da `security-reviewer`; restano comandi 011 ed eventi 013 + collaudo sul tablet/PC pilota.)*
-- [~] Sessioni a eventi e calcolo importo (TR-01..05) con test. *(Piani 005 e 006 `chiuso` in `Underdome.Domain`; restano i piani server 011, 012, 013.)*
+- [~] Hub agenti con autenticazione per postazione (SC-13). *(Piano 010 `chiuso`, piano 011 `testato` — stato postazioni e consegna/esiti/scadenze comandi; resta ricezione eventi 013, revisione finale `security-reviewer` M2 e collaudo su tablet/PC pilota.)*
+- [~] Sessioni a eventi e calcolo importo (TR-01..05) con test. *(Piani 005 e 006 `chiuso`, piano 011 `testato`; restano i piani server 012 e 013.)*
 - [ ] Wake-on-LAN (WL-01..03). *(Piano 014 approvato.)*
 - [x] Backup giornaliero (SV-03). *(Piano 015 `chiuso`, verificato da `qa-engineer`; collaudo su chiavetta USB sul tablet in `docs/guides/server-install.md` §12.)*
 - [~] Porta configurabile, nessun conflitto con Pancafè (SV-05). *(Piano 007 `testato`; resta verifica porte di Pancafè sul tablet, passo 1 della guida, e revisione finale M2.)*

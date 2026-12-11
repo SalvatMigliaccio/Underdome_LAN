@@ -22,6 +22,7 @@ Piani che estendono questa guida: 008 (certificato e DPAPI), 010 (registrazione 
 | Conservazione: chiavetta / copia locale / copie pre-migrazione | 30 (minimo) / 7 / 90 giorni | `Backup:RetentionDays`, `Backup:LocalRetentionDays`, `Backup:PreMigrationRetentionDays` |
 | Codice di registrazione agenti: validità / limite per IP / globale | 10 minuti / 5 per IP e 25 globali ogni 60 s | `Agents:EnrollmentCodeLifetimeMinutes`, `Agents:EnrollRateLimit:PermitLimit`, `GlobalPermitLimit`, `WindowSeconds` |
 | Presenza e token agenti: heartbeat / offline / rivalidazione | 10 s / 30 s / 30 s | `Agents:HeartbeatIntervalSeconds`, `Agents:OfflineAfterSeconds`, `Agents:TokenRevalidationSeconds` |
+| Scadenza comandi agli agenti: interattivi / spegnimento-manutenzione / controllo | 30 s / 600 s / 5 s | `Commands:DefaultExpirySeconds`, `Commands:ExpiryOverridesSeconds`, `Commands:SweepIntervalSeconds` |
 
 Il server **non parte** se trova un endpoint `http://`, nessun endpoint in `Kestrel:Endpoints`, oppure `urls`, `ASPNETCORE_URLS`, `DOTNET_URLS`, `ASPNETCORE_HTTP_PORTS`/`HTTPS_PORTS` valorizzati (SC-13). Non usa User Secrets: i segreti stanno cifrati con DPAPI (MN-03, piano 008).
 

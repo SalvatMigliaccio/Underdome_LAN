@@ -6,6 +6,7 @@
 using Underdome.Server.Admin;
 using Underdome.Server.Agents;
 using Underdome.Server.Backup;
+using Underdome.Server.Commands;
 using Underdome.Server.Hosting;
 using Underdome.Server.Persistence;
 using Underdome.Server.Tls;
@@ -21,6 +22,7 @@ builder.Services.AddUnderdomeTls(builder.Configuration);
 builder.Services.AddUnderdomePersistence(builder.Configuration);
 builder.Services.AddUnderdomeBackup(builder.Configuration);
 builder.Services.AddUnderdomeAgents(builder.Configuration);
+builder.Services.AddUnderdomeStationsAndCommands(builder.Configuration);
 
 var app = builder.Build();
 app.UseUnderdomeAgents();

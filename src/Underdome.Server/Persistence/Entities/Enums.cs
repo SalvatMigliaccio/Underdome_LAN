@@ -17,7 +17,7 @@ public enum AccessRequestStatus
 // CommandType e' quello del protocollo (Underdome.Contracts.Agents.CommandType, piano 010): stessi nomi,
 // salvato come testo, nessuna migrazione di dati (scostamento 6 del piano 009).
 
-/// <summary>Stato di un comando (par. 2).</summary>
+/// <summary>Stato di un comando (par. 2, piano 011).</summary>
 // Req: AG-03, NF-02
 public enum CommandStatus
 {
@@ -26,6 +26,7 @@ public enum CommandStatus
     Succeeded,
     Failed,
     Expired,
+    Rejected,
 }
 
 /// <summary>Tipo di avviso per il pannello (par. 2 e Q03 della M2).</summary>

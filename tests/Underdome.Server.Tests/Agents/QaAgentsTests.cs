@@ -166,10 +166,6 @@ public sealed class QaAgentsTests
             AgentProtocol.ServerMethods.ReportEvents, new EventBatch([]), ct));
         Assert.Contains(AgentProtocol.Errors.NotImplemented, reportEvents.Message, StringComparison.Ordinal);
 
-        var commandResult = await Assert.ThrowsAsync<HubException>(() => agent.Connection.InvokeAsync(
-            AgentProtocol.ServerMethods.CommandResult, new CommandResultMessage(Guid.NewGuid(), CommandOutcome.Succeeded, null), ct));
-        Assert.Contains(AgentProtocol.Errors.NotImplemented, commandResult.Message, StringComparison.Ordinal);
-
         var reportAlert = await Assert.ThrowsAsync<HubException>(() => agent.Connection.InvokeAsync(
             AgentProtocol.ServerMethods.ReportAlert, new AgentAlert(Guid.NewGuid(), AgentAlertType.StaffCall, TestData.T0, null, "aiuto"), ct));
         Assert.Contains(AgentProtocol.Errors.NotImplemented, reportAlert.Message, StringComparison.Ordinal);

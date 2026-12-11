@@ -30,4 +30,19 @@ public static class AuditActions
 
     /// <summary>MAC dichiarato in Hello diverso da quello salvato (piano 010): vecchio e nuovo valore.</summary>
     public const string StationMacChanged = "StationMacChanged";
+
+    /// <summary>Transizione di stato rifiutata dalla macchina a stati (piano 011, par. 5.1).</summary>
+    public const string StateTransitionRejected = "StateTransitionRejected";
+
+    /// <summary>Comando emesso verso una postazione (piano 011, par. 5.2).</summary>
+    public const string CommandIssued = "CommandIssued";
+
+    /// <summary>Esito finale di un comando dichiarato dall'agente (piano 011, par. 5.6).</summary>
+    public const string CommandCompleted = "CommandCompleted";
+
+    /// <summary>Comando scaduto prima del completamento (piano 011, par. 5.2).</summary>
+    public const string CommandExpired = "CommandExpired";
+
+    /// <summary>Esito di comando dichiarato per un comando inesistente o di un'altra postazione (piano 011, SC-13).</summary>
+    public const string CommandResultForeign = "CommandResultForeign";
 }

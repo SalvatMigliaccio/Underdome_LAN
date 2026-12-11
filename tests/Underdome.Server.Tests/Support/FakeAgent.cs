@@ -111,6 +111,12 @@ public sealed class FakeAgent : IAsyncDisposable
             new StationStatus(state, null, null, 1.5m, 1024),
             TestContext.Current.CancellationToken);
 
+    public Task CommandResultAsync(Guid commandId, CommandOutcome outcome, string? errorCode = null)
+        => Connection.InvokeAsync(
+            AgentProtocol.ServerMethods.CommandResult,
+            new CommandResultMessage(commandId, outcome, errorCode),
+            TestContext.Current.CancellationToken);
+
     /// <summary>Attende la chiusura della connessione (al massimo <paramref name="seconds"/> secondi reali).</summary>
     public async Task<bool> WaitClosedAsync(int seconds = 10)
     {

@@ -129,7 +129,19 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 10. Stato
 
-`approvato` (2026-12-10). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q01–Q35), comprese le correzioni alla progettazione Q06 (`AgentRestarted`, D-26), Q28 (`BeginCleanup`, D-27) e Q26 (`Lock`, D-28).
+`implementato, in attesa di qa-engineer` (2026-12-10).
+
+Note di implementazione (`server-engineer`):
+- `Stations/StationStateService.cs` (`IStationStateService`) è l'unica classe applicativa che modifica `Stations.CurrentState` (oltre al seed iniziale `DatabaseSeeder.cs`); usa `StationTransitionResult` / `StationTransitionError` (`NotAllowed`, `SourceNotAllowed`, `StationNotFound`, `ConcurrencyConflict`) per gestire anche concorrenza persistente e postazione inesistente senza toccare `Underdome.Domain`, riprova una volta su `DbUpdateConcurrencyException` e partecipa a transazioni esterne (`_db.Database.CurrentTransaction != null`) senza chiamare `SaveChangesAsync`. `Paused`/`Resumed` validano senza scrivere `StationStateEvent`.
+- `Stations/StationQueries.cs` (`IStationQueries`, `StationView`) combina DB e `StationPresenceTracker`.
+- `Commands/CommandOptions.cs` + `CommandOptionsValidator.cs`: sezione `Commands` in `appsettings.json` (`30 s` default, `600 s` per `Shutdown`/`EnterMaintenance`/`Restart`/`BeginCleanup`, sweep `5 s`) validata con `ValidateOnStart()` dentro `HostRunner` (EventId 1002, codice 3).
+- `Commands/CommandService.cs` (`ICommandService`), `CommandDispatcher.cs` (`ICommandDispatcher`), `CommandExpiryService.cs`, `CommandsLog.cs` (EventId 1200–1216), `StationsCommandsServiceCollectionExtensions.cs`: validazione completa §5.3 + Q26/D-28 (`Lock` in `Ready`/`AccessRequested`, con `AccessRejected` su `Succeeded` se ancora in `AccessRequested`), overload interno `issuedBySessionService` per il piano 012, serializzazione polimorfica esplicita di `CommandPayload`, aggiornamenti condizionali atomici (`Pending -> Delivered`, `Pending/Delivered -> esito finale / Expired`), sanitizzazione `ErrorCode` (`[A-Za-z0-9_.-]` ≤ 64 o `"invalid"`).
+- Aggiunto `CommandStatus.Rejected` in `Persistence/Entities/Enums.cs` (salvato come testo, nessuna migrazione) e le nuove costanti in `AuditActions.cs`.
+- Integrati `Hello` (`PendingCommands` + `Delivered`) e `CommandResult` in `Agents/AgentHub.cs`; aggiornato `QaAgentsTests.HubMethods_AfterHello_AllStubbedMethodsThrowNotImplemented` rimuovendo l'asserzione sullo stub di `CommandResult` e aggiunta la riga `Commands:*` in `docs/guides/server-install.md`.
+
+**Verifica `qa-engineer` (2026-12-10): esito verificato.** Verificato vincolo §8 (`CurrentState =` solo in `StationStateService` e seed), tutti i criteri 1–9 e i casi limite (aggiunti 46 casi indipendenti in `tests/Underdome.Server.Tests/Stations/QaStationsTests.cs` e `Commands/QaCommandsTests.cs`; 99/99 test `Stations` + `Commands` verdi; prove eseguibili Release su `Commands:*` non valide → `EventId 1002`, `EXIT_CODE=3`). Nessun difetto riscontrato.
+
+**Stato: `testato` (2026-12-10).** Resta la revisione unica di `security-reviewer` a fine M2 (Q02) e la misura LAN reale di `NF-02` in M7.
 
 ## Domande decise
 

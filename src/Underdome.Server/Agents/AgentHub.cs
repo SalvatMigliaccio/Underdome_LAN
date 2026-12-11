@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Underdome.Contracts.Agents;
 using Underdome.Domain.Stations;
+using Underdome.Server.Commands;
 using Underdome.Server.Persistence;
 
 namespace Underdome.Server.Agents;
@@ -26,6 +27,7 @@ public sealed class AgentHub : Hub<IAgentClient>
     private readonly IAgentConnectionRegistry _connections;
     private readonly StationPresenceTracker _presence;
     private readonly StationPresenceService _presenceService;
+    private readonly ICommandService _commands;
     private readonly AgentOptions _options;
     private readonly TimeProvider _time;
     private readonly ILogger<AgentHub> _logger;
@@ -37,6 +39,7 @@ public sealed class AgentHub : Hub<IAgentClient>
         IAgentConnectionRegistry connections,
         StationPresenceTracker presence,
         StationPresenceService presenceService,
+        ICommandService commands,
         IOptions<AgentOptions> options,
         TimeProvider time,
         ILogger<AgentHub> logger)
@@ -48,6 +51,7 @@ public sealed class AgentHub : Hub<IAgentClient>
         _connections = connections;
         _presence = presence;
         _presenceService = presenceService;
+        _commands = commands;
         _options = options.Value;
         _time = time;
         _logger = logger;
@@ -149,10 +153,17 @@ public sealed class AgentHub : Hub<IAgentClient>
 
         _presence.MarkOnline(stationId, now);
         Context.Items[HelloDoneKey] = true;
+
+        // Piano 011, par. 5.5: consegna i comandi Pending/Delivered non scaduti ignorando LastExecutedCommandId.
+        var pendingCommands = await _commands.GetDeliverableAsync(stationId).ConfigureAwait(false);
+        if (pendingCommands.Count > 0)
+        {
+            await _commands.MarkDeliveredAsync(pendingCommands.Select(c => c.CommandId).ToList()).ConfigureAwait(false);
+        }
+
         AgentsLog.HelloAccepted(_logger, station.Number, hello.AgentVersion, hello.LocalState, mac);
 
-        // I comandi pendenti li consegna il piano 011.
-        return new HelloResponse(now, config, catalogVersion, station.LastAgentSequence, []);
+        return new HelloResponse(now, config, catalogVersion, station.LastAgentSequence, pendingCommands);
     }
 
     /// <summary>Stato periodico: aggiorna la presenza e, al piu' una volta per intervallo, <c>LastSeenAt</c>.</summary>
@@ -193,11 +204,17 @@ public sealed class AgentHub : Hub<IAgentClient>
         throw new HubException(AgentProtocol.Errors.NotImplemented);
     }
 
-    /// <summary>Esito di un comando: piano 011.</summary>
-    public Task CommandResult(CommandResultMessage result)
+    /// <summary>Esito di un comando dichiarato dall'agente (piano 011, par. 5.6).</summary>
+    // Req: AG-03, SC-13, NF-06
+    public async Task CommandResult(CommandResultMessage result)
     {
         RequireHello(nameof(CommandResult));
-        throw new HubException(AgentProtocol.Errors.NotImplemented);
+        if (result is null || !Enum.IsDefined(result.Outcome))
+        {
+            throw Reject(nameof(CommandResult), AgentProtocol.Errors.Malformed);
+        }
+
+        await _commands.CompleteAsync(StationId, result).ConfigureAwait(false);
     }
 
     /// <summary>Segnalazione dell'agente: piani 011 e 013.</summary>
