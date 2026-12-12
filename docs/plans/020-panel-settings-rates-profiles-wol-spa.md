@@ -97,7 +97,11 @@ Casi obbligatori di `billing-rules`: caso 11 (tariffa cambiata durante la sessio
 
 ## 10. Stato
 
-`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+`implementato, in attesa di qa-engineer` (2026-12-12). API configurazione (tariffe, profili, impostazioni, sveglie WoL), `StationConfigBuilder` con propagazione `ConfigChanged`, serving SPA da `Panel:StaticRoot` e `PanelSecurityHeadersMiddleware` con CSP rigorosa senza `'unsafe-inline'` implementati e testati.
+
+**Verifica `qa-engineer` (2026-12-12): esito verificato.** Tutti i criteri 1–6 passati (6 test indipendenti aggiunti in `QaPanelConfigSpaTests.cs`, 15/15 test piano 020 verdi, path traversal bloccato, prova negativa Release `Panel__StaticRoot=""` → EventId `1002`, `EXIT_CODE=3`, 0 difetti).
+
+**Stato: `testato` (2026-12-12).** Resta la revisione finale `security-reviewer` a fine M3 (Q37) e la verifica del bundle reale `web/panel/dist` sotto CSP.
 
 ## Domande decise
 

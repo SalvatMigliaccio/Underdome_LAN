@@ -6,10 +6,12 @@
 using Underdome.Server.Admin;
 using Underdome.Server.Agents;
 using Underdome.Server.Backup;
+using Underdome.Server.Catalog;
 using Underdome.Server.Commands;
 using Underdome.Server.Hosting;
 using Underdome.Server.Panel.Auth;
 using Underdome.Server.Panel.Endpoints;
+using Underdome.Server.Panel.Hosting;
 using Underdome.Server.Persistence;
 using Underdome.Server.Sessions;
 using Underdome.Server.Tls;
@@ -27,18 +29,24 @@ builder.Services.AddUnderdomePersistence(builder.Configuration);
 builder.Services.AddUnderdomeBackup(builder.Configuration);
 builder.Services.AddUnderdomeAgents(builder.Configuration);
 builder.Services.AddUnderdomePanelAuth(builder.Configuration);
+builder.Services.AddUnderdomePanelHosting(builder.Configuration);
 builder.Services.AddUnderdomePanelApi();
 builder.Services.AddUnderdomeStationsAndCommands(builder.Configuration);
 builder.Services.AddUnderdomeSessions(builder.Configuration);
 builder.Services.AddUnderdomeAgentIngestion();
 builder.Services.AddUnderdomeWake(builder.Configuration);
+builder.Services.AddUnderdomeCatalog(builder.Configuration);
 
 var app = builder.Build();
+app.UseUnderdomePanelSecurityHeaders();
 app.UseUnderdomeAgents();
+app.UseUnderdomePanelStaticFiles();
 app.MapUnderdomeHealth();
 app.MapUnderdomeAgents();
+app.MapUnderdomeAgentCatalog();
 app.MapUnderdomePanelAuth();
 app.MapUnderdomePanelApi();
+app.MapUnderdomePanelSpaFallback();
 
 return await HostRunner.RunAsync(app).ConfigureAwait(false);
 

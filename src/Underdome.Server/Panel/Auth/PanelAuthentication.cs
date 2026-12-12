@@ -151,7 +151,9 @@ public static class PanelAuthentication
             context.HttpContext.Request.Headers[BackgroundHeaderName].ToString().Trim(),
             "1",
             StringComparison.Ordinal);
-        if (!isBackground)
+        var isImmutableMediaGet = HttpMethods.IsGet(context.HttpContext.Request.Method)
+            && context.HttpContext.Request.Path.StartsWithSegments("/api/media", StringComparison.OrdinalIgnoreCase);
+        if (!isBackground && !isImmutableMediaGet)
         {
             context.Properties.IssuedUtc = now;
             context.Properties.ExpiresUtc = now.AddMinutes(inactivityMinutes);

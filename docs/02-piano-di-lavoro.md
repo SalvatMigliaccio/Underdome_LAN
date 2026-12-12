@@ -43,12 +43,12 @@ Chiusa il 2026-12-11: tutti i piani `docs/plans/005`–`015` sono **`chiuso`**, 
 
 ## M3 – Pannello MVP
 
-Riferimento visivo: mockup G1–G3 in `docs/design/mockup/`. Piani `016`–`028` approvati con `Q36`–`Q53`; `016`, `018`, `022`, `024` **`chiuso`**, `017` e `023` **`testato`**.
+Riferimento visivo: mockup G1–G3 in `docs/design/mockup/`. Piani `016`–`028` approvati con `Q36`–`Q53`; `016`, `018`, `019`, `022`, `024`, `025`, `026`, `027` **`chiuso`**, `017`, `020`, `023` **`testato`**; restano `021` (`FakeAgent` interattivo), `028` (`dev.ps1`) e revisione finale `security-reviewer` M3.
 
 - [x] Login operatore con PIN, scadenza per inattività (PN-14, SC-14). *(Piani 016 `chiuso` e 023 `testato`; resta revisione finale `security-reviewer` M3 su 023 e collaudo su tablet.)*
 - [x] Mappa postazioni in tempo reale (PN-01), richieste di accesso con suono (PN-02), comandi singoli e di gruppo (PN-03, PN-04). *(Piani 017 e 023 `testato`, piano 024 `chiuso`; resta revisione finale `security-reviewer` M3 su 017/023 e collaudo su tablet.)*
-- [~] Conto a fine sessione, segna come pagato, resoconto del giorno, storico ed export CSV (PN-06..09). *(Piano 018 backend `chiuso`; resta UI tab CASSA nel piano 025.)*
-- [ ] Catalogo con finestra "Aggiungi gioco" e caricamento immagini (PN-10), tariffe e profili (PN-12, PN-13). *(Piani 019, 020, 026, 027 approvati.)*
+- [x] Conto a fine sessione, segna come pagato, resoconto del giorno, storico ed export CSV (PN-06..09). *(Piani 018 e 025 `chiuso`; collaudo su tablet da eseguire con l'utente.)*
+- [x] Catalogo con finestra "Aggiungi gioco" e caricamento immagini (PN-10), tariffe e profili (PN-12, PN-13). *(Piani 019, 026, 027 `chiuso`, piano 020 `testato`; resta revisione finale `security-reviewer` M3 su 020 e collaudo su tablet.)*
 
 ## M4 – Agente e shell (PC di sviluppo, poi PC pilota)
 

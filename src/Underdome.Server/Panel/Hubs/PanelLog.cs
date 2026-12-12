@@ -31,4 +31,12 @@ internal static partial class PanelLog
     [LoggerMessage(EventId = 1426, EventName = "SessionHourlyAlertRaised", Level = LogLevel.Information,
         Message = "Postazione {StationNumber}: avviso orario (ora {HourIndex}) creato per la sessione {SessionId} (PN-05).")]
     public static partial void SessionHourlyAlertRaised(ILogger logger, int stationNumber, int hourIndex, Guid sessionId);
+
+    [LoggerMessage(EventId = 1427, EventName = "PanelStaticRootMissing", Level = LogLevel.Information,
+        Message = "Cartella statica del pannello non trovata ({Path}); serving della SPA non attivo.")]
+    public static partial void StaticRootMissing(ILogger logger, string path);
+
+    [LoggerMessage(EventId = 1428, EventName = "PanelStaticRootReady", Level = LogLevel.Information,
+        Message = "Serving della SPA del pannello attivo dalla cartella {Path}.")]
+    public static partial void StaticRootReady(ILogger logger, string path);
 }

@@ -1,20 +1,16 @@
-// Agente simulato da console (piano 010), solo per lo sviluppo e per le prove sul PC pilota prima dell'agente
-// vero (M4). Si registra con un codice monouso, si collega all'hub /hubs/agent con il token nell'intestazione
-// Authorization (mai in query string), manda Hello e un Heartbeat periodico, si chiude con Ctrl+C.
-// Il token resta solo in memoria e non si stampa mai (SC-13).
-// Fiducia nel certificato del server:
-//   --ca <root.cer>            solo la CA indicata (CustomRootTrust), come fara' l'agente vero (par. 4);
-//   --trust-dev-certificate    in Development: accetta il certificato di sviluppo, solo con indirizzo localhost/loopback;
-//   nessuna opzione            validazione standard di Windows.
-using System.Globalization;
+// Agente simulato interattivo da console (piani 010 e 021), SOLO per lo sviluppo e le prove locali
+// del pannello prima dell'agente vero (M4).
+// Si registra con un codice monouso oppure riusa un token cifrato DPAPI CurrentUser (--token-file),
+// si collega all'hub /hubs/agent con il token nell'intestazione Authorization (mai in query string),
+// risponde automaticamente ai comandi del server e accetta comandi brevi interattivi da stdin.
+// Il token non viene mai scritto in chiaro su disco ne' stampato in console (SC-13).
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Net.Security;
-using System.Security.Cryptography.X509Certificates;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using Underdome.Contracts.Agents;
-using Underdome.Contracts.Stations;
 using Underdome.Tools.FakeAgent;
 
 FakeAgentOptions options;
@@ -37,88 +33,169 @@ Console.CancelKeyPress += (_, e) =>
     stop.Cancel();
 };
 
-// 1. Registrazione con il codice monouso.
+// SC-13: AllowAutoRedirect = false e validazione certificato esplicita.
 using var handler = new HttpClientHandler
 {
     AllowAutoRedirect = false,
     ServerCertificateCustomValidationCallback = (_, cert, chain, errors) => trust.Validate(cert, chain, errors),
 };
 using var http = new HttpClient(handler) { BaseAddress = options.Server };
-var macAddress = options.MacAddress;
-EnrollResponse enrollment;
-using (var response = await http.PostAsJsonAsync(
-    new Uri(AgentProtocol.EnrollPath, UriKind.Relative),
-    new EnrollRequest(options.Code, macAddress, FakeAgentOptions.AgentVersion),
-    stop.Token).ConfigureAwait(false))
+
+// 1. Acquisizione token: registrazione con --code oppure lettura da --token-file (DPAPI CurrentUser).
+string token;
+if (!string.IsNullOrWhiteSpace(options.Code))
 {
-    if (response.StatusCode != HttpStatusCode.OK)
+    EnrollResponse enrollment;
+    using (var response = await http.PostAsJsonAsync(
+        new Uri(AgentProtocol.EnrollPath, UriKind.Relative),
+        new EnrollRequest(options.Code, options.MacAddress, FakeAgentOptions.AgentVersion),
+        stop.Token).ConfigureAwait(false))
+    {
+        if (response.StatusCode != HttpStatusCode.OK)
+        {
+            await Console.Error.WriteLineAsync(
+                $"Registrazione rifiutata: {(int)response.StatusCode} {response.StatusCode} (401 = codice errato o scaduto, 429 = troppi tentativi).")
+                .ConfigureAwait(false);
+            return 1;
+        }
+
+        enrollment = await response.Content.ReadFromJsonAsync<EnrollResponse>(stop.Token).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Risposta di registrazione vuota.");
+    }
+
+    token = enrollment.Token;
+    Console.WriteLine($"Registrata come postazione {enrollment.StationNumber} ({enrollment.StationId}). Token ricevuto (non mostrato).");
+
+    if (!string.IsNullOrWhiteSpace(options.TokenFile))
+    {
+        DevTokenStore.Save(options.TokenFile, token);
+        Console.WriteLine($"Token salvato cifrato (DPAPI CurrentUser) in: {options.TokenFile}");
+    }
+}
+else
+{
+    try
+    {
+        if (!DevTokenStore.TryLoad(options.TokenFile!, out var loaded) || string.IsNullOrWhiteSpace(loaded))
+        {
+            await Console.Error.WriteLineAsync(
+                $"File token non trovato ({options.TokenFile}): specificare anche --code per la prima registrazione.")
+                .ConfigureAwait(false);
+            return 1;
+        }
+
+        token = loaded;
+        Console.WriteLine($"Token caricato da archivio cifrato DPAPI CurrentUser: {options.TokenFile}");
+    }
+    catch (Exception ex) when (ex is CryptographicException or IOException or PlatformNotSupportedException)
     {
         await Console.Error.WriteLineAsync(
-            $"Registrazione rifiutata: {(int)response.StatusCode} {response.StatusCode} (401 = codice errato o scaduto, 429 = troppi tentativi).")
+            $"Impossibile leggere il file token cifrato: {ex.Message} Ripetere la registrazione con --code.")
             .ConfigureAwait(false);
         return 1;
     }
-
-    enrollment = await response.Content.ReadFromJsonAsync<EnrollResponse>(stop.Token).ConfigureAwait(false)
-        ?? throw new InvalidOperationException("Risposta di registrazione vuota.");
 }
 
-Console.WriteLine($"Registrata come postazione {enrollment.StationNumber} ({enrollment.StationId}). Token ricevuto (non mostrato).");
+http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-// 2. Collegamento all'hub: solo WebSocket, token nell'intestazione.
-var token = enrollment.Token;
-var connection = new HubConnectionBuilder()
-    .WithUrl(new Uri(options.Server, AgentProtocol.HubPath), o =>
-    {
-        o.Transports = HttpTransportType.WebSockets;
-        o.SkipNegotiation = true;
-        o.Headers["Authorization"] = "Bearer " + token;
-        o.WebSocketConfiguration = ws => ws.RemoteCertificateValidationCallback = (_, cert, chain, errors) => trust.Validate(cert, chain, errors);
-    })
-    .Build();
-await using (connection.ConfigureAwait(false))
+// 2. Ciclo di connessione (gestisce anche Restart simulato con riconnessione dopo 3 s).
+while (!stop.IsCancellationRequested)
 {
-    connection.On<CommandEnvelope>(AgentProtocol.ClientMethods.ExecuteCommand,
-        c => Console.WriteLine($"Comando ricevuto: {c.Type} ({c.CommandId}), scade {c.ExpiresAt:O}"));
-    connection.On<SessionView>(AgentProtocol.ClientMethods.SessionUpdated,
-        s => Console.WriteLine($"Sessione aggiornata: {s.SessionId} {s.Status}, {s.AmountCents} centesimi"));
-    connection.Closed += error =>
+    var shouldRestart = false;
+    using var runCts = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+
+    var connection = new HubConnectionBuilder()
+        .WithUrl(new Uri(options.Server, AgentProtocol.HubPath), o =>
+        {
+            o.Transports = HttpTransportType.WebSockets;
+            o.SkipNegotiation = true;
+            o.Headers["Authorization"] = "Bearer " + token;
+            o.WebSocketConfiguration = ws => ws.RemoteCertificateValidationCallback = (_, cert, chain, errors) => trust.Validate(cert, chain, errors);
+        })
+        .Build();
+
+    await using (connection.ConfigureAwait(false))
     {
-        Console.WriteLine("Connessione chiusa dal server" + (error is null ? "." : $": {error.Message}"));
-        stop.Cancel();
-        return Task.CompletedTask;
-    };
+        connection.Closed += error =>
+        {
+            if (!runCts.IsCancellationRequested)
+            {
+                Console.WriteLine("Connessione chiusa dal server" + (error is null ? "." : $": {error.Message}"));
+                runCts.Cancel();
+            }
 
-    await connection.StartAsync(stop.Token).ConfigureAwait(false);
-    var hello = await connection.InvokeAsync<HelloResponse>(
-        AgentProtocol.ServerMethods.Hello,
-        new AgentHello(AgentProtocol.Version, FakeAgentOptions.AgentVersion, macAddress, StationState.Ready, null, 0, null, 0,
-            DateTimeOffset.UtcNow),
-        stop.Token).ConfigureAwait(false);
-    var config = hello.Config;
-    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-        $"Online. {config.DisplayName} (profilo {config.ProfileName}), tariffa {config.RateCentsPerHour} cent/h, minimo {config.MinimumMinutes} min, ora del server {hello.ServerTime:O}."));
-    Console.WriteLine($"Heartbeat ogni {config.HeartbeatIntervalSeconds} s. Ctrl+C per chiudere.");
+            return Task.CompletedTask;
+        };
 
-    // 3. Heartbeat finche' non arriva Ctrl+C o il server chiude.
-    using var timer = new PeriodicTimer(TimeSpan.FromSeconds(config.HeartbeatIntervalSeconds));
+        await using var station = new SimulatedStation(
+            connection,
+            http,
+            options.MacAddress,
+            autoCleanup: options.AutoCleanup);
+
+        try
+        {
+            await station.StartAsync(runCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            break;
+        }
+
+        var heartbeatTask = station.RunHeartbeatLoopAsync(runCts.Token);
+        var interactionTask = options.Interactive
+            ? ConsoleCommandLoop.RunAsync(station, Console.In, Console.Out, runCts.Token)
+            : WaitUntilCancelledAsync(runCts.Token);
+
+        await Task.WhenAny(interactionTask, heartbeatTask, station.ShutdownRequested).ConfigureAwait(false);
+
+        if (station.ShutdownRequested.IsCompletedSuccessfully)
+        {
+            shouldRestart = await station.ShutdownRequested.ConfigureAwait(false);
+        }
+
+        await runCts.CancelAsync().ConfigureAwait(false);
+
+        try
+        {
+            await heartbeatTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Chiusura normale.
+        }
+
+        await connection.StopAsync(CancellationToken.None).ConfigureAwait(false);
+    }
+
+    if (shouldRestart && !stop.IsCancellationRequested)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3), stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            break;
+        }
+
+        continue;
+    }
+
+    break;
+}
+
+Console.WriteLine("Agente simulato chiuso.");
+return 0;
+
+static async Task WaitUntilCancelledAsync(CancellationToken cancellationToken)
+{
     try
     {
-        do
-        {
-            await connection.InvokeAsync(AgentProtocol.ServerMethods.Heartbeat,
-                new StationStatus(StationState.Ready, null, null, 0.5m, Environment.WorkingSet), stop.Token).ConfigureAwait(false);
-            Console.WriteLine($"{DateTimeOffset.Now:HH:mm:ss} heartbeat inviato");
-        }
-        while (await timer.WaitForNextTickAsync(stop.Token).ConfigureAwait(false));
+        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
     }
     catch (OperationCanceledException)
     {
-        // Ctrl+C o connessione chiusa.
+        // Chiusura normale in modalita' --no-interactive.
     }
-
-    await connection.StopAsync(CancellationToken.None).ConfigureAwait(false);
-    Console.WriteLine("Agente simulato chiuso.");
 }
-
-return 0;

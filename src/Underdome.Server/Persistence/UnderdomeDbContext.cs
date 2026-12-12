@@ -41,6 +41,14 @@ public sealed class UnderdomeDbContext : DbContext
 
     public DbSet<Operator> Operators => Set<Operator>();
 
+    public DbSet<MediaFile> MediaFiles => Set<MediaFile>();
+
+    public DbSet<CatalogItem> CatalogItems => Set<CatalogItem>();
+
+    public DbSet<CatalogAssignment> CatalogAssignments => Set<CatalogAssignment>();
+
+    public DbSet<StationInstalledItem> StationInstalledItems => Set<StationInstalledItem>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         ArgumentNullException.ThrowIfNull(configurationBuilder);

@@ -1,0 +1,550 @@
+/* Stili della scheda CASSA — solo token var(--ud-*), target touch >= 44 px, responsive tablet e telefono (360 px). */
+
+.cash-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.cash-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cash-section__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cash-subsection-title {
+  margin: 0 0 12px;
+  font-family: var(--ud-font-mono);
+  font-size: 14px;
+  color: var(--ud-text-muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Toast feedback */
+.cash-toast {
+  background: var(--ud-black);
+  border-radius: var(--ud-radius);
+  padding: 10px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.cash-toast--info {
+  border: 2px solid var(--ud-green-accent);
+  color: var(--ud-green-phosphor);
+}
+
+.cash-toast--error {
+  border: 2px solid var(--ud-hazard);
+  color: var(--ud-hazard);
+}
+
+/* Controlli data */
+.cash-date-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cash-date-input-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.cash-date-input {
+  min-height: var(--ud-touch-min);
+  font-family: var(--ud-font-mono);
+}
+
+/* KPI giornalieri (4 -> 2 -> 1 colonne) */
+.cash-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.cash-kpi-card .ud-card__body--padded {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cash-kpi-card__label {
+  font-size: 13px;
+  color: var(--ud-text-muted);
+  font-family: var(--ud-font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cash-kpi-card__value {
+  font-family: var(--ud-font-mono);
+  font-size: 28px;
+  color: var(--ud-text);
+  line-height: 1.1;
+}
+
+.cash-kpi-card__value--phosphor {
+  color: var(--ud-green-phosphor);
+}
+
+.cash-kpi-card__value--yellow {
+  color: var(--ud-yellow);
+}
+
+.cash-kpi-card__value--hazard {
+  color: var(--ud-hazard);
+}
+
+.cash-kpi-card__sub {
+  font-size: 13px;
+  color: var(--ud-text-muted);
+}
+
+/* Tabelle e celle */
+.cash-cell-mono {
+  font-family: var(--ud-font-mono);
+  white-space: nowrap;
+}
+
+.cash-cell-nowrap {
+  white-space: nowrap;
+}
+
+.cash-cell-amount {
+  font-family: var(--ud-font-mono);
+  color: var(--ud-yellow);
+  white-space: nowrap;
+}
+
+.cash-table-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cash-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Conti da incassare */
+.cash-unpaid-card .ud-card__body--padded {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cash-unpaid-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cash-unpaid-card__title {
+  margin: 0;
+  font-family: var(--ud-font-mono);
+  font-size: 18px;
+  color: var(--ud-hazard);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cash-unpaid-card__subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ud-text-muted);
+}
+
+.cash-unpaid-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cash-unpaid-item {
+  padding: 12px 14px;
+  border-radius: var(--ud-radius-sm);
+  border: 1px solid var(--ud-hazard);
+  background: var(--ud-black-raised);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cash-unpaid-item__info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cash-unpaid-item__primary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.cash-unpaid-item__station {
+  font-family: var(--ud-font-mono);
+  font-size: 18px;
+  color: var(--ud-text);
+  letter-spacing: 0.04em;
+}
+
+.cash-unpaid-item__amount {
+  font-family: var(--ud-font-mono);
+  font-size: 22px;
+  color: var(--ud-yellow);
+}
+
+.cash-unpaid-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ud-text-muted);
+}
+
+.cash-unpaid-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Storico e filtri */
+.cash-export-link {
+  text-decoration: none;
+}
+
+.cash-history-card .ud-card__body--padded {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cash-filters-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cash-filters-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cash-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ud-green-dim);
+}
+
+.cash-pagination__info {
+  font-family: var(--ud-font-mono);
+  font-size: 13px;
+  color: var(--ud-text-muted);
+}
+
+.cash-pagination__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Stati vuoti / errori / caricamento */
+.cash-empty-copy {
+  margin: 0;
+  color: var(--ud-text-muted);
+  font-size: 14px;
+}
+
+.cash-state-message {
+  margin: 0;
+  padding: 20px;
+  background: var(--ud-black);
+  border: 2px solid var(--ud-green-dim);
+  border-radius: var(--ud-radius);
+  color: var(--ud-text-muted);
+  text-align: center;
+}
+
+.cash-error-box {
+  padding: 16px;
+  background: var(--ud-black);
+  border: 2px solid var(--ud-hazard);
+  border-radius: var(--ud-radius);
+  color: var(--ud-hazard);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cash-error-box p {
+  margin: 0;
+}
+
+.cash-inline-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--ud-radius-sm);
+  border: 1px solid var(--ud-hazard);
+  color: var(--ud-hazard);
+  font-size: 14px;
+}
+
+.cash-inline-feedback {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--ud-radius-sm);
+  border: 1px solid var(--ud-green-accent);
+  color: var(--ud-green-phosphor);
+  font-size: 14px;
+}
+
+/* Modale dettaglio sessione */
+.cash-modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cash-modal-copy {
+  margin: 0;
+  color: var(--ud-text);
+  font-size: 15px;
+}
+
+.cash-detail-amount-box {
+  padding: 16px;
+  border-radius: var(--ud-radius-sm);
+  border: 2px solid var(--ud-yellow);
+  background: var(--ud-black-raised);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.cash-detail-amount-box__label {
+  font-family: var(--ud-font-mono);
+  font-size: 13px;
+  color: var(--ud-text-muted);
+  letter-spacing: 0.08em;
+}
+
+.cash-detail-amount-box__value {
+  font-family: var(--ud-font-mono);
+  font-size: 36px;
+  color: var(--ud-yellow);
+  line-height: 1;
+}
+
+.cash-detail-amount-box__badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cash-detail-paid-info {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ud-green-phosphor);
+}
+
+.cash-detail-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border-radius: var(--ud-radius-sm);
+  background: var(--ud-black-raised);
+  border: 1px solid var(--ud-green-dim);
+}
+
+.cash-detail-grid dt {
+  font-size: 12px;
+  color: var(--ud-text-muted);
+  font-family: var(--ud-font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.cash-detail-grid dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--ud-text);
+  font-family: var(--ud-font-mono);
+}
+
+.cash-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cash-detail-section__title {
+  margin: 0;
+  font-family: var(--ud-font-mono);
+  font-size: 13px;
+  color: var(--ud-text-muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cash-gaps-list,
+.cash-adjustments-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cash-gaps-item {
+  padding: 12px;
+  border-radius: var(--ud-radius-sm);
+  border: 1px solid var(--ud-hazard);
+  background: var(--ud-black-raised);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cash-gaps-item__info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.cash-gaps-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cash-adjustment-item {
+  padding: 12px;
+  border-radius: var(--ud-radius-sm);
+  border: 1px solid var(--ud-green-dim);
+  background: var(--ud-black-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cash-adjustment-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--ud-font-mono);
+  font-size: 12px;
+  color: var(--ud-text-muted);
+}
+
+.cash-adjustment-item__reason {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ud-text);
+}
+
+.cash-adjustment-item__details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-family: var(--ud-font-mono);
+  font-size: 12px;
+  color: var(--ud-yellow);
+}
+
+.cash-adjust-section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.cash-adjust-form {
+  width: 100%;
+  padding: 14px;
+  border-radius: var(--ud-radius-sm);
+  border: 1px solid var(--ud-green-dim);
+  background: var(--ud-black-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cash-adjust-form__dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cash-adjust-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* Responsive tablet e telefono (360 px) */
+@media (max-width: 960px) {
+  .cash-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cash-filters-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .cash-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cash-filters-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cash-adjust-form__dates {
+    grid-template-columns: 1fr;
+  }
+}

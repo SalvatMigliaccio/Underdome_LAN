@@ -2,25 +2,45 @@ using System.Net;
 
 namespace Underdome.Tools.FakeAgent;
 
-/// <summary>Argomenti della riga di comando dell'agente simulato.</summary>
-internal sealed record FakeAgentOptions(Uri Server, string Code, string MacAddress, bool TrustDevelopmentCertificate, string? CaFile)
+/// <summary>Argomenti della riga di comando dell'agente simulato (piani 010 e 021).</summary>
+// Req: SC-13, NF-09
+internal sealed record FakeAgentOptions(
+    Uri Server,
+    string? Code,
+    string MacAddress,
+    bool TrustDevelopmentCertificate,
+    string? CaFile,
+    string? TokenFile = null,
+    bool AutoCleanup = true,
+    bool Interactive = true)
 {
-    public const string AgentVersion = "fake-agent-0.1";
+    public const string AgentVersion = "fake-agent-0.2";
 
     public const string Usage = """
-        Uso: Underdome.FakeAgent --server https://localhost:5443 --code XXXX-XXXX [--mac 02-00-00-00-00-01]
+        Uso: Underdome.FakeAgent --server https://localhost:5443 (--code XXXX-XXXX | --token-file <percorso>)
+                                 [--mac 02-00-00-00-00-01] [--auto-cleanup true|false] [--no-interactive]
                                  [--trust-dev-certificate | --ca <root.cer>]
+          --code <codice>          codice monouso di registrazione; se abbinato a --token-file salva il token cifrato DPAPI
+          --token-file <percorso>  solo sviluppo: legge/salva il token cifrato DPAPI CurrentUser (mai in chiaro)
+          --auto-cleanup <bool>    true (predefinito): completa automaticamente la pulizia dopo 2 s; false: manuale (clean-ok/clean-fail)
+          --no-auto-cleanup        equivalente a --auto-cleanup false
+          --no-interactive         modalita' non interattiva (non legge stdin, adatta a esecuzione in background)
           --trust-dev-certificate  solo sviluppo: accetta il certificato di sviluppo, solo con server localhost/loopback
           --ca <root.cer>          accetta solo certificati firmati da questa CA (come l'agente vero)
         """;
 
     public static FakeAgentOptions Parse(string[] args)
     {
+        ArgumentNullException.ThrowIfNull(args);
         Uri? server = null;
         string? code = null;
         var mac = "02-00-00-00-00-01";
         var trustDev = false;
         string? ca = null;
+        string? tokenFile = null;
+        var autoCleanup = true;
+        var interactive = true;
+
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -35,24 +55,69 @@ internal sealed record FakeAgentOptions(Uri Server, string Code, string MacAddre
                     break;
                 case "--code":
                     code = Next(args, ref i);
+                    if (string.IsNullOrWhiteSpace(code))
+                    {
+                        throw new ArgumentException("Il valore di --code non puo' essere vuoto.");
+                    }
+
                     break;
                 case "--mac":
                     mac = Next(args, ref i);
+                    if (string.IsNullOrWhiteSpace(mac))
+                    {
+                        throw new ArgumentException("Il valore di --mac non puo' essere vuoto.");
+                    }
+
                     break;
                 case "--trust-dev-certificate":
                     trustDev = true;
                     break;
                 case "--ca":
                     ca = Next(args, ref i);
+                    if (string.IsNullOrWhiteSpace(ca))
+                    {
+                        throw new ArgumentException("Il valore di --ca non puo' essere vuoto.");
+                    }
+
+                    break;
+                case "--token-file":
+                    tokenFile = Next(args, ref i);
+                    if (string.IsNullOrWhiteSpace(tokenFile))
+                    {
+                        throw new ArgumentException("Il valore di --token-file non puo' essere vuoto.");
+                    }
+
+                    break;
+                case "--auto-cleanup":
+                    var rawAuto = Next(args, ref i);
+                    if (!bool.TryParse(rawAuto, out autoCleanup))
+                    {
+                        throw new ArgumentException($"Valore --auto-cleanup non valido (atteso true o false): {rawAuto}");
+                    }
+
+                    break;
+                case "--no-auto-cleanup":
+                    autoCleanup = false;
+                    break;
+                case "--no-interactive":
+                    interactive = false;
+                    break;
+                case "--interactive":
+                    interactive = true;
                     break;
                 default:
                     throw new ArgumentException($"Argomento sconosciuto: {args[i]}");
             }
         }
 
-        if (server is null || string.IsNullOrWhiteSpace(code))
+        if (server is null)
         {
-            throw new ArgumentException("Servono --server e --code.");
+            throw new ArgumentException("Serve --server.");
+        }
+
+        if (string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(tokenFile))
+        {
+            throw new ArgumentException("Serve --code oppure --token-file.");
         }
 
         if (server.Scheme != Uri.UriSchemeHttps)
@@ -70,7 +135,7 @@ internal sealed record FakeAgentOptions(Uri Server, string Code, string MacAddre
             throw new ArgumentException("--trust-dev-certificate e' ammesso solo con un server localhost/loopback.");
         }
 
-        return new FakeAgentOptions(server, code, mac, trustDev, ca);
+        return new FakeAgentOptions(server, code, mac, trustDev, ca, tokenFile, autoCleanup, interactive);
     }
 
     public static bool IsLoopback(Uri server)

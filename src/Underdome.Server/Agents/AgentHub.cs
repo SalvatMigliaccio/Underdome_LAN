@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Underdome.Contracts.Agents;
 using Underdome.Domain.Stations;
 using Underdome.Server.Agents.Ingestion;
+using Underdome.Server.Catalog;
 using Underdome.Server.Commands;
 using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
@@ -36,6 +37,8 @@ public sealed class AgentHub : Hub<IAgentClient>
     private readonly ICommandService _commands;
     private readonly IAgentEventIngestionService _eventIngestion;
     private readonly IAgentAlertIngestionService _alertIngestion;
+    private readonly ICatalogService _catalog;
+    private readonly IStationConfigBuilder _configBuilder;
     private readonly AgentOptions _options;
     private readonly TimeProvider _time;
     private readonly ILogger<AgentHub> _logger;
@@ -52,6 +55,8 @@ public sealed class AgentHub : Hub<IAgentClient>
         ICommandService commands,
         IAgentEventIngestionService eventIngestion,
         IAgentAlertIngestionService alertIngestion,
+        ICatalogService catalog,
+        IStationConfigBuilder configBuilder,
         IOptions<AgentOptions> options,
         TimeProvider time,
         ILogger<AgentHub> logger,
@@ -68,6 +73,8 @@ public sealed class AgentHub : Hub<IAgentClient>
         _commands = commands;
         _eventIngestion = eventIngestion;
         _alertIngestion = alertIngestion;
+        _catalog = catalog;
+        _configBuilder = configBuilder;
         _options = options.Value;
         _time = time;
         _logger = logger;
@@ -217,7 +224,8 @@ public sealed class AgentHub : Hub<IAgentClient>
             }
         }
 
-        var config = await BuildConfigAsync(station.ProfileId, station.Number, station.DisplayName, now).ConfigureAwait(false);
+        var config = await _configBuilder.BuildAsync(stationId, station.ProfileId, station.Number, station.DisplayName, now)
+            .ConfigureAwait(false);
         var catalogVersion = await _settings.GetIntAsync(SettingKeys.CatalogVersion).ConfigureAwait(false);
 
         var wakeDuration = _presence.MarkOnline(stationId, now);
@@ -332,26 +340,22 @@ public sealed class AgentHub : Hub<IAgentClient>
         await _alertIngestion.ReportAlertAsync(StationId, alert, Context.ConnectionAborted).ConfigureAwait(false);
     }
 
-    /// <summary>Elenco delle voci installate: M3/M4.</summary>
-    public Task ReportInstalled(InstalledItems items)
+    /// <summary>Stato di installazione delle voci del catalogo sulla postazione (piano 019, par. 5.5; FE-10, SC-13).</summary>
+    // Req: FE-10, SC-13
+    public async Task ReportInstalled(InstalledItems items)
     {
         RequireHello(nameof(ReportInstalled));
-        throw new HubException(AgentProtocol.Errors.NotImplemented);
-    }
+        if (items is null || items.Items is null)
+        {
+            throw Reject(nameof(ReportInstalled), AgentProtocol.Errors.Malformed);
+        }
 
-    private async Task<StationConfig> BuildConfigAsync(Guid profileId, int number, string displayName, DateTimeOffset now)
-    {
-        var stationId = StationId;
-        var rate = await _db.StationRates.AsNoTracking()
-            .Where(r => r.StationId == stationId && r.EffectiveFrom <= now)
-            .OrderByDescending(r => r.EffectiveFrom)
-            .Select(r => (long?)r.CentsPerHour)
-            .FirstOrDefaultAsync()
-            .ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"TR-01: nessuna tariffa in vigore per la postazione {number}.");
-        var profile = await _db.StationProfiles.AsNoTracking().SingleAsync(p => p.Id == profileId).ConfigureAwait(false);
-        var minimum = await _settings.GetIntAsync(SettingKeys.BillingMinimumMinutes).ConfigureAwait(false);
-        return new StationConfig(number, displayName, profile.Name, profile.OverlayCombo, rate, minimum, _options.HeartbeatIntervalSeconds);
+        if (items.Items.Count > CatalogService.MaxReportedInstalledItems)
+        {
+            throw Reject(nameof(ReportInstalled), AgentProtocol.Errors.BatchTooLarge);
+        }
+
+        await _catalog.ReportInstalledAsync(StationId, items.Items, Context.ConnectionAborted).ConfigureAwait(false);
     }
 
     private void RequireHello(string method)

@@ -82,7 +82,11 @@ Casi obbligatori di `billing-rules`: `parseEuroToCents` (condiviso con `025`) ga
 
 ## 10. Stato
 
-`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+`implementato, in attesa di qa-engineer` (2026-12-12).
+
+**Verifica `qa-engineer` (2026-12-12): esito verificato.** Allineamento 1:1 con gli endpoint di `016`, `017`, `020` e con `WakeDaysOfWeek.cs` (bitmask `62` = Lun–Ven), tutti i criteri 1–7 passati, zero colori letterali/inline styles/emoji/stringhe fuori da `i18n/it.ts`; aggiunti 8 test indipendenti in `web/panel/src/features/settings/qa-settings.test.tsx`; suite `web/` verde (**255/255** test Vitest, 0 errori).
+
+**Stato finale: `chiuso` (2026-12-12).** Verificato da `qa-engineer`; non richiede `security-reviewer` dedicato (Q37). Collaudo visivo/touch sul tablet Surface Pro 5 da eseguire con l'utente.
 
 ## Domande decise
 

@@ -12,6 +12,7 @@ export interface AuthContextValue {
   login: (operatorId: string, pin: string) => Promise<void>;
   lock: (reason?: 'inactivity' | 'manual') => Promise<void>;
   clearLockReason: () => void;
+  setInactivityMinutes?: (minutes: number) => void;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

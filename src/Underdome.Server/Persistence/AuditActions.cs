@@ -141,4 +141,43 @@ public static class AuditActions
 
     /// <summary>Buco temporale di sessione risolto dal gestore (piano 018, TR-06, NF-06).</summary>
     public const string SessionGapResolved = "SessionGapResolved";
+
+    /// <summary>Nuova voce del catalogo creata (piano 019, PN-10, NF-06).</summary>
+    public const string CatalogItemCreated = "CatalogItemCreated";
+
+    /// <summary>Voce del catalogo aggiornata (piano 019, PN-10, NF-06).</summary>
+    public const string CatalogItemUpdated = "CatalogItemUpdated";
+
+    /// <summary>Voce del catalogo disabilitata (soft-delete Q50) con rimozione assegnazioni (piano 019, PN-10, NF-06).</summary>
+    public const string CatalogItemDeleted = "CatalogItemDeleted";
+
+    /// <summary>Ordine delle voci del catalogo aggiornato (piano 019, PN-10, NF-06).</summary>
+    public const string CatalogOrderUpdated = "CatalogOrderUpdated";
+
+    /// <summary>Assegnazioni postazioni di una voce del catalogo aggiornate (piano 019, PN-10, NF-06).</summary>
+    public const string CatalogAssignmentsUpdated = "CatalogAssignmentsUpdated";
+
+    /// <summary>Immagine copertina o logo caricata nello storage media (piano 019, PN-10, FE-11, NF-06).</summary>
+    public const string MediaUploaded = "MediaUploaded";
+
+    /// <summary>Nuova tariffa oraria registrata per una postazione (piano 020, PN-12, TR-01, NF-06).</summary>
+    public const string StationRateUpdated = "StationRateUpdated";
+
+    /// <summary>Profilo (e opzionalmente nome visualizzato) assegnato a una postazione (piano 020, PN-13, NF-06).</summary>
+    public const string StationProfileAssigned = "StationProfileAssigned";
+
+    /// <summary>Profilo di postazione aggiornato (piano 020, PN-13, FE-07, FE-08, NF-06).</summary>
+    public const string StationProfileUpdated = "StationProfileUpdated";
+
+    /// <summary>Impostazioni generali del server aggiornate dal pannello (piano 020, NF-09, TR-02, D-23, NF-06).</summary>
+    public const string SettingsUpdated = "SettingsUpdated";
+
+    /// <summary>Nuova sveglia programmata Wake-on-LAN creata (piano 020, WL-02, NF-06).</summary>
+    public const string WakeScheduleCreated = "WakeScheduleCreated";
+
+    /// <summary>Sveglia programmata Wake-on-LAN aggiornata (piano 020, WL-02, NF-06).</summary>
+    public const string WakeScheduleUpdated = "WakeScheduleUpdated";
+
+    /// <summary>Sveglia programmata Wake-on-LAN eliminata (piano 020, WL-02, NF-06).</summary>
+    public const string WakeScheduleDeleted = "WakeScheduleDeleted";
 }

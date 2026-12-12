@@ -1,34 +1,268 @@
-#Requires -Version 7.4
+﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
-  Avvia l'ambiente di sviluppo: server, pannello e frontend della postazione (D-03, Q24).
+  Avvia l'ambiente di sviluppo locale: server, pannello, frontend postazione e FakeAgent (D-03, Q24, Q52, piano 028).
 .DESCRIPTION
   Per ogni componente scelto apre una finestra PowerShell separata (si chiudono una per una):
-    - Server: dotnet watch su src/Underdome.Server (porta da appsettings.Development.json);
-    - Panel:  vite dev del pacchetto @underdome/panel;
-    - Client: vite dev del pacchetto @underdome/client-ui.
-  Nessuna porta è scritta qui (NF-09): gli URL li mostrano dotnet e Vite nelle loro finestre.
-  Avvia solo processi di sviluppo nella sessione dell'utente; con -WhatIf non avvia nulla.
+    - Server:    dotnet watch su src/Underdome.Server (URL da appsettings.Development.json);
+    - Panel:     vite dev del pacchetto @underdome/panel (porta da web/panel/vite.config.ts);
+    - Client:    vite dev del pacchetto @underdome/client-ui;
+    - PanelTest: avvia Server + Panel, verifica/crea un operatore Admin di sviluppo (-EnsureAdmin
+                 attivo per default, disattivabile con -EnsureAdmin:$false) e può lanciare uno o
+                 più FakeAgent interattivi (-FakeAgents).
+  Nessuna porta, nessun PIN e nessun percorso con lettera di unità è scritto qui (NF-09, SC-14):
+  gli URL vengono letti dai file di configurazione dei progetti.
+  Avvia solo processi di sviluppo nella sessione dell'utente; con -WhatIf non avvia nulla, non
+  esegue richieste di rete e non legge da console.
   Non usa Use-RepoTempDirectory (piano 004, §11): i processi avviati vivono più a lungo dello
-  script, quindi non c'è un momento sicuro per svuotare .tmp né per ripristinare TEMP; il server
-  di sviluppo scrive i suoi dati nella cartella dati configurata, non nei temporanei.
+  script, quindi non c'è un momento sicuro per svuotare .tmp né per ripristinare TEMP.
 .PARAMETER Only
-  All (predefinito), Server, Panel o Client.
+  All (predefinito), Server, Panel, Client o PanelTest.
+.PARAMETER FakeAgents
+  Numeri di postazione (1..99, senza duplicati) per cui avviare finestre interattive di
+  tools/Underdome.FakeAgent con cache token DPAPI CurrentUser in %LOCALAPPDATA%\Underdome\FakeAgent.Dev.
+.PARAMETER EnsureAdmin
+  Verifica con 'admin operators' che esista almeno un operatore Admin attivo; se manca, chiede
+  nome e PIN in modo nascosto (-AsSecureString) e lo passa solo su stdin (--pin-stdin).
+  Attivo automaticamente con -Only PanelTest (disattivabile con -EnsureAdmin:$false).
+.PARAMETER NoAutoCleanup
+  Passa --no-auto-cleanup ai FakeAgent avviati, per testare manualmente clean-ok / clean-fail.
+.PARAMETER HealthTimeoutSeconds
+  Tempo massimo di attesa di /health sul server HTTPS prima di invocare la CLI admin o FakeAgent (predefinito 45 s).
 .EXAMPLE
   ./scripts/dev.ps1
 .EXAMPLE
   ./scripts/dev.ps1 -Only Panel
 .EXAMPLE
-  ./scripts/dev.ps1 -WhatIf
+  ./scripts/dev.ps1 -Only PanelTest -FakeAgents 1,2,7
+.EXAMPLE
+  ./scripts/dev.ps1 -Only PanelTest -FakeAgents 1,2,7 -WhatIf
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [ValidateSet('All', 'Server', 'Panel', 'Client')][string]$Only = 'All'
+    [ValidateSet('All', 'Server', 'Panel', 'Client', 'PanelTest')][string]$Only = 'All',
+    [ValidateRange(1, 99)][int[]]$FakeAgents = @(),
+    [switch]$EnsureAdmin,
+    [switch]$NoAutoCleanup,
+    [ValidateRange(5, 300)][int]$HealthTimeoutSeconds = 45
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-. (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath 'common.ps1')
+
+function Get-DevServerUrl {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$RepoRoot)
+
+    $settingsPath = Join-Path -Path $RepoRoot -ChildPath 'src/Underdome.Server/appsettings.Development.json'
+    if (-not (Test-Path -LiteralPath $settingsPath)) {
+        throw "File di configurazione non trovato: '$settingsPath'."
+    }
+    $config = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+    $url = [string]$config.Kestrel.Endpoints.Https.Url
+    if ([string]::IsNullOrWhiteSpace($url)) {
+        throw "Kestrel:Endpoints:Https:Url non configurato in '$settingsPath'."
+    }
+    $url.TrimEnd('/')
+}
+
+function Get-DevPanelUrl {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$RepoRoot)
+
+    $viteConfigPath = Join-Path -Path $RepoRoot -ChildPath 'web/panel/vite.config.ts'
+    if (-not (Test-Path -LiteralPath $viteConfigPath)) {
+        return ''
+    }
+    $content = Get-Content -LiteralPath $viteConfigPath -Raw
+    if ($content -match '(?m)^\s*port:\s*(\d+)') {
+        return "http://localhost:$($Matches[1])"
+    }
+    ''
+}
+
+function Format-SingleQuotedArgument {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$Value)
+
+    "'" + ($Value -replace "'", "''") + "'"
+}
+
+function Wait-ServerHealth {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ServerUrl,
+        [Parameter(Mandatory)][int]$TimeoutSeconds
+    )
+
+    $serverUri = [uri]$ServerUrl
+    if (-not $serverUri.IsLoopback) {
+        throw "L'attesa di readiness con certificato dev è consentita solo su localhost/loopback (ricevuto: $ServerUrl)."
+    }
+
+    $healthUrl = "$ServerUrl/health"
+    Write-Host "Attesa readiness del server su $healthUrl (timeout ${TimeoutSeconds}s)..." -ForegroundColor Cyan
+    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($stopwatch.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        try {
+            $response = Invoke-WebRequest -Uri $healthUrl -Method Get -SkipCertificateCheck -TimeoutSec 3 -ErrorAction Stop
+            if ($response.StatusCode -eq 200) {
+                Write-Host "Server pronto su $ServerUrl." -ForegroundColor Green
+                return
+            }
+        }
+        catch {
+            Write-Verbose "Server non ancora pronto: $($_.Exception.Message)"
+        }
+        Start-Sleep -Seconds 1
+    }
+
+    throw "Il server non ha risposto su $healthUrl entro ${TimeoutSeconds}s. Controlla la finestra 'Underdome dev - Server' e verifica di aver eseguito 'dotnet dev-certs https --trust'."
+}
+
+function Invoke-ServerAdminCli {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][string]$RepoRoot,
+        [Parameter(Mandatory)][string[]]$AdminArguments,
+        [securestring]$StdinSecret
+    )
+
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $startInfo.FileName = 'dotnet'
+    $startInfo.WorkingDirectory = $RepoRoot
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.RedirectStandardInput = ($null -ne $StdinSecret)
+    $startInfo.CreateNoWindow = $true
+
+    $startInfo.ArgumentList.Add('run')
+    $startInfo.ArgumentList.Add('--project')
+    $startInfo.ArgumentList.Add('src/Underdome.Server')
+    $startInfo.ArgumentList.Add('--no-build')
+    $startInfo.ArgumentList.Add('--')
+    $startInfo.ArgumentList.Add('admin')
+    foreach ($arg in $AdminArguments) {
+        $startInfo.ArgumentList.Add($arg)
+    }
+
+    $process = [System.Diagnostics.Process]::new()
+    $process.StartInfo = $startInfo
+    try {
+        $null = $process.Start()
+        if ($null -ne $StdinSecret) {
+            $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($StdinSecret)
+            try {
+                $plain = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+                $process.StandardInput.WriteLine($plain)
+                $process.StandardInput.Flush()
+                $process.StandardInput.Close()
+            }
+            finally {
+                [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+            }
+        }
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        $process.WaitForExit()
+        [pscustomobject]@{
+            ExitCode = $process.ExitCode
+            StdOut   = $stdoutTask.GetAwaiter().GetResult()
+            StdErr   = $stderrTask.GetAwaiter().GetResult()
+        }
+    }
+    finally {
+        $process.Dispose()
+    }
+}
+
+function Test-SecurePin {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][securestring]$Pin,
+        [Parameter(Mandatory)][securestring]$Confirmation
+    )
+
+    $pinBstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($Pin)
+    $confirmBstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($Confirmation)
+    try {
+        $pinText = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($pinBstr)
+        $confirmText = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($confirmBstr)
+        if ($pinText -cne $confirmText) {
+            Write-Warning 'I due PIN non coincidono.'
+            return $false
+        }
+        if ($pinText -notmatch '^\d{6,8}$') {
+            Write-Warning 'Il PIN deve essere composto da 6 a 8 cifre.'
+            return $false
+        }
+        return $true
+    }
+    finally {
+        [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pinBstr)
+        [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($confirmBstr)
+    }
+}
+
+function Invoke-EnsureAdminOperator {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot)
+
+    $listResult = Invoke-ServerAdminCli -RepoRoot $RepoRoot -AdminArguments @('operators')
+    if ($listResult.ExitCode -ne 0) {
+        throw "Impossibile verificare gli operatori esistenti (codice $($listResult.ExitCode)): $($listResult.StdErr.Trim())"
+    }
+
+    if ($listResult.StdOut -match '(?m)\bAdmin\s+attivo\b') {
+        Write-Host 'Operatore Admin attivo già presente.' -ForegroundColor DarkGray
+        return
+    }
+
+    Write-Host 'Nessun operatore Admin attivo trovato: creazione guidata del primo Admin di sviluppo.' -ForegroundColor Yellow
+    $rawName = Read-Host -Prompt 'Nome operatore Admin di sviluppo [DevAdmin]'
+    $operatorName = if ([string]::IsNullOrWhiteSpace($rawName)) { 'DevAdmin' } else { $rawName.Trim() }
+
+    $pinSecure = $null
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        $candidate = Read-Host -Prompt 'PIN operatore Admin (6-8 cifre, non visibile)' -AsSecureString
+        $confirmation = Read-Host -Prompt 'Conferma PIN' -AsSecureString
+        if (Test-SecurePin -Pin $candidate -Confirmation $confirmation) {
+            $pinSecure = $candidate
+            break
+        }
+        if ($attempt -eq 3) {
+            throw 'Creazione operatore Admin annullata dopo 3 tentativi non validi.'
+        }
+    }
+
+    $createResult = Invoke-ServerAdminCli -RepoRoot $RepoRoot `
+        -AdminArguments @('create-operator', '--name', $operatorName, '--role', 'Admin', '--pin-stdin') `
+        -StdinSecret $pinSecure
+
+    if ($createResult.ExitCode -ne 0) {
+        throw "Creazione operatore Admin fallita (codice $($createResult.ExitCode)): $($createResult.StdErr.Trim())"
+    }
+    Write-Host $createResult.StdOut.Trim() -ForegroundColor Green
+}
+
+$duplicates = @($FakeAgents | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+if ($duplicates.Count -gt 0) {
+    throw "Numeri di postazione duplicati in -FakeAgents: $($duplicates -join ', ')."
+}
+
+$shouldEnsureAdmin = if ($PSBoundParameters.ContainsKey('EnsureAdmin')) {
+    [bool]$EnsureAdmin
+}
+else {
+    $Only -eq 'PanelTest'
+}
 
 $root = Get-RepoRoot
 $components = [ordered]@{
@@ -36,19 +270,35 @@ $components = [ordered]@{
     Panel  = @{ Tools = @('node', 'npm'); Command = 'npm --prefix web run dev --workspace @underdome/panel' }
     Client = @{ Tools = @('node', 'npm'); Command = 'npm --prefix web run dev --workspace @underdome/client-ui' }
 }
-$selected = if ($Only -eq 'All') { @($components.Keys) } else { @($Only) }
+$selected = switch ($Only) {
+    'All' { @($components.Keys) }
+    'PanelTest' { @('Server', 'Panel') }
+    default { @($Only) }
+}
 
-foreach ($tool in @($selected | ForEach-Object { $components[$_].Tools } | Select-Object -Unique)) {
+$requiredTools = [System.Collections.Generic.List[string]]::new()
+foreach ($name in $selected) {
+    foreach ($tool in $components[$name].Tools) {
+        if (-not $requiredTools.Contains($tool)) {
+            $requiredTools.Add($tool)
+        }
+    }
+}
+if (($shouldEnsureAdmin -or $FakeAgents.Count -gt 0) -and -not $requiredTools.Contains('dotnet')) {
+    $requiredTools.Add('dotnet')
+}
+foreach ($tool in $requiredTools) {
     Assert-Tool -Name $tool
 }
 if (($selected -contains 'Panel' -or $selected -contains 'Client') -and
-    -not (Test-Path -LiteralPath (Join-Path $root 'web/node_modules'))) {
+    -not (Test-Path -LiteralPath (Join-Path -Path $root -ChildPath 'web/node_modules'))) {
     throw 'web/node_modules non esiste: esegui prima ./scripts/build.ps1 (che lancia npm ci).'
 }
 
+$serverUrl = Get-DevServerUrl -RepoRoot $root
+$panelUrl = Get-DevPanelUrl -RepoRoot $root
 $pwshPath = (Get-Process -Id $PID).Path
 $started = [System.Collections.Generic.List[string]]::new()
-
 $reloadPath = '$env:PATH = [Environment]::GetEnvironmentVariable(''Path'',''Machine'') + '';'' + [Environment]::GetEnvironmentVariable(''Path'',''User'')'
 
 foreach ($name in $selected) {
@@ -59,8 +309,83 @@ foreach ($name in $selected) {
     }
 }
 
+$needsServerReady = $shouldEnsureAdmin -or ($FakeAgents.Count -gt 0)
+if ($needsServerReady) {
+    if ($PSCmdlet.ShouldProcess("$serverUrl/health", 'Attesa disponibilità del server HTTPS')) {
+        Wait-ServerHealth -ServerUrl $serverUrl -TimeoutSeconds $HealthTimeoutSeconds
+    }
+}
+
+if ($shouldEnsureAdmin) {
+    if ($PSCmdlet.ShouldProcess('Underdome.Server (admin operators / create-operator)', 'Verifica e bootstrap operatore Admin')) {
+        Invoke-EnsureAdminOperator -RepoRoot $root
+    }
+}
+
+if ($FakeAgents.Count -gt 0) {
+    $localAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    $tokenDir = Join-Path -Path (Join-Path -Path $localAppData -ChildPath 'Underdome') -ChildPath 'FakeAgent.Dev'
+
+    foreach ($stationNumber in $FakeAgents) {
+        $label = "FakeAgent PC $stationNumber"
+        $tokenFile = Join-Path -Path $tokenDir -ChildPath "station-$stationNumber.dpapi"
+        $mac = '02-00-00-00-00-{0:D2}' -f $stationNumber
+
+        if ($PSCmdlet.ShouldProcess($label, 'Avvio in una nuova finestra PowerShell')) {
+            $enrollmentCode = $null
+            if (-not (Test-Path -LiteralPath $tokenFile)) {
+                $codeResult = Invoke-ServerAdminCli -RepoRoot $root -AdminArguments @('enrollment-code', '--station', "$stationNumber")
+                if ($codeResult.ExitCode -eq 5) {
+                    throw "Per registrare per la prima volta la postazione $stationNumber (file '$tokenFile' assente) avvia PowerShell come Amministratore (D-29). Dal secondo avvio il token DPAPI locale viene riutilizzato senza elevazione."
+                }
+                if ($codeResult.ExitCode -ne 0) {
+                    throw "Impossibile generare il codice di registrazione per la postazione $stationNumber (codice $($codeResult.ExitCode)): $($codeResult.StdErr.Trim())"
+                }
+                if ($codeResult.StdOut -match 'codice di registrazione\s+([A-Za-z0-9-]+)') {
+                    $enrollmentCode = $Matches[1]
+                }
+                else {
+                    throw "Output inatteso da 'admin enrollment-code' per la postazione $stationNumber."
+                }
+            }
+
+            $fakeAgentParts = [System.Collections.Generic.List[string]]::new()
+            foreach ($part in @(
+                    'dotnet', 'run', '--project', 'tools/Underdome.FakeAgent', '--',
+                    '--server', (Format-SingleQuotedArgument -Value $serverUrl),
+                    '--mac', (Format-SingleQuotedArgument -Value $mac),
+                    '--trust-dev-certificate',
+                    '--token-file', (Format-SingleQuotedArgument -Value $tokenFile)
+                )) {
+                $fakeAgentParts.Add($part)
+            }
+            if ($null -ne $enrollmentCode) {
+                $fakeAgentParts.Add('--code')
+                $fakeAgentParts.Add((Format-SingleQuotedArgument -Value $enrollmentCode))
+            }
+            if ($NoAutoCleanup) {
+                $fakeAgentParts.Add('--no-auto-cleanup')
+            }
+
+            $fakeAgentCmd = $fakeAgentParts -join ' '
+            $windowCommand = "$reloadPath; `$Host.UI.RawUI.WindowTitle = 'Underdome dev - $label'; $fakeAgentCmd"
+            Start-Process -FilePath $pwshPath -WorkingDirectory $root -ArgumentList @('-NoExit', '-Command', $windowCommand)
+            $started.Add($label)
+        }
+    }
+}
+
 if ($started.Count -gt 0) {
-    Write-Host "Avviati: $($started -join ', '). Gli URL sono nelle rispettive finestre." -ForegroundColor Green
+    Write-Host "Avviati: $($started -join ', ')." -ForegroundColor Green
+    if ($started -contains 'Server') {
+        Write-Host "  Server HTTPS: $serverUrl" -ForegroundColor Cyan
+    }
+    if ($started -contains 'Panel' -and -not [string]::IsNullOrWhiteSpace($panelUrl)) {
+        Write-Host "  Pannello dev: $panelUrl" -ForegroundColor Cyan
+    }
+    if ($FakeAgents.Count -gt 0) {
+        Write-Host '  Comandi FakeAgent: req | game [nome] | stop | staff [nota] | gap <min> | end | clean-ok | clean-fail | status | catalog | help | quit' -ForegroundColor DarkCyan
+    }
 }
 else {
     Write-Host 'Nessun componente avviato.'

@@ -143,7 +143,13 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 10. Stato
 
-`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+`implementato, correzioni security-reviewer applicate (in attesa di ri-verifica)` (2026-12-12). Applicate tutte e 5 le correzioni di sicurezza (hardening `LaunchCommand` percorsi Windows/ADS/argomenti inline/eseguibili vietati, hardening URI protocollo + divieto `LaunchArguments` su URI, anti-sovrapposizione `Catalog:MediaDirectory` all'avvio, filtro assegnazioni su `ReportInstalled`/`InstalledCount`, controllo `IHDR` 33 byte/`chunkLength == 13` e `ReparsePoint`).
+
+**Verifica `qa-engineer` (2026-12-12): esito verificato.** Tutti i criteri 1–8 passati (7 casi QA indipendenti in `QaCatalogMediaTests.cs`, 66/66 test Catalog/Media/ImageInspector verdi, migrazione `AddCatalogAndMedia` verificata con backup `VACUUM INTO`, prova negativa Release `Catalog__MaxMediaBytes=0` → EventId `1002`, `EXIT_CODE=3`).
+
+**Revisione dedicata `security-reviewer` (2026-12-12, Q37): esito approvato.** Tutte e 5 le correzioni confermate senza rilievi residui.
+
+**Stato finale: `chiuso` (2026-12-12).** Verificato da `qa-engineer` e approvato da `security-reviewer`.
 
 ## Domande decise
 

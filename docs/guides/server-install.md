@@ -2,7 +2,7 @@
 
 Guida manuale della M2 (Q12): lo script di installazione arriva in Fase 2 (NF-08). I passi si eseguono **solo sul tablet, dall'utente** (o da Max con l'utente), mai sul PC di sviluppo (`CLAUDE.md`, "Cose che puoi fare solo con l'utente"). PowerShell 7 **come amministratore**, salvo dove indicato.
 
-Piani che estendono questa guida: 008 (certificato e DPAPI), 010 (registrazione agenti e CLI admin), 014 (Wake-on-LAN), 015 (backup), 016 (operatori del pannello, PIN e `<dati>\keys\`). Requisiti: SV-01, SV-04, SV-05, SC-13, SC-14, PN-14, MN-03.
+Piani che estendono questa guida: 008 (certificato e DPAPI), 010 (registrazione agenti e CLI admin), 014 (Wake-on-LAN), 015 (backup), 016 (operatori del pannello, PIN e `<dati>\keys\`), 019 (catalogo giochi e storage media `<dati>\media\`), 020 (serving SPA del pannello e CSP). Requisiti: SV-01, SV-04, SV-05, SC-13, SC-14, PN-10, PN-12, PN-13, PN-14, FE-11, MN-03.
 
 | Valore | Predefinito | Dove si cambia |
 | --- | --- | --- |
@@ -33,6 +33,8 @@ Piani che estendono questa guida: 008 (certificato e DPAPI), 010 (registrazione 
 | PIN operatore: lunghezza / iterazioni PBKDF2-SHA256 | 6–8 cifre / 600 000 iterazioni (minimo 100 000) | `Panel:Auth:MinPinLength`, `MaxPinLength`, `Pbkdf2Iterations` |
 | Blocco login operatore: tentativi / passi progressivi | 5 errori / `[1, 5, 15, 60]` minuti | `Panel:Auth:MaxFailedAttempts`, `Panel:Auth:LockoutMinutesSteps` |
 | Limite di frequenza login operatore: per IP / globale / finestra | 10 per IP / 30 globali ogni 60 s | `Panel:Auth:LoginRateLimit:PermitLimit`, `GlobalPermitLimit`, `WindowSeconds` |
+| Catalogo media (copertine e loghi, Q49): cartella / dimensione massima / lato massimo | `media` (dentro la cartella dei dati, coerente con `Backup:MediaDirectory`) / 5 MB (`5242880` byte) / `4096` px | `Catalog:MediaDirectory`, `Catalog:MaxMediaBytes`, `Catalog:MaxImageDimensionPx` |
+| Serving SPA del pannello (Q51): attivo / cartella del bundle `web/panel/dist` | `true` / `panel` (relativa alla cartella dell'eseguibile; se la cartella non esiste l'avvio prosegue senza SPA) | `Panel:ServeStaticPanel`, `Panel:StaticRoot` |
 
 Il server **non parte** se trova un endpoint `http://`, nessun endpoint in `Kestrel:Endpoints`, oppure `urls`, `ASPNETCORE_URLS`, `DOTNET_URLS`, `ASPNETCORE_HTTP_PORTS`/`HTTPS_PORTS` valorizzati (SC-13). Non usa User Secrets: i segreti stanno cifrati con DPAPI (MN-03, piano 008).
 
@@ -428,3 +430,5 @@ $server = "C:\Program Files\Underdome\Server\Underdome.Server.exe"
 
 - L'hub SignalR del pannello è esposto su `/hubs/panel` (solo HTTPS con cookie di sessione operatore; trasporti WebSockets e ServerSentEvents; nessun metodo mutativo sull'hub).
 - La chiave `Sessions:HourlyAlertCheckSeconds` in `appsettings.json` (predefinito `60`, ammesso `1..3600`, validata all'avvio con EventId `1002` / codice `3`) regola la frequenza del monitor `SessionHourlyMonitor`, che emette un avviso `SessionHourly` per ogni ora intera di tempo effettivo fatturabile compiuta (escludendo attesa pre-gioco e pause) solo se l'impostazione in database `Alerts.SessionHourly` è `true`.
+- Il server serve la SPA del pannello (`web/panel/dist`) dalla cartella configurata in `Panel:StaticRoot` (validata all'avvio con EventId `1002` / codice `3` quando `Panel:ServeStaticPanel` è `true`; se la cartella non esiste su disco il server registra un evento `Information` e si avvia comunque). Il fallback su `index.html` (`Cache-Control: no-cache`) vale solo per le rotte client `GET`/`HEAD`, mai su `/api/*`, `/hubs/*`, `/agent/*`, `/health` né su path con estensione file; gli asset in `/assets/*` vengono serviti con `Cache-Control: public, max-age=31536000, immutable`.
+- Tutte le risposte HTTP includono gli header di sicurezza `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()` e una Content-Security-Policy rigorosa senza `'unsafe-inline'` (`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`; gli endpoint `/api/media/*` mantengono `default-src 'none'`).

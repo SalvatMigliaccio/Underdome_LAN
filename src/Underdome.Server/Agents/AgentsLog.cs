@@ -68,6 +68,10 @@ internal static partial class AgentsLog
         Message = "Postazione {StationNumber}: messaggio {Method} rifiutato ({Error}).")]
     public static partial void MessageRejected(ILogger logger, int stationNumber, string method, string error);
 
+    [LoggerMessage(EventId = 1066, EventName = "AgentConfigNotificationFailed", Level = LogLevel.Warning,
+        Message = "Invio di ConfigChanged alla postazione {StationId} non riuscito.")]
+    public static partial void ConfigNotificationFailed(ILogger logger, Guid stationId, Exception exception);
+
     // EventId 1350-1370: ricezione eventi, segnalazioni e riconciliazione (piano 013).
     [LoggerMessage(EventId = 1350, EventName = "AgentEventBatchTooLarge", Level = LogLevel.Warning,
         Message = "Postazione {StationNumber}: lotto di {Count} eventi oltre il limite di {MaxEventsPerBatch} (SC-13).")]

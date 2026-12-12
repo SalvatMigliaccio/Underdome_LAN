@@ -405,8 +405,220 @@ export interface DailyReportView {
   unpaidSessions: BillView[];
 }
 
+export interface SessionSummaryView {
+  sessionId: string;
+  stationId: string;
+  stationNumber: number;
+  stationDisplayName: string;
+  status: SessionStatus;
+  openedAt: string;
+  timeStartedAt: string | null;
+  closedAt: string | null;
+  effectiveSeconds: number;
+  billedSeconds: number;
+  minimumApplied: boolean;
+  pausedSeconds: number;
+  rateCentsPerHour: number;
+  minimumMinutes: number;
+  amountCents: number;
+  paymentStatus: PaymentStatus;
+  paidAt: string | null;
+  unresolvedGaps: number;
+  isOverridden: boolean;
+  hasAdjustments: boolean;
+}
+
+export interface PagedSessionsView {
+  items: SessionSummaryView[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+}
+
 export interface AlertAckResponse {
   id: string;
   acknowledgedBy: string | null;
   acknowledgedAt: string;
+}
+
+// Contratti REST per catalogo applicazioni e media (piano 019; PN-10, FE-11).
+
+export const CatalogItemKind = {
+  Game: 0,
+  Launcher: 1,
+  App: 2,
+} as const;
+export type CatalogItemKind = (typeof CatalogItemKind)[keyof typeof CatalogItemKind];
+export type CatalogItemKindName = 'Game' | 'Launcher' | 'App';
+
+export const CatalogLauncher = {
+  None: 0,
+  Steam: 1,
+  Epic: 2,
+  Riot: 3,
+  BattleNet: 4,
+} as const;
+export type CatalogLauncher = (typeof CatalogLauncher)[keyof typeof CatalogLauncher];
+export type CatalogLauncherName = 'None' | 'Steam' | 'Epic' | 'Riot' | 'BattleNet';
+
+export interface PanelCatalogItemView {
+  id: string;
+  name: string;
+  kind: CatalogItemKind | CatalogItemKindName;
+  launcher: CatalogLauncher | CatalogLauncherName;
+  launchCommand: string;
+  launchArguments: string | null;
+  executableMatchers: string[];
+  description: string;
+  coverMediaId: string | null;
+  coverSha256: string | null;
+  logoMediaId: string | null;
+  logoSha256: string | null;
+  row: string;
+  sortOrder: number;
+  version: number;
+  stationIds: string[];
+  installedCount: number;
+}
+
+export interface PanelCatalogResponse {
+  catalogVersion: number;
+  items: PanelCatalogItemView[];
+}
+
+export interface CatalogItemMutationRequest {
+  name: string;
+  kind: CatalogItemKindName;
+  launcher: CatalogLauncherName;
+  launchCommand: string;
+  launchArguments?: string | null;
+  executableMatchers: string[];
+  description: string;
+  coverMediaId: string | null;
+  logoMediaId: string | null;
+  row?: string | null;
+  sortOrder?: number | null;
+  stationIds?: string[] | null;
+}
+
+export interface CatalogOrderResponse {
+  catalogVersion: number;
+}
+
+export interface MediaUploadResponse {
+  id: string;
+  sha256: string;
+  contentType: string;
+  width: number;
+  height: number;
+  url: string;
+}
+
+// Contratti REST per configurazione sala, tariffe, profili, operatori, agenti e sveglie WoL (piani 016, 017, 020, 027).
+
+export interface StationRateEntryView {
+  id: string;
+  centsPerHour: number;
+  effectiveFrom: string;
+  createdBy: string | null;
+}
+
+export interface StationRateResponse {
+  stationId: string;
+  centsPerHour: number;
+  effectiveFrom: string;
+  history: StationRateEntryView[];
+}
+
+export interface StationRateUpdatedView {
+  id: string;
+  stationId: string;
+  centsPerHour: number;
+  effectiveFrom: string;
+  createdBy: string | null;
+}
+
+export interface UpdateStationRateRequest {
+  centsPerHour: number;
+}
+
+export interface AssignStationProfileRequest {
+  profileId: string;
+  displayName?: string | null;
+}
+
+export interface StationProfileAssignmentView {
+  id: string;
+  number: number;
+  displayName: string;
+  profileId: string;
+  profileName: string;
+}
+
+export interface StationProfileView {
+  id: string;
+  name: string;
+  overlayCombo: string;
+  excludedInputDevices: string[];
+}
+
+export interface UpdateProfileRequest {
+  name: string;
+  overlayCombo: string;
+  excludedInputDevices: string[];
+}
+
+export interface PanelSettingsView {
+  billingMinimumMinutes: number;
+  accessRequestTimeoutSeconds: number;
+  panelInactivityMinutes: number;
+  alertsSessionHourly: boolean;
+  wakeTimeoutSeconds: number;
+  catalogVersion: number;
+}
+
+export interface UpdatePanelSettingsRequest {
+  billingMinimumMinutes?: number;
+  accessRequestTimeoutSeconds?: number;
+  panelInactivityMinutes?: number;
+  alertsSessionHourly?: boolean;
+  wakeTimeoutSeconds?: number;
+}
+
+export interface CreateOperatorRequest {
+  name: string;
+  pin: string;
+  role: OperatorRole;
+}
+
+export interface UpdateOperatorRequest {
+  name?: string;
+  role?: OperatorRole;
+  isEnabled?: boolean;
+  newPin?: string;
+  unlock?: boolean;
+}
+
+export interface EnrollmentCodeResponse {
+  stationNumber: number;
+  code: string;
+  expiresAt: string;
+}
+
+export interface WakeScheduleView {
+  id: string;
+  stationIds: string[];
+  localTime: string;
+  daysOfWeek: number;
+  isEnabled: boolean;
+  thenMaintenance: boolean;
+  lastFiredAt: string | null;
+}
+
+export interface WakeScheduleRequest {
+  stationIds: string[];
+  localTime: string;
+  daysOfWeek: number;
+  isEnabled: boolean;
+  thenMaintenance: boolean;
 }

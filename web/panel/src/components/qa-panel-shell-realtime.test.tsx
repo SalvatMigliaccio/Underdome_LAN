@@ -218,7 +218,7 @@ describe('QA PanelShell, RealtimeContext, InactivityLock e sicurezza storage', (
     });
 
     expect(
-      screen.getByRole('heading', { name: it.placeholders.catalogo.title }),
+      screen.getByRole('heading', { name: new RegExp(it.placeholders.catalogo.title) }),
     ).toBeInTheDocument();
 
     act(() => {

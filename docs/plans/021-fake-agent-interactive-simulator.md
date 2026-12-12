@@ -106,7 +106,7 @@ Casi obbligatori di `billing-rules`: non applicabili (usa il calcolo del server)
 
 ## 10. Stato
 
-`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+`implementato, in attesa di qa-engineer` (2026-12-12). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
 
 ## Domande decise
 

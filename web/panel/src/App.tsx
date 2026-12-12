@@ -1,10 +1,13 @@
-import { Card, SectionHeading, UnderdomeLogo } from '@underdome/design-system';
+import { UnderdomeLogo } from '@underdome/design-system';
 import { useCallback, useEffect, useState } from 'react';
 import './App.css';
 import type { PanelHubConnection } from './api/panelHub';
 import { PanelShell } from './components/PanelShell';
 import type { PanelTabId } from './components/PanelShell';
 import { LoginScreen } from './features/auth/LoginScreen';
+import { CashPage } from './features/cash/CashPage';
+import { CatalogPage } from './features/catalog/CatalogPage';
+import { SettingsPage } from './features/settings/SettingsPage';
 import { StationsPage } from './features/stations/StationsPage';
 import { it } from './i18n/it';
 import { AuthProvider } from './state/AuthContext';
@@ -34,16 +37,6 @@ function parseTabFromLocation(): PanelTabId {
     }
   }
   return 'postazioni';
-}
-
-function PanelTabPlaceholder({ tab }: { tab: PanelTabId }) {
-  const copy = it.placeholders[tab];
-  return (
-    <Card border="standard" topBarTone="accent" padded className="app-placeholder">
-      <SectionHeading level="h1">{copy.title}</SectionHeading>
-      <p className="app-placeholder__description">{copy.description}</p>
-    </Card>
-  );
 }
 
 function PanelWorkspace() {
@@ -87,8 +80,12 @@ function PanelWorkspace() {
     <PanelShell activeTab={activeTab} onSelectTab={handleSelectTab} stationsBadge={stationsBadge}>
       {activeTab === 'postazioni' ? (
         <StationsPage onNavigateTab={handleSelectTab} onBadgeCountChange={setStationsBadge} />
+      ) : activeTab === 'catalogo' ? (
+        <CatalogPage />
+      ) : activeTab === 'cassa' ? (
+        <CashPage />
       ) : (
-        <PanelTabPlaceholder tab={activeTab} />
+        <SettingsPage />
       )}
     </PanelShell>
   );

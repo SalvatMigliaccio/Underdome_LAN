@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
+using Underdome.Server.Catalog;
 using Underdome.Server.Panel.Auth;
 using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Sessions;
@@ -45,6 +46,8 @@ public static class PanelApiServiceCollectionExtensions
         api.MapAlertEndpoints();
         api.MapSessionEndpoints();
         api.MapReportEndpoints();
+        api.MapCatalogEndpoints();
+        api.MapConfigEndpoints();
 
         endpoints.MapHub<PanelHub>(
             PanelHub.HubPath,

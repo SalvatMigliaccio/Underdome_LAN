@@ -16,6 +16,12 @@ public static class AgentProtocol
     /// <summary>Registrazione della postazione con codice monouso.</summary>
     public const string EnrollPath = "/agent/enroll";
 
+    /// <summary>Catalogo delle voci assegnate alla postazione autenticata (piano 019, FE-09, SC-13).</summary>
+    public const string CatalogPath = "/agent/catalog";
+
+    /// <summary>Prefisso dell'endpoint di download media per gli agenti (piano 019, FE-11, SC-13).</summary>
+    public const string MediaPathPrefix = "/agent/media";
+
     /// <summary>Metodi agente -> server.</summary>
     public static class ServerMethods
     {

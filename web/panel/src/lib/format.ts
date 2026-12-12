@@ -15,6 +15,13 @@ const ROME_DATE_FORMATTER = new Intl.DateTimeFormat('it-IT', {
   year: 'numeric',
 });
 
+const ROME_ISO_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Rome',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 function toDate(value: Date | string | number): Date {
   return value instanceof Date ? value : new Date(value);
 }
@@ -55,4 +62,41 @@ export function formatTimeRome(value: Date | string | number): string {
  */
 export function formatDateRome(value: Date | string | number): string {
   return ROME_DATE_FORMATTER.format(toDate(value));
+}
+
+/**
+ * Formatta un istante UTC come data e ora locale Europe/Rome ("15/01/2026 18:42").
+ */
+export function formatDateTimeRome(value: Date | string | number): string {
+  const date = toDate(value);
+  return `${ROME_DATE_FORMATTER.format(date)} ${ROME_TIME_FORMATTER.format(date)}`;
+}
+
+/**
+ * Restituisce la data odierna (o quella dell'istante passato) nel formato ISO YYYY-MM-DD in fuso Europe/Rome.
+ */
+export function getTodayDateRome(now: Date = new Date()): string {
+  const parts = ROME_ISO_DATE_FORMATTER.formatToParts(now);
+  const year = parts.find((p) => p.type === 'year')?.value ?? '1970';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Sposta una data ISO YYYY-MM-DD di un numero intero di giorni senza risentire dell'ora legale.
+ */
+export function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (match === null) {
+    return isoDate;
+  }
+  const year = Number.parseInt(match[1] ?? '1970', 10);
+  const month = Number.parseInt(match[2] ?? '1', 10);
+  const day = Number.parseInt(match[3] ?? '1', 10);
+  const shifted = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  const y = String(shifted.getUTCFullYear()).padStart(4, '0');
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }

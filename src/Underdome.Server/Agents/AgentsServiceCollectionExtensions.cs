@@ -133,8 +133,7 @@ public static class AgentsServiceCollectionExtensions
                 }));
         });
 
-        services.AddSignalR();
-        services.AddOptions<HubOptions<AgentHub>>().Configure(hub =>
+        services.AddSignalR().AddHubOptions<AgentHub>(hub =>
         {
             // MapHub legge HubOptions<AgentHub> prima di HostRunner.RunAsync: non risolviamo qui IOptions<AgentOptions>.Value
             // cosi' eventuali opzioni Agents:* non valide vengono intercettate da ValidateOnStart dentro HostRunner (EventId 1002, codice 3; D-30, NF-09).
@@ -159,6 +158,7 @@ public static class AgentsServiceCollectionExtensions
 
         services.AddSingleton<StationPresenceTracker>();
         services.AddSingleton<StationPresenceService>();
+        services.AddScoped<IStationConfigBuilder, StationConfigBuilder>();
         services.AddScoped<EnrollmentService>();
         services.AddSingleton<AgentConnectionRevalidator>();
         services.AddHostedService(sp => sp.GetRequiredService<AgentConnectionRevalidator>());

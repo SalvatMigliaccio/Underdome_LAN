@@ -95,6 +95,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setLockReason(null);
   }, []);
 
+  const updateInactivityMinutes = useCallback((minutes: number) => {
+    setInactivityMinutes(Math.max(1, Math.trunc(minutes)));
+  }, []);
+
   // Timer di inattività lato client sincronizzato con inactivityMinutes dal server (SC-14).
   useEffect(() => {
     if (status !== 'authenticated' || inactivityMinutes <= 0) {
@@ -138,8 +142,18 @@ export function AuthProvider({ children }: AuthProviderProps) {
       login,
       lock,
       clearLockReason,
+      setInactivityMinutes: updateInactivityMinutes,
     }),
-    [status, operator, inactivityMinutes, lockReason, login, lock, clearLockReason],
+    [
+      status,
+      operator,
+      inactivityMinutes,
+      lockReason,
+      login,
+      lock,
+      clearLockReason,
+      updateInactivityMinutes,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -153,7 +153,8 @@ public sealed class QaAgentsTests
     [Fact]
     [Trait("Req", "AG-03")]
     [Trait("Req", "AG-04")]
-    public async Task HubMethods_AfterHello_AllStubbedMethodsThrowNotImplemented()
+    [Trait("Req", "FE-10")]
+    public async Task HubMethods_AfterHello_ReportInstalledAcceptsEmptyList()
     {
         var time = new TimerTimeProvider(TestData.T0);
         await using var factory = AgentTestHost.Create(time);
@@ -162,9 +163,8 @@ public sealed class QaAgentsTests
         await agent.HelloAsync();
 
         var ct = TestContext.Current.CancellationToken;
-        var reportInstalled = await Assert.ThrowsAsync<HubException>(() => agent.Connection.InvokeAsync(
-            AgentProtocol.ServerMethods.ReportInstalled, new InstalledItems([]), ct));
-        Assert.Contains(AgentProtocol.Errors.NotImplemented, reportInstalled.Message, StringComparison.Ordinal);
+        await agent.Connection.InvokeAsync(
+            AgentProtocol.ServerMethods.ReportInstalled, new InstalledItems([]), ct);
     }
 
     [Fact]

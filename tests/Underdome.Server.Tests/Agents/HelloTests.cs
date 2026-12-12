@@ -148,11 +148,10 @@ public sealed class HelloTests
             TestContext.Current.CancellationToken));
         Assert.Contains(AgentProtocol.Errors.HelloRequired, installedError.Message, StringComparison.Ordinal);
 
-        // Dopo Hello i metodi dei piani successivi rispondono not-implemented.
+        // Dopo Hello ReportInstalled e' accettato (piano 019, FE-10).
         await agent.HelloAsync();
-        var notImpl = await Assert.ThrowsAsync<HubException>(() => agent.Connection.InvokeAsync(
-            AgentProtocol.ServerMethods.ReportInstalled, new InstalledItems([]), TestContext.Current.CancellationToken));
-        Assert.Contains(AgentProtocol.Errors.NotImplemented, notImpl.Message, StringComparison.Ordinal);
+        await agent.Connection.InvokeAsync(
+            AgentProtocol.ServerMethods.ReportInstalled, new InstalledItems([]), TestContext.Current.CancellationToken);
     }
 
     [Fact]
