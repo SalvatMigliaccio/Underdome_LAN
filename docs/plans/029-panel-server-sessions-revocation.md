@@ -174,6 +174,8 @@ File: `src/Underdome.Server/Persistence/Entities/PanelSession.cs`, `Persistence/
 
 Da collaudare a mano (PC di sviluppo, poi tablet): login sul tablet e sul telefono con lo stesso operatore, "Blocca" sul tablet → il telefono resta collegato e in tempo reale; dopo `Panel.InactivityMinutes` senza tocchi, con FakeAgent che genera eventi, il pannello torna al login.
 
+**Stato finale: `chiuso` (2026-12-14).** Verificato da `qa-engineer` e approvato da `security-reviewer` (2026-12-14). Collaudo inattività con `Panel.InactivityMinutes = 2` da eseguire con l'utente.
+
 ## Domande decise
 
 | # | Domanda | Proposta consigliata | Alternative |

@@ -130,6 +130,14 @@ Osservazione non bloccante (`server-engineer`): in `src/Underdome.Server/Panel/H
 
 Da collaudare a mano: build del pannello servita dal server HTTPS (`Panel:StaticRoot`, guida `docs/guides/local-dev-panel.md` sez. 9), login, scheda POSTAZIONI → indicatore realtime connesso e **nessun errore CSP nella console** (Edge/Chrome sul PC, poi tablet e telefono del gestore); FakeAgent con server spento → messaggio "Server non raggiungibile…" e codice di uscita 1.
 
+`implementato` – rilavorazione 2026-12-14 (`server-engineer`, osservazioni di security-reviewer e qa-engineer, nessun cambio di comportamento oltre a questi punti):
+- `tools/Underdome.FakeAgent/FakeAgentOptions.cs:145`: il messaggio per variabile `--code-env` assente o vuota non ripete più il nome passato (SC-13): "Variabile d'ambiente indicata da --code-env assente o vuota."; test `FakeAgentToolTests.FakeAgentOptions_CodeEnv_MissingOrEmptyVariable_Throws` aggiornato (testo e assenza del nome).
+- `src/Underdome.Server/Panel/Hosting/PanelSecurityHeadersMiddleware.cs:73`: il commento duplicato sulla CSP sopra il blocco COOP è sostituito da un commento su `Cross-Origin-Opener-Policy`.
+
+`testato` – rilavorazione 2026-12-14 (qa-engineer) – esito: verificato. Messaggio di `--code-env` senza il nome passato (test `FakeAgentOptions_CodeEnv_MissingOrEmptyVariable_Throws` passato); commento COOP corretto, solo commento, nessun cambio di comportamento (l'osservazione non bloccante sopra è risolta). Test Pester sulla guida `docs/guides/local-dev-panel.md` (sez. 8 con `--code-env` e `Read-Host -MaskInput`) passati. `ci.ps1` verde: .NET 1712 passati / 0 falliti / 0 saltati, Vitest 277 / 0 / 0, Pester 124 / 0 / 0, 0 avvisi. Resta da collaudare a mano quanto indicato sopra.
+
+**Stato finale: `chiuso` (2026-12-14).** Verificato da `qa-engineer` (anche dopo la rilavorazione) e approvato da `security-reviewer` (2026-12-14). Criterio 3 (console senza errori CSP) da collaudare con l'utente.
+
 ## Domande decise
 
 | # | Domanda | Proposta consigliata | Alternative |

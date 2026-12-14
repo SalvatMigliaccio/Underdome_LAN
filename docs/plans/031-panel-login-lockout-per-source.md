@@ -123,6 +123,17 @@ Osservazione non bloccante (`server-engineer`): `LoginSourceTracker.SourceEntry.
 
 Da collaudare a mano (PC di sviluppo, rete locale): 5 PIN errati dal telefono → il telefono riceve "riprova tra 1 minuto", il tablet entra subito con il PIN giusto; `admin reset-pin` sul tablet sblocca il telefono al tentativo successivo.
 
+`implementato` – rilavorazione 2026-12-14 (`server-engineer`, osservazioni di security-reviewer e qa-engineer):
+- IPv6 → prefisso /64 come sorgente (SC-14, NF-04): `LoginSourceKey.Create` usa `LoginSourceKey.NormalizeSource` (IPv4 e IPv4 mappati restano IPv4; IPv6 → `xxxx:xxxx:xxxx:xxxx::/64`, scope id scartato; assente → `unknown`). `AuthEndpoints` invariato: passa ancora l'IP normalizzato con `NetworkFormats.NormalizeIp`, la riduzione a /64 avviene nella chiave.
+- `EvictOldestUnlocked`: ricontrolla `LockedUntil` sotto `lock(entry)` prima di rimuovere e usa `TryRemove(KeyValuePair)` per togliere solo la voce attesa; se un candidato nel frattempo è stato bloccato passa al successivo (NF-04).
+- `OperatorService.AuthenticateAsync`: la chiave di sorgente si ricava prima del ramo "operatore inesistente o disabilitato"; audit e log di tutti i percorsi di errore (operatore inesistente/disabilitato, blocco globale, PIN errato, blocco di coppia) usano `sourceKey.RemoteIp` (NF-06). Il login riuscito registra ancora l'IP completo. PIN mai nei log.
+- `SourceEntry.LockStep` rimosso: era scritto ma mai letto (il passo si ricava da `Failures - MaxFailedAttempts`), quindi il par. 5.2 va letto senza quel campo.
+- Test nuovi in `LoginSourceLockoutTests`: `SourceKey_Ipv6UsesSlash64Prefix_Ipv4AndMappedStayIpv4` (×7), `Ipv6RotatingAddressesInSameSlash64_ShareOneSourceLock_OtherPrefixLogsIn`, `UnknownOperatorAndGenericFailure_AuditAndLogUseNormalizedSource_NeverPin`, `Tracker_Eviction_SkipsEntriesLockedAfterExpiry_AndKeepsLimit`. La corsa fra scarto e blocco concorrente non ha un test deterministico (servirebbe un punto di aggancio nel codice di produzione).
+
+`testato` – rilavorazione 2026-12-14 (qa-engineer) – esito: verificato. Controllati i 4 punti (chiave /64, scarto con ricontrollo sotto lock e `TryRemove(KeyValuePair)`, sorgente normalizzata in audit e log senza PIN, rimozione di `LockStep`). Test aggiunti in `LoginSourceLockoutTests`: `SourceKey_LinkLocalScopeIdAndTextVariants_NormalizeToSamePrefix` (×8: link-local con scope id, maiuscole, forma estesa, `::1`, IPv4 mappato, spazi), `SourceKey_LinkLocalWithDifferentScopeIdsAndHosts_IsOneSource_OtherOperatorIsNot`, `Tracker_SourceSteps_1_5_15_60_ThenStay60_AndRestartAfter24HoursWithoutErrors` (regressione dopo la rimozione di `LockStep`), `SourceLockSteps_OverHttp_RetryAfter_60_300_900_3600_ForIpv6Source`. `LoginSourceLockoutTests` ripetuta 10 volte: 34/34 ogni volta. `ci.ps1` verde: .NET 1712 passati / 0 falliti / 0 saltati, Vitest 277 / 0 / 0, Pester 124 / 0 / 0, 0 avvisi. La corsa scarto/blocco concorrente resta coperta solo da revisione del codice. Resta da collaudare a mano quanto indicato sopra.
+
+**Stato finale: `chiuso` (2026-12-14).** Verificato da `qa-engineer` (anche dopo la rilavorazione: IPv6 /64) e approvato da `security-reviewer` (2026-12-14). Collaudo blocco dal telefono (anche IPv6) da eseguire con l'utente.
+
 ## Domande decise
 
 | # | Domanda | Proposta consigliata | Alternative |

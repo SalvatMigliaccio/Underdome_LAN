@@ -361,6 +361,227 @@ public sealed class LoginSourceLockoutTests
         Assert.Equal(1, tracker.GetFailures(key));
     }
 
+    // ---------------------------------------------------------------- Rilavorazione 2026-12-14
+
+    [Theory]
+    [Trait("Req", "SC-14")]
+    [Trait("Req", "NF-04")]
+    [InlineData("2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:2::/64")]
+    [InlineData("2001:db8:1:2::1", "2001:db8:1:2::/64")]
+    [InlineData("fe80::1234:5678%3", "fe80::/64")]
+    [InlineData("192.168.1.50", "192.168.1.50")]
+    [InlineData("::ffff:192.168.1.50", "192.168.1.50")]
+    [InlineData(null, LoginSourceKey.UnknownIp)]
+    [InlineData("", LoginSourceKey.UnknownIp)]
+    public void SourceKey_Ipv6UsesSlash64Prefix_Ipv4AndMappedStayIpv4(string? remoteIp, string expected)
+    {
+        Assert.Equal(expected, LoginSourceKey.NormalizeSource(remoteIp));
+        Assert.Equal(expected, LoginSourceKey.Create(Guid.NewGuid(), remoteIp).RemoteIp);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-14")]
+    [Trait("Req", "NF-04")]
+    public async Task Ipv6RotatingAddressesInSameSlash64_ShareOneSourceLock_OtherPrefixLogsIn()
+    {
+        var time = new ManualTimeProvider(TestData.T0);
+        await using var factory = CreateFactory(time);
+        var op = await PanelAuthTestHost.SeedOperatorAsync(factory, "Ivo", Pin, OperatorRole.Operator);
+        using var client = PanelAuthTestHost.CreateHttpsClient(factory, handleCookies: false);
+
+        for (var i = 1; i <= 5; i++)
+        {
+            await FailAsync(client, op.Id, $"2001:db8:1:2::{i:x}", 1);
+        }
+
+        using (var rotated = await LoginAsync(client, op.Id, Pin, "2001:db8:1:2:ffff::99"))
+        {
+            Assert.Equal(HttpStatusCode.Locked, rotated.StatusCode);
+        }
+
+        using (var otherPrefix = await LoginAsync(client, op.Id, Pin, "2001:db8:1:3::1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, otherPrefix.StatusCode);
+        }
+
+        var audit = await PanelAuthTestHost.GetAllAuditAsync(factory);
+        var entry = Assert.Single(audit, a => a.Action == AuditActions.OperatorSourceLockedOut);
+        Assert.Contains("2001:db8:1:2::", entry.DetailsJson, StringComparison.Ordinal);
+        Assert.Contains("64", entry.DetailsJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Req", "NF-06")]
+    [Trait("Req", "SC-13")]
+    public async Task UnknownOperatorAndGenericFailure_AuditAndLogUseNormalizedSource_NeverPin()
+    {
+        const string secretWrongPin = "582014";
+        var time = new ManualTimeProvider(TestData.T0);
+        await using var factory = CreateFactory(time);
+        var op = await PanelAuthTestHost.SeedOperatorAsync(factory, "Ugo", Pin, OperatorRole.Operator);
+        using var client = PanelAuthTestHost.CreateHttpsClient(factory, handleCookies: false);
+
+        using (var unknown = await LoginAsync(client, Guid.NewGuid(), secretWrongPin, "2001:db8:9:9:1:2:3:4"))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, unknown.StatusCode);
+        }
+
+        using (var wrong = await LoginAsync(client, op.Id, secretWrongPin, "2001:db8:9:9:5:6:7:8"))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
+        }
+
+        var audit = await PanelAuthTestHost.GetAllAuditAsync(factory);
+        var failures = audit.Where(a => a.Action == AuditActions.OperatorLoginFailed).ToList();
+        Assert.Equal(2, failures.Count);
+        Assert.All(failures, a =>
+        {
+            Assert.Contains("2001:db8:9:9::", a.DetailsJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("1:2:3:4", a.DetailsJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("5:6:7:8", a.DetailsJson, StringComparison.Ordinal);
+        });
+
+        var failedLogs = factory.Logs.GetSnapshot().Where(r => r.Id.Name == "PanelLoginFailed").ToList();
+        Assert.Equal(2, failedLogs.Count);
+        Assert.All(failedLogs, r => Assert.Contains("2001:db8:9:9::/64", r.Message, StringComparison.Ordinal));
+
+        var logDump = string.Join('\n', factory.Logs.GetSnapshot().Select(r => $"{r.Message} {r.StructuredState}"));
+        var auditDump = string.Join('\n', audit.Select(a => a.DetailsJson ?? string.Empty));
+        Assert.DoesNotContain(secretWrongPin, logDump, StringComparison.Ordinal);
+        Assert.DoesNotContain(secretWrongPin, auditDump, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Req", "NF-04")]
+    public void Tracker_Eviction_SkipsEntriesLockedAfterExpiry_AndKeepsLimit()
+    {
+        // Voce bloccata scaduta: torna candidabile e viene scartata; una nuova voce bloccata non lo e' mai.
+        var lockNow = new PanelAuthOptions { MaxFailedAttempts = 1, LockoutMinutesSteps = [1], SourceTrackerMaxEntries = 2 };
+        var tracker = new LoginSourceTracker();
+        var operatorId = Guid.NewGuid();
+        var expired = LoginSourceKey.Create(operatorId, "10.3.0.1");
+        var active = LoginSourceKey.Create(operatorId, "10.3.0.2");
+
+        Assert.Equal(1, tracker.RegisterFailure(expired, TestData.T0, lockNow));
+        Assert.Equal(1, tracker.RegisterFailure(active, TestData.T0.AddMinutes(5), lockNow));
+
+        var fresh = LoginSourceKey.Create(operatorId, "10.3.0.3");
+        tracker.RegisterFailure(fresh, TestData.T0.AddMinutes(5), lockNow);
+
+        Assert.Equal(2, tracker.Count);
+        Assert.Equal(0, tracker.GetFailures(expired));
+        Assert.NotNull(tracker.TryGetLock(active, TestData.T0.AddMinutes(5)));
+        Assert.Equal(1, tracker.GetFailures(fresh));
+
+        // Tutte bloccate: la nuova sorgente non si traccia e il limite resta rispettato.
+        Assert.Null(tracker.RegisterFailure(LoginSourceKey.Create(operatorId, "10.3.0.4"), TestData.T0.AddMinutes(5), lockNow));
+        Assert.Equal(2, tracker.Count);
+    }
+
+    // ---------------------------------------------------------------- Rilavorazione 2026-12-14 (qa-engineer)
+
+    [Theory]
+    [Trait("Req", "SC-14")]
+    [Trait("Req", "NF-04")]
+    [InlineData("fe80::1%3", "fe80::/64")]
+    [InlineData("fe80::abcd:1234:5678:9abc%17", "fe80::/64")]
+    [InlineData("FE80::1%3", "fe80::/64")]
+    [InlineData("2001:DB8:0001:0002:0000:0000:0000:0001", "2001:db8:1:2::/64")]
+    [InlineData("2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff", "2001:db8:aaaa:bbbb::/64")]
+    [InlineData("::1", "::/64")]
+    [InlineData("::ffff:10.0.0.7", "10.0.0.7")]
+    [InlineData("   ", LoginSourceKey.UnknownIp)]
+    public void SourceKey_LinkLocalScopeIdAndTextVariants_NormalizeToSamePrefix(string remoteIp, string expected)
+    {
+        Assert.Equal(expected, LoginSourceKey.NormalizeSource(remoteIp));
+    }
+
+    [Fact]
+    [Trait("Req", "SC-14")]
+    [Trait("Req", "NF-04")]
+    public void SourceKey_LinkLocalWithDifferentScopeIdsAndHosts_IsOneSource_OtherOperatorIsNot()
+    {
+        var operatorId = Guid.NewGuid();
+        var a = LoginSourceKey.Create(operatorId, "fe80::1%3");
+        var b = LoginSourceKey.Create(operatorId, "fe80::2:3:4:5%12");
+        var c = LoginSourceKey.Create(Guid.NewGuid(), "fe80::1%3");
+
+        Assert.Equal(a, b);
+        Assert.NotEqual(a, c);
+        Assert.DoesNotContain('%', a.RemoteIp);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-14")]
+    [Trait("Req", "NF-04")]
+    public void Tracker_SourceSteps_1_5_15_60_ThenStay60_AndRestartAfter24HoursWithoutErrors()
+    {
+        // Regressione dopo la rimozione di SourceEntry.LockStep: il passo si ricava solo da Failures.
+        var options = new PanelAuthOptions { MaxFailedAttempts = 5, LockoutMinutesSteps = [1, 5, 15, 60], SourceTrackerMaxEntries = 100 };
+        var tracker = new LoginSourceTracker();
+        var key = LoginSourceKey.Create(Guid.NewGuid(), "2001:db8:5:5::1");
+        var now = TestData.T0;
+
+        for (var i = 1; i <= 4; i++)
+        {
+            Assert.Null(tracker.RegisterFailure(key, now, options));
+        }
+
+        var expected = new[] { 1, 5, 15, 60, 60 };
+        foreach (var minutes in expected)
+        {
+            Assert.Equal(minutes, tracker.RegisterFailure(key, now, options));
+            Assert.Equal(minutes * 60, tracker.TryGetLock(key, now));
+            now = now.AddMinutes(minutes).AddSeconds(1);
+            Assert.Null(tracker.TryGetLock(key, now));
+        }
+
+        // 24 ore senza errori a blocco scaduto: il contatore riparte e il primo blocco torna a 1 minuto.
+        now = now.AddHours(24);
+        for (var i = 1; i <= 4; i++)
+        {
+            Assert.Null(tracker.RegisterFailure(key, now, options));
+        }
+
+        Assert.Equal(1, tracker.RegisterFailure(key, now, options));
+    }
+
+    [Fact]
+    [Trait("Req", "SC-14")]
+    [Trait("Req", "NF-04")]
+    public async Task SourceLockSteps_OverHttp_RetryAfter_60_300_900_3600_ForIpv6Source()
+    {
+        var time = new ManualTimeProvider(TestData.T0);
+        await using var factory = CreateFactory(time);
+        var op = await PanelAuthTestHost.SeedOperatorAsync(factory, "Lia", Pin, OperatorRole.Operator);
+        using var client = PanelAuthTestHost.CreateHttpsClient(factory, handleCookies: false);
+
+        await FailAsync(client, op.Id, "2001:db8:7:7::1", 5);
+        var now = TestData.T0;
+        foreach (var seconds in new[] { 60, 300, 900, 3600 })
+        {
+            // Ogni tentativo arriva da un indirizzo diverso dello stesso /64.
+            using (var locked = await LoginAsync(client, op.Id, Pin, $"2001:db8:7:7::{seconds:x}"))
+            {
+                Assert.Equal(HttpStatusCode.Locked, locked.StatusCode);
+                Assert.Equal(seconds.ToString(CultureInfo.InvariantCulture), locked.Headers.GetValues("Retry-After").Single());
+            }
+
+            now = now.AddSeconds(seconds + 1);
+            time.SetUtcNow(now);
+            if (seconds != 3600)
+            {
+                await FailAsync(client, op.Id, "2001:db8:7:7::abcd", 1);
+            }
+        }
+
+        // Scaduto l'ultimo blocco, il PIN giusto entra; il blocco globale (20 errori) non e' mai scattato.
+        using (var ok = await LoginAsync(client, op.Id, Pin, "2001:db8:7:7::1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        }
+    }
+
     // ---------------------------------------------------------------- Criterio 7
 
     [Theory]

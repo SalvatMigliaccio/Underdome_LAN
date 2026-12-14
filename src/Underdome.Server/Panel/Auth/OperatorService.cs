@@ -103,6 +103,11 @@ public sealed class OperatorService
             .FirstOrDefaultAsync(o => o.Id == operatorId, cancellationToken)
             .ConfigureAwait(false);
 
+        // Piano 031: chiave della sorgente (operatore + IP normalizzato, IPv6 → /64, assente → "unknown"),
+        // ricavata subito perche' audit e log di tutti i percorsi di errore usino lo stesso valore (NF-06).
+        var sourceKey = LoginSourceKey.Create(operatorId, remoteIp);
+        var sourceIp = sourceKey.RemoteIp;
+
         if (op is null || !op.IsEnabled)
         {
             // Evita timing oracle su operatore inesistente o disabilitato.
@@ -113,9 +118,9 @@ public sealed class OperatorService
                 AuditActions.OperatorLoginFailed,
                 "Operator",
                 operatorId.ToString("D"),
-                new { remoteIp, reason },
+                new { remoteIp = sourceIp, reason },
                 cancellationToken).ConfigureAwait(false);
-            PanelAuthLog.LoginFailed(_logger, operatorId, remoteIp, reason);
+            PanelAuthLog.LoginFailed(_logger, operatorId, sourceIp, reason);
             return LoginAttemptResult.InvalidCredentials();
         }
 
@@ -127,14 +132,13 @@ public sealed class OperatorService
                 AuditActions.OperatorLoginFailed,
                 "Operator",
                 op.Id.ToString("D"),
-                new { remoteIp, reason = "locked", retryAfterSeconds = retryAfter },
+                new { remoteIp = sourceIp, reason = "locked", retryAfterSeconds = retryAfter },
                 cancellationToken).ConfigureAwait(false);
-            PanelAuthLog.LoginBlockedByLockout(_logger, op.Id, remoteIp, retryAfter);
+            PanelAuthLog.LoginBlockedByLockout(_logger, op.Id, sourceIp, retryAfter);
             return LoginAttemptResult.LockedOut(retryAfter);
         }
 
         // Piano 031, par. 5.3: blocco della sola sorgente (coppia operatore + IP); il PIN non viene verificato.
-        var sourceKey = LoginSourceKey.Create(op.Id, remoteIp);
         // Q57 criterio 4, opzione A: un timbro cambiato anche da un altro processo (admin reset-pin) azzera le coppie.
         _sources.ObserveSecurityStamp(op.Id, op.SecurityStamp);
         if (_sources.TryGetLock(sourceKey, now) is { } sourceRetryAfter)
@@ -144,9 +148,9 @@ public sealed class OperatorService
                 AuditActions.OperatorLoginFailed,
                 "Operator",
                 op.Id.ToString("D"),
-                new { remoteIp = sourceKey.RemoteIp, reason = "source-locked", retryAfterSeconds = sourceRetryAfter },
+                new { remoteIp = sourceIp, reason = "source-locked", retryAfterSeconds = sourceRetryAfter },
                 cancellationToken).ConfigureAwait(false);
-            PanelAuthLog.LoginBlockedBySourceLockout(_logger, op.Id, sourceKey.RemoteIp, sourceRetryAfter);
+            PanelAuthLog.LoginBlockedBySourceLockout(_logger, op.Id, sourceIp, sourceRetryAfter);
             return LoginAttemptResult.LockedOut(sourceRetryAfter);
         }
 
@@ -183,7 +187,7 @@ public sealed class OperatorService
                 AuditActions.OperatorLoginFailed,
                 "Operator",
                 op.Id.ToString("D"),
-                new { remoteIp, failedAttempts = op.FailedAttempts },
+                new { remoteIp = sourceIp, failedAttempts = op.FailedAttempts },
                 cancellationToken).ConfigureAwait(false);
 
             if (lockoutMinutes is { } minutes)
@@ -193,9 +197,9 @@ public sealed class OperatorService
                     AuditActions.OperatorLockedOut,
                     "Operator",
                     op.Id.ToString("D"),
-                    new { remoteIp, failedAttempts = op.FailedAttempts, lockoutMinutes = minutes, lockedUntil = op.LockedUntil },
+                    new { remoteIp = sourceIp, failedAttempts = op.FailedAttempts, lockoutMinutes = minutes, lockedUntil = op.LockedUntil },
                     cancellationToken).ConfigureAwait(false);
-                PanelAuthLog.OperatorLockedOut(_logger, op.Id, op.Name, minutes, op.FailedAttempts, remoteIp);
+                PanelAuthLog.OperatorLockedOut(_logger, op.Id, op.Name, minutes, op.FailedAttempts, sourceIp);
             }
 
             if (sourceLockoutMinutes is { } sourceMinutes)
@@ -206,14 +210,14 @@ public sealed class OperatorService
                     AuditActions.OperatorSourceLockedOut,
                     "Operator",
                     op.Id.ToString("D"),
-                    new { remoteIp = sourceKey.RemoteIp, failures = sourceFailures, lockoutMinutes = sourceMinutes },
+                    new { remoteIp = sourceIp, failures = sourceFailures, lockoutMinutes = sourceMinutes },
                     cancellationToken).ConfigureAwait(false);
-                PanelAuthLog.OperatorSourceLockedOut(_logger, op.Id, sourceKey.RemoteIp, sourceMinutes, sourceFailures);
+                PanelAuthLog.OperatorSourceLockedOut(_logger, op.Id, sourceIp, sourceMinutes, sourceFailures);
             }
 
             if (lockoutMinutes is null && sourceLockoutMinutes is null)
             {
-                PanelAuthLog.LoginFailed(_logger, op.Id, remoteIp, "invalid-pin");
+                PanelAuthLog.LoginFailed(_logger, op.Id, sourceIp, "invalid-pin");
             }
 
             return LoginAttemptResult.InvalidCredentials();

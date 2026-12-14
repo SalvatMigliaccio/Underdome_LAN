@@ -120,6 +120,8 @@ Casi obbligatori di `billing-rules`: non applicabili (usa il calcolo del server)
 
 Note non bloccanti: i test stanno in `tests/Underdome.Server.Tests/Agents/` invece che in `Tools/` (par. 5.4); con `--code` e server irraggiungibile `Program.cs:49` lascia propagare `HttpRequestException` (uscita con eccezione invece di un messaggio e codice 1), fuori dai criteri.
 
+**Stato finale: `chiuso` (2026-12-14).** Approvato da `security-reviewer` nella revisione finale M2/M3 (2026-12-14).
+
 ## Domande decise
 
 Domande trasversali (`Q36`–`Q42`) nel piano `016`. La domanda `Q52` (modalità interattiva + token cache locale di sviluppo) è condivisa con il piano `028`:

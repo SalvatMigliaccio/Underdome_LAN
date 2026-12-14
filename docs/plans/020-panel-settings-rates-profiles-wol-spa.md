@@ -103,7 +103,11 @@ Casi obbligatori di `billing-rules`: caso 11 (tariffa cambiata durante la sessio
 
 **Stato: `testato` (2026-12-12).** Resta la revisione finale `security-reviewer` a fine M3 (Q37) e la verifica del bundle reale `web/panel/dist` sotto CSP.
 
+**Stato finale: `chiuso` (2026-12-14).** Approvato da `security-reviewer` nella revisione finale M2/M3; bundle reale `web/panel/dist` verificato sotto CSP (nessuno script o stile inline). CSP aggiornata dal piano 030. Collaudo console browser su tablet/telefono da eseguire con l'utente.
+
 ## Domande decise
+
+> **Nota (2026-12-14, piano 030):** la CSP ora ha `connect-src 'self' wss://{host della richiesta}` invece di `wss:` generico, più `Cross-Origin-Opener-Policy: same-origin`; HSTS non attivo (Q55).
 
 Domande trasversali (`Q36`–`Q42`) nel piano `016`. Specifica di questo piano:
 

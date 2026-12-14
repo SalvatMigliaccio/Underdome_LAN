@@ -167,6 +167,8 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## Domande decise
 
+> **Nota (2026-12-14, piano 031, Q57 = B):** il blocco dopo 5 errori di Q43 ora vale per la coppia operatore + IP; l'operatore si blocca per tutti solo dopo 20 errori complessivi (`Panel:Auth:OperatorMaxFailedAttempts`). Il logout revoca la sessione lato server (piano 029, Q54).
+
 Domande trasversali della Milestone M3 (`Q36`–`Q42`) e specifiche di questo piano (`Q43`–`Q45`):
 
 | # | Domanda | Proposta consigliata |

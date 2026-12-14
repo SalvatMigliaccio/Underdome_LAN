@@ -116,6 +116,8 @@ Da collaudare a mano sul PC di sviluppo (utente):
 2. Mentre la finestra è aperta: `Get-CimInstance Win32_Process -Filter "Name='dotnet.exe' or Name='pwsh.exe'" | Select-Object CommandLine` → il codice non compare; nella finestra FakeAgent, dopo `quit`, `$env:UNDERDOME_FAKEAGENT_ENROLLMENT_CODE` è vuota.
 3. Primo Admin con PIN di lunghezza fuori dai limiti di `Panel:Auth` → messaggio "Il PIN deve essere composto da <min> a <max> cifre."; dopo 3 tentativi lo script si ferma.
 
+**Stato finale: `chiuso` (2026-12-14).** Verificato da `qa-engineer` e approvato da `security-reviewer` (2026-12-14). Criterio 3 (prova dal vivo, codice assente da `Win32_Process.CommandLine`) da eseguire con l'utente.
+
 ## Domande decise
 
 | # | Domanda | Proposta consigliata | Alternative |

@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 
 namespace Underdome.Server.Panel.Auth;
 
@@ -8,9 +11,43 @@ public readonly record struct LoginSourceKey(Guid OperatorId, string RemoteIp)
     /// <summary>Valore usato quando l'IP remoto non e' disponibile.</summary>
     public const string UnknownIp = "unknown";
 
-    /// <summary>Crea la chiave da un IP gia' normalizzato con <c>NetworkFormats.NormalizeIp</c> (IPv4 mappato in IPv6 → IPv4).</summary>
+    /// <summary>Lunghezza del prefisso IPv6 usato come sorgente: un dispositivo puo' ruotare gli indirizzi nel suo /64.</summary>
+    public const int Ipv6SourcePrefixLength = 64;
+
+    /// <summary>Crea la chiave da un IP gia' normalizzato con <c>NetworkFormats.NormalizeIp</c> (IPv4 mappato in IPv6 → IPv4).
+    /// Un IPv6 diventa il suo prefisso /64 (es. <c>2001:db8:1:2::/64</c>); IPv4 e IPv4 mappati restano l'indirizzo IPv4.</summary>
     public static LoginSourceKey Create(Guid operatorId, string? normalizedRemoteIp)
-        => new(operatorId, string.IsNullOrWhiteSpace(normalizedRemoteIp) ? UnknownIp : normalizedRemoteIp);
+        => new(operatorId, NormalizeSource(normalizedRemoteIp));
+
+    /// <summary>Sorgente normalizzata: <see cref="UnknownIp"/> se assente, IPv4 invariato, IPv6 ridotto al prefisso /64.</summary>
+    // Req: SC-14, NF-04
+    public static string NormalizeSource(string? remoteIp)
+    {
+        if (string.IsNullOrWhiteSpace(remoteIp))
+        {
+            return UnknownIp;
+        }
+
+        if (!IPAddress.TryParse(remoteIp, out var address))
+        {
+            return remoteIp;
+        }
+
+        if (address.IsIPv4MappedToIPv6)
+        {
+            return address.MapToIPv4().ToString();
+        }
+
+        if (address.AddressFamily != AddressFamily.InterNetworkV6)
+        {
+            return address.ToString();
+        }
+
+        // Azzera i 64 bit di interfaccia (e l'eventuale scope id) e tiene il prefisso di rete.
+        var bytes = address.GetAddressBytes();
+        Array.Clear(bytes, Ipv6SourcePrefixLength / 8, bytes.Length - (Ipv6SourcePrefixLength / 8));
+        return string.Create(CultureInfo.InvariantCulture, $"{new IPAddress(bytes)}/{Ipv6SourcePrefixLength}");
+    }
 }
 
 /// <summary>
@@ -88,7 +125,6 @@ public sealed class LoginSourceTracker
                 if (now - entry.LastFailureAt >= FailureMemory)
                 {
                     entry.Failures = 0;
-                    entry.LockStep = 0;
                 }
             }
 
@@ -102,7 +138,6 @@ public sealed class LoginSourceTracker
 
             var stepIndex = Math.Min(entry.Failures - options.MaxFailedAttempts, options.LockoutMinutesSteps.Count - 1);
             var minutes = options.LockoutMinutesSteps[stepIndex];
-            entry.LockStep = stepIndex;
             entry.LockedUntil = now.AddMinutes(minutes);
             return minutes;
         }
@@ -165,38 +200,50 @@ public sealed class LoginSourceTracker
         }
     }
 
-    /// <summary>Scarta le voci non bloccate con l'ultimo errore piu' vecchio; vero se ha liberato abbastanza posto.</summary>
+    /// <summary>Scarta le voci non bloccate con l'ultimo errore piu' vecchio; vero se ha liberato abbastanza posto.
+    /// Prima di rimuovere ricontrolla il blocco sotto <c>lock(entry)</c> e rimuove solo la voce attesa: una coppia
+    /// bloccata nel frattempo da un altro thread non viene mai scartata (NF-04).</summary>
     private bool EvictOldestUnlocked(DateTimeOffset now, int needed)
     {
-        var candidates = new List<(LoginSourceKey Key, DateTimeOffset LastFailureAt)>();
+        var candidates = new List<(LoginSourceKey Key, SourceEntry Entry, DateTimeOffset LastFailureAt)>();
         foreach (var (key, entry) in _entries)
         {
             lock (entry)
             {
-                if (entry.LockedUntil is not { } until || until <= now)
+                if (!IsLocked(entry, now))
                 {
-                    candidates.Add((key, entry.LastFailureAt));
+                    candidates.Add((key, entry, entry.LastFailureAt));
                 }
             }
         }
 
         var removed = 0;
-        foreach (var candidate in candidates.OrderBy(c => c.LastFailureAt).Take(needed))
+        foreach (var candidate in candidates.OrderBy(c => c.LastFailureAt))
         {
-            if (_entries.TryRemove(candidate.Key, out _))
+            if (removed >= needed)
             {
-                removed++;
+                break;
+            }
+
+            lock (candidate.Entry)
+            {
+                if (!IsLocked(candidate.Entry, now)
+                    && _entries.TryRemove(new KeyValuePair<LoginSourceKey, SourceEntry>(candidate.Key, candidate.Entry)))
+                {
+                    removed++;
+                }
             }
         }
 
         return removed >= needed;
     }
 
+    private static bool IsLocked(SourceEntry entry, DateTimeOffset now)
+        => entry.LockedUntil is { } until && until > now;
+
     private sealed class SourceEntry(DateTimeOffset lastFailureAt)
     {
         public int Failures { get; set; }
-
-        public int LockStep { get; set; }
 
         public DateTimeOffset? LockedUntil { get; set; }
 

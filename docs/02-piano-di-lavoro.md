@@ -43,12 +43,12 @@ Chiusa il 2026-12-11: tutti i piani `docs/plans/005`–`015` sono **`chiuso`**, 
 
 ## M3 – Pannello MVP
 
-Riferimento visivo: mockup G1–G3 in `docs/design/mockup/`. Piani `016`–`028` approvati con `Q36`–`Q53`; `016`, `018`, `019`, `022`, `024`, `025`, `026`, `027` **`chiuso`**, `017`, `020`, `023` **`testato`**; restano `021` (`FakeAgent` interattivo), `028` (`dev.ps1`) e revisione finale `security-reviewer` M3.
+Riferimento visivo: mockup G1–G3 in `docs/design/mockup/`. Piani `016`–`033` **`chiuso`** (2026-12-14): `016`–`028` con `Q36`–`Q53`; `029`–`033` correggono i rilievi della revisione finale `security-reviewer` M2/M3 (`Q54`–`Q60`). Suite completa verde (`ci.ps1`: 1712 xUnit, 277 Vitest, 124 Pester). Restano i collaudi fisici su tablet, telefono e PC di sviluppo indicati nei piani.
 
-- [x] Login operatore con PIN, scadenza per inattività (PN-14, SC-14). *(Piani 016 `chiuso` e 023 `testato`; resta revisione finale `security-reviewer` M3 su 023 e collaudo su tablet.)*
-- [x] Mappa postazioni in tempo reale (PN-01), richieste di accesso con suono (PN-02), comandi singoli e di gruppo (PN-03, PN-04). *(Piani 017 e 023 `testato`, piano 024 `chiuso`; resta revisione finale `security-reviewer` M3 su 017/023 e collaudo su tablet.)*
+- [x] Login operatore con PIN, scadenza per inattività (PN-14, SC-14). *(Piani 016, 023, 029, 031, 032 `chiuso`; collaudo su tablet e telefono da eseguire con l'utente.)*
+- [x] Mappa postazioni in tempo reale (PN-01), richieste di accesso con suono (PN-02), comandi singoli e di gruppo (PN-03, PN-04). *(Piani 017, 021, 023, 024 `chiuso`; collaudo visivo/audio su tablet da eseguire con l'utente.)*
 - [x] Conto a fine sessione, segna come pagato, resoconto del giorno, storico ed export CSV (PN-06..09). *(Piani 018 e 025 `chiuso`; collaudo su tablet da eseguire con l'utente.)*
-- [x] Catalogo con finestra "Aggiungi gioco" e caricamento immagini (PN-10), tariffe e profili (PN-12, PN-13). *(Piani 019, 026, 027 `chiuso`, piano 020 `testato`; resta revisione finale `security-reviewer` M3 su 020 e collaudo su tablet.)*
+- [x] Catalogo con finestra "Aggiungi gioco" e caricamento immagini (PN-10), tariffe e profili (PN-12, PN-13). *(Piani 019, 020, 026, 027, 030 `chiuso`; collaudo su tablet e console del browser senza errori CSP da eseguire con l'utente.)*
 
 ## M4 – Agente e shell (PC di sviluppo, poi PC pilota)
 

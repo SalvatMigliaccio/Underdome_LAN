@@ -97,10 +97,12 @@ npm --prefix web run dev --workspace @underdome/panel
 
 # Terminale 3 – postazione simulata (PowerShell come Amministratore solo per il codice)
 dotnet run --project src/Underdome.Server --no-build -- admin enrollment-code --station 7
-dotnet run --project tools/Underdome.FakeAgent -- --server <URL server> --code <CODICE> --mac 02-00-00-00-00-07 --trust-dev-certificate --token-file "$env:LOCALAPPDATA\Underdome\FakeAgent.Dev\station-7.dpapi"
+$env:UNDERDOME_FAKEAGENT_ENROLLMENT_CODE = Read-Host -Prompt 'Codice di registrazione' -MaskInput
+dotnet run --project tools/Underdome.FakeAgent -- --server <URL server> --code-env UNDERDOME_FAKEAGENT_ENROLLMENT_CODE --mac 02-00-00-00-00-07 --trust-dev-certificate --token-file "$env:LOCALAPPDATA\Underdome\FakeAgent.Dev\station-7.dpapi"
+Remove-Item Env:UNDERDOME_FAKEAGENT_ENROLLMENT_CODE -ErrorAction SilentlyContinue
 ```
 
-`<URL server>` è il valore di `Kestrel:Endpoints:Https:Url` (sezione 2). Dal secondo avvio basta l'ultima riga senza `--code <CODICE>`.
+`<URL server>` è il valore di `Kestrel:Endpoints:Https:Url` (sezione 2). Il codice passa in una variabile d'ambiente e non sulla riga di comando, così non resta nella cronologia di PowerShell né nell'elenco dei processi (piano 033). `--code <CODICE>` esiste ancora ma è sconsigliato. Dal secondo avvio basta la riga `dotnet run --project tools/Underdome.FakeAgent …` senza `--code-env`.
 
 ## 9. Prova della build di produzione servita dal server (con CSP)
 

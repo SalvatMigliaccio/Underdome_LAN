@@ -140,6 +140,7 @@ Vincoli di idempotenza (TR-04, NF-04):
 | Tabella | Colonne principali | Requisiti |
 | --- | --- | --- |
 | `Operator` | `Id`, `Name`, `PinHash` (PBKDF2-SHA256 con sale, ≥ 100 000 iterazioni), `Role` (`Admin`/`Operator`), `IsEnabled`, `FailedAttempts`, `LockedUntil` | PN-14, SC-14 |
+| `PanelSession` | `Id` (claim `panel_session_id` nel cookie), `OperatorId`, `CreatedAt`, `LastSeenAt` (ultima richiesta interattiva) | SC-14, PN-14 (piano 029): creata al login, cancellata al logout, alla scadenza per inattività e quando cambia il `SecurityStamp` dell'operatore |
 | `AuditEntry` | `Id`, `OccurredAt`, `ActorType`, `ActorId`, `Action`, `TargetType`, `TargetId`, `DetailsJson` | NF-06: conservazione ≥ 12 mesi, nessuna cancellazione prima |
 
 `AuditEntry` registra ogni comando e ogni modifica di configurazione; `StationStateEvent` e `SessionEvent` registrano stati e conteggio. Mai PIN, token o credenziali nei dettagli.
@@ -329,7 +330,10 @@ Payload polimorfici dei comandi (`CommandPayload`, elenco chiuso con discriminat
 ### Autenticazione (PN-14, SC-14)
 
 - `POST /api/auth/login` con `operatorId` e PIN → cookie di sessione `HttpOnly`, `Secure`, `SameSite=Strict`, scadenza per inattività configurabile. `POST /api/auth/logout`.
-- Blocco dopo 5 tentativi errati (configurabile), con attesa crescente.
+- Ogni accesso crea una `PanelSession` sul server (piano 029, Q54). Il logout cancella solo la sessione del dispositivo che esce e chiude solo le sue connessioni hub. La scadenza per inattività è decisa dal server su `LastSeenAt`; cambio PIN o ruolo, disabilitazione e `admin reset-pin` cancellano tutte le sessioni dell'operatore.
+- **Richieste non interattive** (non rinnovano il cookie né `LastSeenAt`): header `X-Underdome-Background: 1`, `GET /api/media/*` e tutto il percorso `/hubs/panel`. Il pannello marca come background ogni aggiornamento automatico (eventi hub, riconnessione, conto aperto da `SessionClosed`); al primo tocco, se il server non vede richieste interattive da almeno un minuto, manda un rinnovo leggero `GET /api/auth/me` (piano 032, Q58).
+- Blocco dei tentativi (piano 031, Q57 = B; valori in `Panel:Auth`): dopo `MaxFailedAttempts` (5) errori si blocca solo la coppia operatore + IP, con attesa crescente `LockoutMinutesSteps`; l'operatore si blocca per tutti dopo `OperatorMaxFailedAttempts` (20) errori complessivi, con `OperatorLockoutMinutesSteps`. Il contatore per coppia è in memoria (al massimo `SourceTrackerMaxEntries` voci) e si azzera quando cambia il `SecurityStamp` dell'operatore, anche se il cambio avviene da riga di comando.
+- Header di sicurezza della SPA (piani 020 e 030): CSP senza `'unsafe-inline'` né origini esterne, con `connect-src 'self' wss://{host della richiesta}` (host validato, altrimenti la voce `wss://` è omessa), `frame-ancestors 'none'`, `Cross-Origin-Opener-Policy: same-origin`. HSTS non attivo (Q55: certificato autogenerato e accesso per IP).
 - Protezione CSRF sulle richieste che modificano dati. Ruolo `Admin` per configurazione, operatori e registrazione delle postazioni.
 - Ogni chiamata che modifica qualcosa scrive un `AuditEntry` con l'operatore (PN-14, NF-06).
 
@@ -353,7 +357,7 @@ Endpoint per gli agenti (token di postazione, non cookie): `POST /agent/enroll`,
 
 ### Hub `/hubs/panel`
 
-Solo notifiche dal server al pannello; i comandi passano dal REST, così autenticazione e registro sono in un solo punto.
+Solo notifiche dal server al pannello; i comandi passano dal REST, così autenticazione e registro sono in un solo punto. La connessione all'hub non conta come attività dell'operatore; il server la chiude quando la `PanelSession` viene revocata o scade (rivalidazione periodica).
 
 | Messaggio | Uso |
 | --- | --- |

@@ -202,7 +202,8 @@ public sealed class FakeAgentToolTests
             ["--server", "https://localhost:5443", "--code-env", "UD_CODE"],
             _ => value));
 
-        Assert.Equal("Variabile d'ambiente UD_CODE assente o vuota.", ex.Message);
+        Assert.Equal("Variabile d'ambiente indicata da --code-env assente o vuota.", ex.Message);
+        Assert.DoesNotContain("UD_CODE", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]

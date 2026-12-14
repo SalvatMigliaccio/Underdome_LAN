@@ -150,6 +150,8 @@ Da collaudare a mano sul PC di sviluppo (utente):
 3. Secondo avvio da PowerShell **non** elevato: i FakeAgent riusano il token DPAPI senza chiedere codici.
 4. `./scripts/dev.ps1 -Only PanelTest -FakeAgents 1,7 -WhatIf`: nessuna finestra, solo anteprima dei comandi.
 
+**Stato finale: `chiuso` (2026-12-14).** Verificato da `qa-engineer` e approvato da `security-reviewer` (2026-12-14). Prova dal vivo `dev.ps1 -Only PanelTest -FakeAgents 1,7` da eseguire con l'utente.
+
 ## Domande decise
 
 Domande trasversali (`Q36`–`Q42`) nel piano `016`; domanda condivisa `Q52` (flusso `FakeAgent` + `scripts/dev.ps1`) nel piano `021`. Nessuna domanda aggiuntiva.

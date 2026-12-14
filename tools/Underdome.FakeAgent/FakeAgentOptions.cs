@@ -142,7 +142,8 @@ internal sealed partial record FakeAgentOptions(
             code = readEnvironment(codeEnv);
             if (string.IsNullOrWhiteSpace(code))
             {
-                throw new ArgumentException($"Variabile d'ambiente {codeEnv} assente o vuota.");
+                // SC-13: non ripete il nome passato, che per errore potrebbe essere il codice stesso.
+                throw new ArgumentException("Variabile d'ambiente indicata da --code-env assente o vuota.");
             }
         }
 

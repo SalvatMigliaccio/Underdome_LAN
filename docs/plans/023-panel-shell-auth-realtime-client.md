@@ -101,6 +101,8 @@ Casi obbligatori di `billing-rules`: `formatCents` verificato sui valori esatti 
 
 **Stato: `testato` (2026-12-11).** Resta la revisione finale `security-reviewer` a fine M3 (Q37) e la verifica visiva/audio sul tablet Surface Pro 5.
 
+**Stato finale: `chiuso` (2026-12-14).** Approvato da `security-reviewer`; il rilievo I1 (richieste automatiche) è chiuso dai piani 029 e 032, m6 dal piano 032. Verifica visiva/audio sul tablet da eseguire con l'utente.
+
 ## Domande decise
 
 Tutte le domande trasversali (`Q36`–`Q42`, inclusa `Q36` su `@microsoft/signalr` e `Q41` su tab `AGGIORNAMENTI`) sono nel piano `016`. Nessuna domanda specifica aggiuntiva.

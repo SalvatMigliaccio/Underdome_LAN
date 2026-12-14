@@ -147,6 +147,8 @@ Casi obbligatori di `billing-rules`: `SessionHourlyMonitor` verifica coerenza co
 
 **Stato: `testato` (2026-12-11).** Resta la revisione finale `security-reviewer` a fine M3 (Q37).
 
+**Stato finale: `chiuso` (2026-12-14).** Approvato da `security-reviewer` nella revisione finale M2/M3 (2026-12-14). Collaudo visivo/audio touch sul tablet da eseguire con l'utente.
+
 ## Domande decise
 
 Domande trasversali (`Q36`–`Q42`) nel piano `016`. Specifiche di questo piano:

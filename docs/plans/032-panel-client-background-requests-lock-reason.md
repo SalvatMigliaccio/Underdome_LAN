@@ -122,6 +122,8 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 Da collaudare a mano (dopo il piano 029, PC di sviluppo poi tablet), con `Panel.InactivityMinutes = 2`: pannello aperto sulla scheda CASSA con FakeAgent che genera eventi (`game`, `end`) → dopo 2 minuti senza tocchi torna al login con "Sessione bloccata per inattività"; toccando la mappa ogni 30 s resta aperto; "Blocca" mostra "Pannello bloccato."; negli strumenti del browser le richieste automatiche hanno `X-Underdome-Background: 1`.
 
+**Stato finale: `chiuso` (2026-12-14).** Verificato da `qa-engineer` e approvato da `security-reviewer` (2026-12-14). Prova end-to-end di I1 sul tablet da eseguire con l'utente.
+
 ## Domande decise
 
 | # | Domanda | Proposta consigliata | Alternative |

@@ -70,7 +70,8 @@ public sealed class PanelSecurityHeadersMiddleware
                     headers["Permissions-Policy"] = PermissionsPolicyValue;
                 }
 
-                // Preserva eventuali CSP piu' restrittive impostate dall'endpoint (es. /api/media/* -> default-src 'none').
+                // COOP: isola il contesto di navigazione del pannello dalle finestre di altre origini (piano 030);
+                // un valore gia' impostato dall'endpoint resta invariato.
                 if (string.IsNullOrEmpty(headers["Cross-Origin-Opener-Policy"]))
                 {
                     headers["Cross-Origin-Opener-Policy"] = CrossOriginOpenerPolicyValue;

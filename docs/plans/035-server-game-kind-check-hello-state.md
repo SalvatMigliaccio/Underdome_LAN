@@ -1,0 +1,120 @@
+# 035 – Server: il tempo parte solo per i giochi del catalogo, stato e sessione nel `Hello`, matcher validati
+
+## 1. Obiettivo
+
+Chiudere sul server quanto serve all'agente vero: far partire il tempo **solo** per una voce del catalogo di tipo `Game` assegnata alla postazione (la verifica promessa dalla decisione Q29 e mai implementata), riempire i campi nuovi di `HelloResponse` e `SessionView` (piano 034) e validare i matcher degli eseguibili con `ExecutableMatcher`.
+
+## 2. Requisiti
+
+- Milestone: **M4**, casella 3 ("inizio del tempo al primo gioco").
+- **TR-03** (launcher e Discord non fanno partire il tempo), **TR-02**, **TR-04**, **D-07**, **SC-13** (il server non si fida dell'agente), **AG-02** (stato autorevole al collegamento), **TR-01**, **TR-07**, **D-23** (tariffa e minimo congelati verso l'agente), **AG-09**, **PN-10** (matcher validi nel catalogo), **NF-06**.
+- Chiude la decisione **Q29** (piano 013): "in M3 il server verifica `Kind = Game`".
+
+## 3. Lato
+
+**Server** (`src/Underdome.Server`), più lo strumento `tools/Underdome.FakeAgent` e i test in `tests/Underdome.Server.Tests`.
+
+## 4. Implementatore
+
+**`server-engineer`**. Dipende da **034**. Può procedere in parallelo ai piani dell'agente (036–045), ma va chiuso prima del collaudo sul PC pilota (047).
+
+## 5. Progettazione
+
+### 5.1 Verifica del tipo di voce (TR-03, Q29, Q63)
+
+In `Sessions/SessionService.RecordGameStartedAsync` (usato dall'ingestione degli eventi `FirstGameStarted` e `GameStarted`, piano 013) aggiungere, prima di decidere se è il primo gioco, la classificazione della voce:
+
+| Condizione su `payload.CatalogItemId` | Esito |
+| --- | --- |
+| valorizzato, voce esistente, `IsEnabled`, `Kind = Game`, assegnata alla postazione (`CatalogAssignments`) | **fatturabile**: comportamento attuale (primo → `FirstGameStarted` + trigger `FirstGameStarted`; altrimenti `GameStarted`) |
+| `null` | non fatturabile, motivo `no-catalog-item` |
+| voce inesistente o disabilitata | non fatturabile, motivo `unknown-item` |
+| `Kind = Launcher` o `App` | non fatturabile, motivo `not-a-game` |
+| non assegnata alla postazione | non fatturabile, motivo `not-assigned` |
+
+Non fatturabile = si salva un `SessionEvent` di tipo `GameStarted` (solo statistiche) **senza** trigger di stato e senza far partire il tempo; `AuditEntry` `SessionGameStartedNotBillable` con `stationId`, `catalogItemId`, `processName`, motivo; `Warning` strutturato (EventId nuovo nell'intervallo di `SessionsLog`). L'evento **non** va in `Rejected` (è un fatto vero, solo non fatturabile): l'agente lo toglie dalla coda normalmente.
+
+Classificazione in un metodo privato con una sola query (`CatalogItems` join `CatalogAssignments` filtrato per `StationId`). La classificazione usa il catalogo **al momento dell'ingestione** (anche per eventi tardivi dopo una disconnessione).
+
+`GameStopped` resta invariato (solo statistiche).
+
+### 5.2 `Hello` con stato e sessione (Q72)
+
+In `Agents/AgentHub.Hello`: `ServerState = Stations.CurrentState`; `OpenSession` = `SessionView` della sessione `Open` della postazione (stessa costruzione di `SessionUpdated`, con il calcolo del conto a `now`), altrimenti `null`.
+
+### 5.3 `SessionView` con valori congelati
+
+Ovunque si costruisce `SessionView` (`SessionService.BuildSessionView` e simili): `RateCentsPerHourSnapshot = session.RateCentsPerHourSnapshot`, `MinimumMinutesSnapshot = session.MinimumMinutesSnapshot`. Rimuovere i `// TODO 035` lasciati dal piano 034.
+
+### 5.4 Validazione dei matcher (Q65)
+
+In `Catalog/CatalogService.ValidateInput`: ogni matcher passa da `ExecutableMatcher.TryParse` (Domain); errore → `400` con messaggio italiano che cita le tre forme ammesse. Le voci già salvate con matcher non validi **non** vengono migrate né cancellate: restano servite a `GET /agent/catalog` (l'agente ignora i matcher non validi e lo segnala, piano 044) e diventano modificabili solo con matcher validi. All'avvio, `Warning` una tantum con il numero di voci abilitate che hanno matcher non validi (nessun dato personale).
+
+### 5.5 FakeAgent
+
+`tools/Underdome.FakeAgent/SimulatedStation.StartGameAsync`: il comando `game` sceglie **solo** voci `Kind = Game`; se il catalogo non ne ha, stampa "Nessun gioco nel catalogo: aggiungine uno dal pannello" e non invia nulla (prima mandava `CatalogItemId = null` con "Fortnite", che ora non farebbe più partire il tempo). Nuovo comando `app [nome o indice]` che avvia una voce `Launcher`/`App` e invia `GameStarted` (per provare dal vivo che il tempo non parte). Aggiornare `help`, `docs/guides/dev-demo.md` se cita il comportamento.
+
+### 5.6 Test esistenti
+
+I test che inviano `FirstGameStarted`/`GameStarted` con `CatalogItemId` nullo o inventato (circa 24 punti in 11 file, `Grep "new GamePayload\("`) vanno aggiornati con un helper comune in `tests/Underdome.Server.Tests/Support/` (`CatalogSeed.AddGameAsync(stationIds)`) che crea una voce `Game` assegnata. Nessun test va cancellato o indebolito: dove il test verificava l'avvio del tempo, deve continuare a farlo con una voce valida.
+
+### 5.7 File
+
+- Modificare: `Sessions/SessionService.cs`, `Sessions/SessionsLog.cs`, `Persistence/AuditActions.cs`, `Agents/AgentHub.cs`, `Catalog/CatalogService.cs`, `tools/Underdome.FakeAgent/SimulatedStation.cs`, `ConsoleCommandLoop.cs`, test esistenti.
+- Creare: `tests/Underdome.Server.Tests/Support/CatalogSeed.cs`, `tests/Underdome.Server.Tests/Sessions/GameKindBillingTests.cs`, `tests/Underdome.Server.Tests/Agents/HelloStateTests.cs`.
+- Nessuna migrazione.
+
+## 6. Criteri di accettazione
+
+1. Un `FirstGameStarted` per una voce `Game` assegnata fa partire il tempo come prima. [TR-03]
+2. Un `FirstGameStarted` o `GameStarted` per launcher, app, voce nulla, inesistente, disabilitata o non assegnata **non** fa partire il tempo, non cambia lo stato (`SessionOpen` resta tale), è salvato come `GameStarted`, confermato nell'`Ack` senza rifiuto e registrato con il motivo. [TR-03, SC-13, NF-06]
+3. Dopo un launcher non fatturabile, il primo gioco vero fa partire il tempo da quell'istante. [TR-03, D-07]
+4. `Hello` restituisce lo stato corrente della postazione e la sessione aperta (o `null`). [AG-02]
+5. Ogni `SessionView` inviato all'agente porta tariffa e minimo congelati della sessione, anche dopo un cambio di tariffa. [TR-01, D-23, TR-07]
+6. Il catalogo rifiuta matcher fuori dalle tre forme; le voci già salvate restano leggibili dall'agente. [AG-09, PN-10]
+7. Il FakeAgent non fa più partire il tempo senza una voce `Game`; `app` manda un evento non fatturabile. [TR-03]
+8. Tutta la suite resta verde, senza test rimossi. [TR-04]
+
+## 7. Casi di test
+
+`T0` = 2026-12-14T15:00:00Z, `FakeTimeProvider`, postazione 1 a 3,00 €/h, minimo 30.
+
+| Criterio | Tipo | Input | Atteso |
+| --- | --- | --- | --- |
+| 1 | xUnit `GameKindBillingTests` | sessione aperta T0; `FirstGameStarted` voce `Game` assegnata a T0+10m; chiusura T0+50m | `InGame`; conto 40 min → **200 c** (caso obbligatorio "tempo prima del primo gioco"). Trait `TR-03` |
+| 2 | xUnit `[Theory]` | `FirstGameStarted` con: `null`; `Guid` casuale; voce `Launcher`; voce `App`; voce `Game` disabilitata; voce `Game` assegnata solo alla postazione 2 | stato `SessionOpen`; evento `GameStarted`; `Ack` senza `Rejected`; `AuditEntry` `SessionGameStartedNotBillable` con motivo `no-catalog-item` / `unknown-item` / `not-a-game` / `not-a-game` / `unknown-item` / `not-assigned`. Trait `TR-03`, `SC-13` |
+| 2 | xUnit | come sopra e chiusura a T0+20m | conto **150 c** (minimo, caso obbligatorio "nessun gioco avviato"). Trait `TR-02` |
+| 3 | xUnit | launcher a T0+5m, gioco a T0+15m, chiusura T0+75m | 60 min → **300 c**. Trait `TR-03`, `D-07` |
+| 3 | xUnit | come sopra con lotto rimandato due volte | stesso conto **300 c**, un solo `FirstGameStarted` (caso obbligatorio "eventi duplicati"). Trait `TR-04` |
+| 4 | xUnit `HelloStateTests` | `Hello` con postazione `Ready` senza sessione; poi `InGame` con sessione | `ServerState = Ready`, `OpenSession = null`; `InGame` + `SessionView` con `TimeStartedAt`. Trait `AG-02` |
+| 5 | xUnit | sessione aperta a 3,00 €/h; tariffa portata a 5,00 €/h dal pannello; `PauseSession` | `SessionUpdated.RateCentsPerHourSnapshot = 300` (caso obbligatorio "tariffa cambiata durante la sessione"). Trait `TR-01`, `D-23` |
+| 6 | xUnit `CatalogValidationTests` (estensione) | `*.exe`; `..\a.exe`; `\\srv\a.exe`; `a.txt`; valido `D:\Games\` | `400` per i primi quattro, `201` per l'ultimo. Trait `AG-09` |
+| 6 | xUnit | voce con matcher `*.exe` inserita direttamente nel database | `GET /agent/catalog` la restituisce; `Warning` di avvio con conteggio 1. Trait `PN-10` |
+| 7 | xUnit (FakeAgent) | catalogo con solo un launcher → `game`; poi `app 1` | nessun evento e messaggio; `GameStarted` non fatturabile, stato `SessionOpen`. Trait `TR-03` |
+| 8 | Comando (qa) | `./scripts/test.ps1` | verde, numero di test non inferiore al precedente |
+
+Casi obbligatori di `billing-rules` coinvolti: "tempo prima del primo gioco" (200 c), "nessun gioco avviato" (150 c), "eventi duplicati dopo riconnessione" (300 c), "tariffa cambiata durante la sessione" (snapshot). Gli altri restano nei piani 005 e 012 e devono restare verdi.
+
+## 8. Vincoli e rischi
+
+- **Soldi**: nessun `double`; il calcolo resta in `BillingCalculator`. La regola nuova toglie solo eventi dall'inizio del tempo, non ne aggiunge.
+- **Voce rimossa durante la sessione**: un gioco tolto dal catalogo mentre il cliente gioca non fa partire il tempo se è il primo evento ricevuto dopo la rimozione. Caso raro, registrato con motivo; il gestore può correggere (PN-09).
+- **Eventi tardivi** (disconnessione): classificati con il catalogo attuale, non con quello di quando sono avvenuti. Accettabile, registrato.
+- **Test da aggiornare**: lavoro meccanico ma esteso; l'helper unico evita copie.
+- Revisione `security-reviewer`: sì (conteggio e fiducia nell'agente, SC-13, TR-03).
+
+## 9. Fuori ambito
+
+- Riconoscimento dei processi sull'agente (044).
+- Pannello: nessuna modifica all'interfaccia (il messaggio d'errore dei matcher arriva già nella finestra "Aggiungi gioco" tramite la risposta `400`).
+
+## 10. Domande decise
+
+| # | Domanda | Proposta consigliata | Alternative |
+| --- | --- | --- | --- |
+| Q63 | **Quando parte il tempo (TR-03, D-07)?** "Al primo avvio di una voce di tipo gioco, sia lanciata dalla shell sia riconosciuta dall'agente tra i processi" si può leggere come "quando il cliente preme Gioca" oppure "quando il processo del gioco compare". | Il tempo parte quando l'agente **vede comparire il processo del gioco** (matcher della voce `Game`) nella sessione del cliente, sia che il gioco sia stato avviato con "Gioca" sia dall'interno di un launcher. Premere "Gioca" apre il launcher ma non fa partire il tempo: aggiornamenti e login non si pagano, come dice la schermata Avvio ("il tempo non è ancora partito"). | (B) Il tempo parte alla pressione di "Gioca" su una voce `Game`: più semplice, ma fa pagare l'apertura del launcher e gli aggiornamenti (contrario a D-07). |
+| Q74 | **Eventi di gioco per voci che non sono giochi.** Quando l'agente (per errore o per un catalogo cambiato) dichiara un primo gioco su un launcher o un'app, il server deve rifiutare l'evento o salvarlo senza far partire il tempo? | Salvarlo come `GameStarted` (solo statistiche) senza far partire il tempo, con un motivo nel registro: è un fatto vero e non va rimandato all'infinito dall'agente (è la decisione Q29 già approvata). | (B) Rifiutarlo con un motivo nuovo `NotAGame` nell'`Ack` (richiede un nuovo valore di `EventRejectionReason`). |
+
+## 11. Stato
+
+`approvato` (2026-12-15). L'utente ha approvato in blocco tutte le proposte consigliate delle domande aperte Q61–Q77.
