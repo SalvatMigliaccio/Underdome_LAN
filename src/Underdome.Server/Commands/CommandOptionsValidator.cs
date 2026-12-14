@@ -26,6 +26,11 @@ public sealed class CommandOptionsValidator : IValidateOptions<CommandOptions>
             failures.Add($"NF-09: Commands:SweepIntervalSeconds deve essere compreso tra 1 e {MaxSweepIntervalSeconds}.");
         }
 
+        if (options.ForeignResultAuditLimit is not { PermitLimit: >= 1, WindowSeconds: >= 1 })
+        {
+            failures.Add("NF-09: Commands:ForeignResultAuditLimit:PermitLimit e WindowSeconds devono essere almeno 1.");
+        }
+
         if (options.ExpiryOverridesSeconds is not null)
         {
             foreach (var (key, seconds) in options.ExpiryOverridesSeconds)

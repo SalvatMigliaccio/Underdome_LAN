@@ -245,7 +245,7 @@ Describe 'Piano 028 dev.ps1 -Only PanelTest, -FakeAgents, -EnsureAdmin (D-03, NF
             Should -Invoke dotnet -Times 0 -Exactly -ParameterFilter { $args -contains 'build' }
         }
 
-        It '-WhatIf -FakeAgents mostra il comando FakeAgent pronto, con segnaposto del codice se il token manca (par. 5.1)' {
+        It '-WhatIf -FakeAgents mostra il comando FakeAgent pronto, con --code-env se il token manca (piani 028 e 033)' {
             # PC 7 ha gia' il token DPAPI, PC 1 no; gli altri Test-Path (configurazione, node_modules) rispondono $true.
             Mock Test-Path { [string]$LiteralPath -notlike '*station-1.dpapi' }
             Mock Assert-Tool {}
@@ -258,11 +258,12 @@ Describe 'Piano 028 dev.ps1 -Only PanelTest, -FakeAgents, -EnsureAdmin (D-03, NF
                 $text -match [regex]::Escape("--server '$script:devServerUrl'") -and
                 $text -match "--mac '02-00-00-00-00-01'" -and
                 $text -match "--token-file '[^']*[\\/]Underdome[\\/]FakeAgent\.Dev[\\/]station-1\.dpapi'" -and
-                $text -match [regex]::Escape("--code '<CODICE>'") -and
+                $text -match [regex]::Escape('--code-env UNDERDOME_FAKEAGENT_ENROLLMENT_CODE') -and
+                $text -notmatch '--code ' -and
                 $text -match '--no-auto-cleanup'
             }
             Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
-                ([string]$Object) -match 'FakeAgent PC 1\] token assente.*admin enrollment-code --station 1'
+                ([string]$Object) -match 'FakeAgent PC 1\] token assente.*admin enrollment-code --station 1.*variabile d''ambiente UNDERDOME_FAKEAGENT_ENROLLMENT_CODE'
             }
             Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
                 $text = [string]$Object
@@ -415,6 +416,422 @@ Describe 'Piano 028 dev.ps1 -Only PanelTest, -FakeAgents, -EnsureAdmin (D-03, NF
         It 'non usa cmdlet di sistema' {
             $script:devContent | Should -Not -Match '(?i)\b(New-LocalUser|Set-LocalUser|Add-LocalGroupMember|New-Service|Set-Service|Set-ItemProperty|New-ItemProperty|Set-ExecutionPolicy)\b'
             $script:devContent | Should -Not -Match '(?i)HKLM:|HKCU:|\breg(\.exe)?\s+add\b|-Verb\s+RunAs'
+        }
+    }
+}
+
+Describe 'Piano 033 dev.ps1: codice di registrazione, regole del PIN e SecureString (SC-13, SC-14, NF-09)' {
+    # Nessun processo, finestra, server o lettura da console reali: tutto con Mock. Le funzioni di
+    # dev.ps1 da provare da sole si estraggono dall'AST e si caricano in questo ambito.
+    BeforeAll {
+        . (Join-Path (Get-TestScriptsFolder) 'common.ps1')
+        $script:devScript = Join-Path (Get-TestScriptsFolder) 'dev.ps1'
+        $script:devContent = Get-Content -LiteralPath $script:devScript -Raw
+        $devAst = Get-TestScriptAst -Path $script:devScript
+        foreach ($functionName in @('Get-DevPinPolicy', 'Test-SecurePin', 'Invoke-EnsureAdminOperator', 'Invoke-ServerAdminCli')) {
+            $definition = $devAst.Find({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
+                }, $false)
+            if ($null -eq $definition) {
+                throw "Funzione $functionName non trovata in dev.ps1."
+            }
+            . ([scriptblock]::Create($definition.Extent.Text))
+        }
+
+        function ConvertTo-TestSecureString {
+            param([Parameter(Mandatory)][string]$Digits)
+            $secure = [securestring]::new()
+            foreach ($character in $Digits.ToCharArray()) {
+                $secure.AppendChar($character)
+            }
+            $secure
+        }
+
+        function Test-IsDisposed {
+            param([Parameter(Mandatory)][securestring]$Value)
+            # Copy() lancia ObjectDisposedException su un SecureString rilasciato (la lettura di
+            # Length in PowerShell non propaga l'eccezione del getter).
+            try {
+                $Value.Copy().Dispose()
+                $false
+            }
+            catch [System.ObjectDisposedException] {
+                $true
+            }
+            catch {
+                $_.Exception.InnerException -is [System.ObjectDisposedException]
+            }
+        }
+
+        function Write-TestSetting {
+            param(
+                [Parameter(Mandatory)][string]$Root,
+                [Parameter(Mandatory)][string]$FileName,
+                [Parameter(Mandatory)][string]$Json
+            )
+            $folder = Join-Path $Root 'src/Underdome.Server'
+            $null = New-Item -ItemType Directory -Path $folder -Force
+            Set-Content -LiteralPath (Join-Path $folder $FileName) -Value $Json -Encoding utf8NoBOM
+        }
+    }
+
+    Context 'criterio 1: codice solo nell ambiente del processo figlio (SC-13)' {
+        BeforeEach {
+            Mock Write-Host {}
+            Mock Read-Host { throw 'Read-Host non deve essere chiamato in questo test.' }
+            Mock Start-Sleep {}
+            Mock Assert-Tool {}
+            Mock Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200 } }
+            Mock dotnet {}
+            # Token DPAPI assente solo per la postazione 3; configurazione e node_modules esistono.
+            Mock Test-Path { [string]$LiteralPath -notlike '*station-3.dpapi' }
+            Mock Start-Process {}
+            Mock Invoke-ServerAdminCli {
+                [pscustomobject]@{ ExitCode = 0; StdOut = "Postazione 3: codice di registrazione ABCD-EFGH (valido 10 minuti)."; StdErr = '' }
+            }
+        }
+
+        It 'passa il codice con -Environment e --code-env, mai negli argomenti né in output' {
+            $output = & $script:devScript -Only Server -FakeAgents 3 -EnsureAdmin:$false *>&1 | Out-String
+
+            Should -Invoke Invoke-ServerAdminCli -Times 1 -Exactly -ParameterFilter {
+                ($AdminArguments -join ' ') -eq 'enrollment-code --station 3'
+            }
+            Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+                $joined = $ArgumentList -join ' '
+                $joined -match 'FakeAgent PC 3' -and
+                $null -ne $Environment -and
+                $Environment['UNDERDOME_FAKEAGENT_ENROLLMENT_CODE'] -eq 'ABCD-EFGH' -and
+                $joined -match '--code-env UNDERDOME_FAKEAGENT_ENROLLMENT_CODE' -and
+                $joined -match 'Remove-Item -Path Env:UNDERDOME_FAKEAGENT_ENROLLMENT_CODE' -and
+                $joined -notmatch 'ABCD-EFGH' -and
+                $joined -notmatch '--code '
+            }
+            # La finestra del server non riceve variabili aggiuntive.
+            Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+                ($ArgumentList -join ' ') -match 'dotnet watch' -and $null -eq $Environment
+            }
+            Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { ([string]$Object) -match 'ABCD-EFGH' }
+            $output | Should -Not -Match 'ABCD-EFGH'
+            [Environment]::GetEnvironmentVariable('UNDERDOME_FAKEAGENT_ENROLLMENT_CODE') | Should -BeNullOrEmpty
+        }
+
+        It 'con -WhatIf non genera codici e mostra --code-env (criterio 2)' {
+            Mock Test-Path { [string]$LiteralPath -notlike '*station-1.dpapi' }
+
+            & $script:devScript -Only PanelTest -FakeAgents 1, 7 -WhatIf
+
+            Should -Invoke Invoke-ServerAdminCli -Times 0 -Exactly
+            Should -Invoke Start-Process -Times 0 -Exactly
+            Should -Invoke Read-Host -Times 0 -Exactly
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+                ([string]$Object) -match '\[FakeAgent PC 1\] comando: .*--code-env UNDERDOME_FAKEAGENT_ENROLLMENT_CODE'
+            }
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+                $text = [string]$Object
+                $text -match '\[FakeAgent PC 7\] comando: ' -and $text -notmatch '--code'
+            }
+            Should -Invoke dotnet -Times 0 -Exactly -ParameterFilter { $args -contains 'build' }
+        }
+
+        It 'il codice non è mai scritto con Write-Host, Write-Verbose o su file' {
+            $script:devContent | Should -Not -Match '(?i)(Write-(Host|Output|Verbose|Information|Warning)|Out-File|Set-Content|Add-Content)[^\r\n]*\$(enrollmentCode|codeResult|codeMatch)\b'
+            $script:devContent | Should -Not -Match '''--code'''
+            $script:devContent | Should -Not -Match '<CODICE>'
+        }
+    }
+
+    Context 'criterio 4: regole del PIN dalla configurazione (NF-09)' {
+        It 'dev.ps1 non contiene lunghezze del PIN scritte a mano' {
+            $script:devContent | Should -Not -Match '\\d\{\d+,\d+\}'
+            $script:devContent | Should -Not -Match '\b6\s*[-–]\s*8\b'
+            $script:devContent | Should -Match 'MinPinLength'
+            $script:devContent | Should -Match 'MaxPinLength'
+        }
+
+        It 'Get-DevPinPolicy usa appsettings.json con override di appsettings.Development.json' {
+            $root = Join-Path $TestDrive 'override'
+            Write-TestSetting -Root $root -FileName 'appsettings.json' -Json '{ "Panel": { "Auth": { "MinPinLength": 6, "MaxPinLength": 8 } } }'
+            Write-TestSetting -Root $root -FileName 'appsettings.Development.json' -Json '{ "Kestrel": {}, "Panel": { "Auth": { "MinPinLength": 4, "MaxPinLength": 10 } } }'
+
+            $policy = Get-DevPinPolicy -RepoRoot $root
+            $policy.MinLength | Should -Be 4
+            $policy.MaxLength | Should -Be 10
+        }
+
+        It 'Get-DevPinPolicy usa appsettings.json se Development non ridefinisce i valori' {
+            $root = Join-Path $TestDrive 'base'
+            Write-TestSetting -Root $root -FileName 'appsettings.json' -Json '{ "Panel": { "Auth": { "MinPinLength": 6, "MaxPinLength": 8 } } }'
+            Write-TestSetting -Root $root -FileName 'appsettings.Development.json' -Json '{ "Kestrel": {} }'
+
+            $policy = Get-DevPinPolicy -RepoRoot $root
+            $policy.MinLength | Should -Be 6
+            $policy.MaxLength | Should -Be 8
+        }
+
+        It 'Get-DevPinPolicy legge i valori veri del server del repository' {
+            $repoRoot = Split-Path -Parent (Get-TestScriptsFolder)
+            $baseConfig = Get-Content -LiteralPath (Join-Path $repoRoot 'src/Underdome.Server/appsettings.json') -Raw | ConvertFrom-Json
+            $policy = Get-DevPinPolicy -RepoRoot $repoRoot
+            $policy.MinLength | Should -Be $baseConfig.Panel.Auth.MinPinLength
+            $policy.MaxLength | Should -Be $baseConfig.Panel.Auth.MaxPinLength
+        }
+
+        It 'Get-DevPinPolicy si ferma con errore chiaro se <Case>' -ForEach @(
+            @{ Case = 'Min > Max (9/8)'; Base = '{ "Panel": { "Auth": { "MinPinLength": 6, "MaxPinLength": 8 } } }'; Dev = '{ "Panel": { "Auth": { "MinPinLength": 9 } } }'; Expected = '*incoerente*MinPinLength (9)*MaxPinLength (8)*' }
+            @{ Case = 'manca MaxPinLength'; Base = '{ "Panel": { "Auth": { "MinPinLength": 6 } } }'; Dev = '{}'; Expected = '*MaxPinLength non configurato*' }
+            @{ Case = 'manca la sezione Panel'; Base = '{}'; Dev = '{}'; Expected = '*MinPinLength non configurato*' }
+            @{ Case = 'il valore non è intero'; Base = '{ "Panel": { "Auth": { "MinPinLength": "6", "MaxPinLength": 8 } } }'; Dev = '{}'; Expected = '*MinPinLength deve essere un intero*' }
+            @{ Case = 'il valore è decimale'; Base = '{ "Panel": { "Auth": { "MinPinLength": 6, "MaxPinLength": 8.5 } } }'; Dev = '{}'; Expected = '*MaxPinLength deve essere un intero*' }
+            @{ Case = 'il valore è < 1'; Base = '{ "Panel": { "Auth": { "MinPinLength": 0, "MaxPinLength": 8 } } }'; Dev = '{}'; Expected = '*MinPinLength deve essere un intero >= 1*' }
+        ) {
+            $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            Write-TestSetting -Root $root -FileName 'appsettings.json' -Json $Base
+            Write-TestSetting -Root $root -FileName 'appsettings.Development.json' -Json $Dev
+            { Get-DevPinPolicy -RepoRoot $root } | Should -Throw -ExpectedMessage $Expected
+        }
+
+        It 'Test-SecurePin con policy 4/10 accetta 4 cifre e rifiuta 11 cifre' {
+            Mock Write-Warning {}
+            $short = '1' * 4
+            $long = '2' * 11
+            Test-SecurePin -Pin (ConvertTo-TestSecureString $short) -Confirmation (ConvertTo-TestSecureString $short) -MinLength 4 -MaxLength 10 |
+                Should -BeTrue
+            Test-SecurePin -Pin (ConvertTo-TestSecureString $long) -Confirmation (ConvertTo-TestSecureString $long) -MinLength 4 -MaxLength 10 |
+                Should -BeFalse
+            Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq 'Il PIN deve essere composto da 4 a 10 cifre.' }
+        }
+
+        It 'Test-SecurePin rifiuta caratteri non numerici e PIN non coincidenti' {
+            Mock Write-Warning {}
+            Test-SecurePin -Pin (ConvertTo-TestSecureString 'abcd') -Confirmation (ConvertTo-TestSecureString 'abcd') -MinLength 4 -MaxLength 10 |
+                Should -BeFalse
+            Test-SecurePin -Pin (ConvertTo-TestSecureString ('3' * 5)) -Confirmation (ConvertTo-TestSecureString ('4' * 5)) -MinLength 4 -MaxLength 10 |
+                Should -BeFalse
+            Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq 'I due PIN non coincidono.' }
+        }
+    }
+
+    Context 'criterio 5: i SecureString del PIN vengono sempre rilasciati (SC-14)' {
+        BeforeEach {
+            Mock Write-Host {}
+            Mock Write-Warning {}
+            Mock Get-DevPinPolicy { [pscustomobject]@{ MinLength = 4; MaxLength = 10 } }
+            $script:created = [System.Collections.Generic.List[securestring]]::new()
+            $script:pinQueue = [System.Collections.Generic.Queue[string]]::new()
+            Mock Read-Host {
+                if ($AsSecureString) {
+                    $secure = ConvertTo-TestSecureString $script:pinQueue.Dequeue()
+                    $script:created.Add($secure)
+                    return $secure
+                }
+                ''
+            }
+            $script:cliExitCode = 0
+            Mock Invoke-ServerAdminCli {
+                if ($AdminArguments[0] -eq 'operators') {
+                    return [pscustomobject]@{ ExitCode = 0; StdOut = ''; StdErr = '' }
+                }
+                [pscustomobject]@{ ExitCode = $script:cliExitCode; StdOut = 'Operatore creato.'; StdErr = 'errore simulato' }
+            }
+        }
+
+        It 'il controllo di rilascio distingue un SecureString vivo da uno rilasciato' {
+            $alive = ConvertTo-TestSecureString ('1' * 4)
+            Test-IsDisposed -Value $alive | Should -BeFalse
+            $alive.Dispose()
+            Test-IsDisposed -Value $alive | Should -BeTrue
+        }
+
+        It 'successo: il PIN e la conferma vengono rilasciati dopo create-operator' {
+            $pin = '5' * 6
+            $script:pinQueue.Enqueue($pin)
+            $script:pinQueue.Enqueue($pin)
+
+            Invoke-EnsureAdminOperator -RepoRoot 'repo'
+
+            Should -Invoke Invoke-ServerAdminCli -Times 1 -Exactly -ParameterFilter {
+                $AdminArguments -contains 'create-operator' -and $null -ne $StdinSecret
+            }
+            Should -Invoke Read-Host -Times 1 -Exactly -ParameterFilter { $Prompt -eq 'PIN operatore Admin (4-10 cifre, non visibile)' }
+            $script:created.Count | Should -Be 2
+            foreach ($secure in $script:created) {
+                Test-IsDisposed -Value $secure | Should -BeTrue
+            }
+        }
+
+        It 'PIN non coincidenti per 3 volte: tutti i SecureString rilasciati e nessuna CLI create-operator' {
+            foreach ($attempt in 1..3) {
+                $script:pinQueue.Enqueue('6' * 6)
+                $script:pinQueue.Enqueue('7' * 6)
+            }
+
+            { Invoke-EnsureAdminOperator -RepoRoot 'repo' } | Should -Throw -ExpectedMessage '*3 tentativi*'
+
+            Should -Invoke Invoke-ServerAdminCli -Times 0 -Exactly -ParameterFilter { $AdminArguments -contains 'create-operator' }
+            $script:created.Count | Should -Be 6
+            foreach ($secure in $script:created) {
+                Test-IsDisposed -Value $secure | Should -BeTrue
+            }
+        }
+
+        It 'un tentativo scartato poi uno valido: rilasciati tutti e quattro' {
+            $script:pinQueue.Enqueue('8' * 3)
+            $script:pinQueue.Enqueue('8' * 3)
+            $script:pinQueue.Enqueue('9' * 7)
+            $script:pinQueue.Enqueue('9' * 7)
+
+            Invoke-EnsureAdminOperator -RepoRoot 'repo'
+
+            $script:created.Count | Should -Be 4
+            foreach ($secure in $script:created) {
+                Test-IsDisposed -Value $secure | Should -BeTrue
+            }
+        }
+
+        It 'errore della CLI (codice 1): il PIN viene rilasciato e lo stderr mostrato' {
+            $script:cliExitCode = 1
+            $pin = '3' * 8
+            $script:pinQueue.Enqueue($pin)
+            $script:pinQueue.Enqueue($pin)
+
+            { Invoke-EnsureAdminOperator -RepoRoot 'repo' } | Should -Throw -ExpectedMessage '*fallita (codice 1)*errore simulato*'
+
+            $script:created.Count | Should -Be 2
+            foreach ($secure in $script:created) {
+                Test-IsDisposed -Value $secure | Should -BeTrue
+            }
+        }
+
+        It 'eccezione della CLI: il PIN viene rilasciato comunque' {
+            Mock Invoke-ServerAdminCli {
+                if ($AdminArguments[0] -eq 'operators') {
+                    return [pscustomobject]@{ ExitCode = 0; StdOut = ''; StdErr = '' }
+                }
+                throw 'dotnet non avviabile'
+            }
+            $pin = '4' * 6
+            $script:pinQueue.Enqueue($pin)
+            $script:pinQueue.Enqueue($pin)
+
+            { Invoke-EnsureAdminOperator -RepoRoot 'repo' } | Should -Throw -ExpectedMessage '*dotnet non avviabile*'
+
+            foreach ($secure in $script:created) {
+                Test-IsDisposed -Value $secure | Should -BeTrue
+            }
+        }
+    }
+}
+
+Describe 'Verifica qa-engineer piani 028 e 033 (2026-12-14): guida, elevazione, Admin esistente (D-03, NF-09, SC-13, SC-14)' {
+    # Tutto simulato con Mock: nessun processo, finestra, server o lettura da console reali.
+    BeforeAll {
+        . (Join-Path (Get-TestScriptsFolder) 'common.ps1')
+        $script:devScript = Join-Path (Get-TestScriptsFolder) 'dev.ps1'
+        $repoRoot = Split-Path -Parent (Get-TestScriptsFolder)
+        $script:guidePath = Join-Path $repoRoot 'docs/guides/local-dev-panel.md'
+        # Mock richiede che la funzione esista già in questo ambito: la si carica dall'AST di dev.ps1.
+        $definition = (Get-TestScriptAst -Path $script:devScript).Find({
+                param($node)
+                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-ServerAdminCli'
+            }, $false)
+        . ([scriptblock]::Create($definition.Extent.Text))
+    }
+
+    Context 'piano 028 criterio 5: guida docs/guides/local-dev-panel.md (NF-10)' {
+        It 'la guida esiste' {
+            Test-Path -LiteralPath $script:guidePath -PathType Leaf | Should -BeTrue
+        }
+
+        It 'documenta il comando unico, i comandi manuali e la prova della build SPA con CSP' {
+            $guide = Get-Content -LiteralPath $script:guidePath -Raw
+            $guide | Should -Match ([regex]::Escape('./scripts/dev.ps1 -Only PanelTest -FakeAgents'))
+            $guide | Should -Match ([regex]::Escape('dotnet watch --project src/Underdome.Server run'))
+            $guide | Should -Match ([regex]::Escape('npm --prefix web run dev --workspace @underdome/panel'))
+            $guide | Should -Match ([regex]::Escape('admin create-operator'))
+            $guide | Should -Match ([regex]::Escape('admin enrollment-code --station'))
+            $guide | Should -Match ([regex]::Escape('npm --prefix web run build --workspace @underdome/panel'))
+            $guide | Should -Match 'Panel"?:\s*\{?\s*"?StaticRoot'
+            $guide | Should -Match 'CSP'
+            $guide | Should -Match ([regex]::Escape('dotnet dev-certs https --trust'))
+            $guide | Should -Match '-WhatIf'
+        }
+
+        It 'piano 033: la guida cita --code-env e le chiavi MinPinLength/MaxPinLength, senza PIN letterali' {
+            $guide = Get-Content -LiteralPath $script:guidePath -Raw
+            $guide | Should -Match '--code-env'
+            $guide | Should -Match 'MinPinLength'
+            $guide | Should -Match 'MaxPinLength'
+            $guide | Should -Not -Match '--pin\s+\d'
+            $guide | Should -Not -Match '(?<![\w-])\d{6,8}(?![\w-])'
+        }
+    }
+
+    Context 'avvio simulato di FakeAgent senza token' {
+        BeforeEach {
+            Mock Write-Host {}
+            Mock Read-Host { throw 'Read-Host non deve essere chiamato in questo test.' }
+            Mock Start-Sleep {}
+            Mock Assert-Tool {}
+            Mock Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200 } }
+            Mock dotnet {}
+            Mock Test-Path { [string]$LiteralPath -notlike '*station-4.dpapi' }
+            Mock Start-Process {}
+        }
+
+        It 'senza elevazione (codice 5 dalla CLI) si ferma con il messaggio D-29 e non apre la finestra FakeAgent' {
+            Mock Invoke-ServerAdminCli {
+                [pscustomobject]@{ ExitCode = 5; StdOut = ''; StdErr = 'serve elevazione' }
+            }
+
+            { & $script:devScript -Only Server -FakeAgents 4 -EnsureAdmin:$false } |
+                Should -Throw -ExpectedMessage '*postazione 4*PowerShell come Amministratore (D-29)*'
+            Should -Invoke Start-Process -Times 0 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match 'FakeAgent PC 4' }
+        }
+
+        It 'output inatteso della CLI: errore senza ripetere l output (che potrebbe contenere il codice)' {
+            Mock Invoke-ServerAdminCli {
+                [pscustomobject]@{ ExitCode = 0; StdOut = 'formato diverso WXYZ-9876'; StdErr = '' }
+            }
+
+            $thrown = $null
+            try {
+                & $script:devScript -Only Server -FakeAgents 4 -EnsureAdmin:$false
+            }
+            catch {
+                $thrown = $_
+            }
+            $thrown | Should -Not -BeNullOrEmpty
+            $thrown.Exception.Message | Should -BeLike "*Output inatteso*postazione 4*"
+            $thrown.Exception.Message | Should -Not -Match 'WXYZ-9876'
+            Should -Invoke Start-Process -Times 0 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match 'FakeAgent PC 4' }
+        }
+    }
+
+    Context '-EnsureAdmin con un Admin già attivo' {
+        BeforeEach {
+            Mock Write-Host {}
+            Mock Read-Host { throw 'Read-Host non deve essere chiamato se un Admin esiste già.' }
+            Mock Start-Sleep {}
+            Mock Assert-Tool {}
+            Mock Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200 } }
+            Mock dotnet {}
+            Mock Test-Path { $true }
+            Mock Start-Process {}
+            Mock Invoke-ServerAdminCli {
+                [pscustomobject]@{ ExitCode = 0; StdOut = "Max      Admin    attivo`nLuca     Operator attivo"; StdErr = '' }
+            }
+        }
+
+        It 'non chiede il PIN e non chiama create-operator' {
+            & $script:devScript -Only PanelTest
+
+            Should -Invoke Invoke-ServerAdminCli -Times 1 -Exactly -ParameterFilter { ($AdminArguments -join ' ') -eq 'operators' }
+            Should -Invoke Invoke-ServerAdminCli -Times 0 -Exactly -ParameterFilter { $AdminArguments -contains 'create-operator' }
+            Should -Invoke Read-Host -Times 0 -Exactly
+            Should -Invoke Start-Process -Times 2 -Exactly
         }
     }
 }

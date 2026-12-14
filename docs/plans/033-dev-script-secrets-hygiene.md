@@ -94,6 +94,12 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 `approvato` (2026-12-14). Risposte dell'utente alle domande del piano: Q60 = proposta consigliata (lunghezza PIN letta da Panel:Auth:MinPinLength/MaxPinLength in appsettings.json con override Development).
 
+`implementato` (2026-12-14, `lockdown-engineer`). Note di implementazione:
+- par. 5.1: usato `Start-Process -Environment` (soluzione principale); il ripiego con `SetEnvironmentVariable` non è stato applicato. La verifica dal vivo (criterio 3: finestra separata, registrazione, codice assente da `Win32_Process.CommandLine`) resta **da fare con l'utente sul PC di sviluppo**; se `-Environment` impedisse la finestra nuova, il ripiego va concordato perché il test esistente "non modifica variabili di ambiente di utente o di sistema" vieta ogni `SetEnvironmentVariable` negli script.
+- il comando `Remove-Item -Path Env:<NOME>` è aggiunto da `Get-FakeAgentCommand` stesso, così l'anteprima `-WhatIf` coincide con il comando reale;
+- il codice si estrae con `[regex]::Match` invece di `-match`, per non lasciarlo in `$Matches`;
+- `./scripts/ci.ps1` (criterio 6) non eseguito dall'implementatore: verificati Pester su `scripts/tests` e PSScriptAnalyzer come in `scripts/test.ps1`.
+
 ## Domande decise
 
 | # | Domanda | Proposta consigliata | Alternative |

@@ -66,4 +66,12 @@ internal static partial class PanelAuthLog
     [LoggerMessage(EventId = 1414, EventName = "PanelOperatorUnlocked", Level = LogLevel.Information,
         Message = "Blocco azzerato per operatore {OperatorId}.")]
     public static partial void OperatorUnlocked(ILogger logger, Guid operatorId);
+
+    [LoggerMessage(EventId = 1415, EventName = "PanelOperatorSourceLockedOut", Level = LogLevel.Warning,
+        Message = "Accessi dell'operatore {OperatorId} da {RemoteIp} bloccati per {LockoutMinutes} minuti dopo {Failures} tentativi falliti da quella sorgente (NF-04).")]
+    public static partial void OperatorSourceLockedOut(ILogger logger, Guid operatorId, string remoteIp, int lockoutMinutes, int failures);
+
+    [LoggerMessage(EventId = 1416, EventName = "PanelLoginBlockedBySourceLockout", Level = LogLevel.Warning,
+        Message = "Accesso rifiutato per l'operatore {OperatorId} da {RemoteIp}: sorgente bloccata (riprova tra {RetryAfterSeconds} s).")]
+    public static partial void LoginBlockedBySourceLockout(ILogger logger, Guid operatorId, string remoteIp, int retryAfterSeconds);
 }

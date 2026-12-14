@@ -5,6 +5,9 @@ import { App } from '../../App';
 import { apiClient } from '../../api/client';
 import type { PanelHubConnection } from '../../api/panelHub';
 import { it } from '../../i18n/it';
+import { AuthContext } from '../../state/useAuth';
+import type { AuthContextValue, LockReason } from '../../state/useAuth';
+import { LoginScreen } from './LoginScreen';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -137,5 +140,60 @@ describe('LoginScreen (PN-14, SC-14)', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(it.errors.rateLimited);
     expect(screen.getByText(it.login.pinPad.statusLabel(0, 8))).toBeInTheDocument();
+  });
+});
+
+describe('LoginScreen banner per motivo del blocco (piano 032; SC-14, NF-10)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function renderWithReason(lockReason: LockReason) {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+      Promise.resolve(jsonResponse([{ id: 'op-max', name: 'Max' }])),
+    );
+    const value: AuthContextValue = {
+      status: 'unauthenticated',
+      operator: null,
+      inactivityMinutes: 15,
+      lockReason,
+      login: vi.fn(),
+      lock: vi.fn(),
+      clearLockReason: vi.fn(),
+    };
+    return render(
+      <AuthContext.Provider value={value}>
+        <LoginScreen />
+      </AuthContext.Provider>,
+    );
+  }
+
+  test.each([
+    ['manual', it.login.manualLockBanner],
+    ['inactivity', it.login.inactivityBanner],
+    ['expired', it.login.sessionExpiredBanner],
+  ] as const)('lockReason %s mostra il banner corretto', async (reason, text) => {
+    renderWithReason(reason);
+    expect(await screen.findByRole('button', { name: 'Max' })).toBeInTheDocument();
+    const banners = [
+      it.login.manualLockBanner,
+      it.login.inactivityBanner,
+      it.login.sessionExpiredBanner,
+    ];
+    for (const banner of banners) {
+      if (banner === text) {
+        expect(screen.getByText(banner)).toBeInTheDocument();
+      } else {
+        expect(screen.queryByText(banner)).not.toBeInTheDocument();
+      }
+    }
+  });
+
+  test('senza motivo non mostra alcun banner di blocco', async () => {
+    renderWithReason(null);
+    expect(await screen.findByRole('button', { name: 'Max' })).toBeInTheDocument();
+    expect(screen.queryByText(it.login.manualLockBanner)).not.toBeInTheDocument();
+    expect(screen.queryByText(it.login.inactivityBanner)).not.toBeInTheDocument();
+    expect(screen.queryByText(it.login.sessionExpiredBanner)).not.toBeInTheDocument();
   });
 });

@@ -47,19 +47,19 @@ Varianti:
 | `-EnsureAdmin` / `-EnsureAdmin:$false` | forza o disattiva il controllo del primo Admin |
 | `-NoAutoCleanup` | i `FakeAgent` non confermano da soli la pulizia: si prova a mano con `clean-ok` / `clean-fail` |
 | `-HealthTimeoutSeconds 90` | attesa massima di `/health` (5..300 s, predefinito 45) |
-| `-WhatIf` | mostra cosa farebbe senza avviare processi, senza rete e senza chiedere nulla; con `-FakeAgents` stampa il comando pronto di ogni postazione (con `<CODICE>` al posto del codice se il token non esiste ancora) |
+| `-WhatIf` | mostra cosa farebbe senza avviare processi, senza rete e senza chiedere nulla; con `-FakeAgents` stampa il comando pronto di ogni postazione (con `--code-env UNDERDOME_FAKEAGENT_ENROLLMENT_CODE` se il token non esiste ancora: nessun codice viene generato) |
 
 ## 4. Primo Admin di sviluppo
 
 Al primo avvio con `-Only PanelTest` (o con `-EnsureAdmin`), se nel database di sviluppo non c'è un Admin attivo, lo script chiede:
 - il nome (invio = `DevAdmin`);
-- il PIN di 6–8 cifre, due volte, senza mostrarlo (`Read-Host -AsSecureString`).
+- il PIN, due volte, senza mostrarlo (`Read-Host -AsSecureString`), con lunghezza definita da `Panel:Auth:MinPinLength`/`MaxPinLength` (predefinito 6–8). Lo script legge i due valori da `appsettings.json` con override di `appsettings.Development.json`; override in `appsettings.Local.json` o in variabili d'ambiente non sono letti dallo script, ma il server resta l'autorità e rifiuta un PIN non conforme (lo script mostra l'errore della CLI e si ferma). Una configurazione incoerente (valore mancante, non intero, minore di 1, minimo maggiore del massimo) ferma lo script con un errore chiaro.
 
 Il PIN passa al server solo su stdin (`admin create-operator … --pin-stdin`), mai sulla riga di comando, a video o su file. Scegli un PIN tuo: nessun PIN d'esempio è previsto. Dagli avvii successivi l'Admin esiste già e la domanda non compare.
 
 ## 5. Prima registrazione di un FakeAgent e token riusato
 
-- **Primo avvio di una postazione** (file del token assente): lo script genera un codice monouso con `admin enrollment-code --station <n>` e lo passa solo alla finestra del `FakeAgent`. Generare il codice richiede **PowerShell aperto come Amministratore** (D-29): senza elevazione lo script si ferma con un messaggio chiaro (codice di uscita 5). Il codice vale 10 minuti e una sola volta.
+- **Primo avvio di una postazione** (file del token assente): lo script genera un codice monouso con `admin enrollment-code --station <n>` e lo passa solo alla finestra del `FakeAgent`, nella variabile d'ambiente `UNDERDOME_FAKEAGENT_ENROLLMENT_CODE` di quel processo (`--code-env`): il codice non compare sulla riga di comando (elenco dei processi) né a video. Il `FakeAgent` toglie la variabile dal proprio ambiente appena l'ha letta; la finestra la rimuove alla chiusura del `FakeAgent`. Generare il codice richiede **PowerShell aperto come Amministratore** (D-29): senza elevazione lo script si ferma con un messaggio chiaro (codice di uscita 5). Il codice vale 10 minuti e una sola volta.
 - **Avvii successivi**: il `FakeAgent` riusa il token cifrato con DPAPI CurrentUser e non serve più l'elevazione. Il token non è mai scritto in chiaro.
 
 ## 6. Dove stanno i dati di sviluppo

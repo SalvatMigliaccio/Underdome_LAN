@@ -6,7 +6,6 @@
 // Il token non viene mai scritto in chiaro su disco ne' stampato in console (SC-13).
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -23,6 +22,12 @@ catch (ArgumentException ex)
     await Console.Error.WriteLineAsync(ex.Message).ConfigureAwait(false);
     await Console.Error.WriteLineAsync(FakeAgentOptions.Usage).ConfigureAwait(false);
     return 64;
+}
+
+// Piano 030, par. 5.3: il codice letto da --code-env esce subito dall'ambiente di questo processo.
+if (options.CodeEnvironmentVariable is { } codeVariable)
+{
+    Environment.SetEnvironmentVariable(codeVariable, null);
 }
 
 using var trust = CertificateTrust.Create(options);
@@ -45,22 +50,20 @@ using var http = new HttpClient(handler) { BaseAddress = options.Server };
 string token;
 if (!string.IsNullOrWhiteSpace(options.Code))
 {
-    EnrollResponse enrollment;
-    using (var response = await http.PostAsJsonAsync(
-        new Uri(AgentProtocol.EnrollPath, UriKind.Relative),
-        new EnrollRequest(options.Code, options.MacAddress, FakeAgentOptions.AgentVersion),
-        stop.Token).ConfigureAwait(false))
+    var outcome = await EnrollmentClient.EnrollAsync(http, options.Code, options.MacAddress, stop.Token).ConfigureAwait(false);
+    if (outcome.NetworkError is { } networkError)
     {
-        if (response.StatusCode != HttpStatusCode.OK)
-        {
-            await Console.Error.WriteLineAsync(
-                $"Registrazione rifiutata: {(int)response.StatusCode} {response.StatusCode} (401 = codice errato o scaduto, 429 = troppi tentativi).")
-                .ConfigureAwait(false);
-            return 1;
-        }
+        await Console.Error.WriteLineAsync(EnrollmentClient.FormatUnreachable(options.Server, networkError)).ConfigureAwait(false);
+        return 1;
+    }
 
-        enrollment = await response.Content.ReadFromJsonAsync<EnrollResponse>(stop.Token).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("Risposta di registrazione vuota.");
+    if (outcome.Response is not { } enrollment)
+    {
+        var status = outcome.RejectedStatus ?? HttpStatusCode.InternalServerError;
+        await Console.Error.WriteLineAsync(
+            $"Registrazione rifiutata: {(int)status} {status} (401 = codice errato o scaduto, 429 = troppi tentativi).")
+            .ConfigureAwait(false);
+        return 1;
     }
 
     token = enrollment.Token;

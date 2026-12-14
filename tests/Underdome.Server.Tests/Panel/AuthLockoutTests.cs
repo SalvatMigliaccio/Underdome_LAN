@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Underdome.Server.Panel.Auth;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
@@ -10,6 +11,8 @@ using Underdome.Server.Tests.Support;
 namespace Underdome.Server.Tests.Panel;
 
 // Req: SC-14, NF-06 - lockout progressivo (5 errori -> 1/5/15/60 min), sblocco Admin e rate limit login (criterio 5).
+// Piano 031 (Q57 = B): tutti i tentativi qui arrivano dalla stessa sorgente, quindi il blocco 1/5/15/60 e' quello
+// della coppia operatore + IP; il blocco globale dell'operatore scatta solo a OperatorMaxFailedAttempts (20).
 public sealed class AuthLockoutTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -91,7 +94,8 @@ public sealed class AuthLockoutTests
         }
 
         var audit = await PanelAuthTestHost.GetAllAuditAsync(factory);
-        Assert.Equal(3, audit.Count(a => a.Action == AuditActions.OperatorLockedOut));
+        Assert.Equal(3, audit.Count(a => a.Action == AuditActions.OperatorSourceLockedOut));
+        Assert.Equal(0, audit.Count(a => a.Action == AuditActions.OperatorLockedOut));
     }
 
     [Fact]
@@ -195,7 +199,10 @@ public sealed class AuthLockoutTests
             factory,
             db => db.Operators.AsNoTracking().SingleAsync(o => o.Id == op.Id, Ct));
         Assert.Equal(5, persisted.FailedAttempts);
-        Assert.NotNull(persisted.LockedUntil);
-        Assert.Equal(TestData.T0.AddMinutes(1), persisted.LockedUntil);
+
+        // Piano 031: il blocco a 5 errori e' della sola sorgente (in memoria); quello globale non e' ancora scattato.
+        Assert.Null(persisted.LockedUntil);
+        var tracker = factory.Services.GetRequiredService<LoginSourceTracker>();
+        Assert.Equal(60, tracker.TryGetLock(LoginSourceKey.Create(op.Id, null), TestData.T0));
     }
 }

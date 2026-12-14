@@ -109,6 +109,7 @@ public sealed class CommandService : ICommandService
     private readonly TimeProvider _time;
     private readonly ILogger<CommandService> _logger;
     private readonly IPanelNotifier _panelNotifier;
+    private readonly ForeignCommandResultLimiter _foreignLimiter;
 
     public CommandService(
         UnderdomeDbContext db,
@@ -118,8 +119,10 @@ public sealed class CommandService : ICommandService
         IOptions<CommandOptions> options,
         TimeProvider time,
         ILogger<CommandService> logger,
+        ForeignCommandResultLimiter foreignLimiter,
         IPanelNotifier? panelNotifier = null)
     {
+        _foreignLimiter = foreignLimiter;
         _db = db;
         _stateService = stateService;
         _presence = presence;
@@ -354,6 +357,19 @@ public sealed class CommandService : ICommandService
         if (command is null || command.StationId != stationId)
         {
             var nowForeign = _time.GetUtcNow();
+            var auditLimit = _options.Value.ForeignResultAuditLimit;
+            var decision = _foreignLimiter.TryAcquire(stationId, nowForeign, auditLimit.PermitLimit, auditLimit.WindowSeconds);
+            if (!decision.Allowed)
+            {
+                // Piano 030, par. 5.2: oltre il limite nessuna riga di audit ne' log per messaggio, un solo riepilogo per finestra.
+                if (decision.FirstRejection)
+                {
+                    CommandsLog.CommandResultForeignSuppressed(_logger, stationId, auditLimit.PermitLimit, auditLimit.WindowSeconds);
+                }
+
+                return CompleteOutcome.Foreign;
+            }
+
             CommandsLog.CommandResultForeign(_logger, stationId, result.CommandId, command?.StationId);
             _db.AuditEntries.Add(new AuditEntry
             {

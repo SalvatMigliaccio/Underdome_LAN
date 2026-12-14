@@ -610,6 +610,7 @@ public sealed class QaCommandsTests
             {
                 ["shutdown"] = 120,
             },
+            ForeignResultAuditLimit = new ForeignResultAuditLimitOptions { PermitLimit = 5, WindowSeconds = 60 },
         };
         Assert.True(validator.Validate(null, validLowercase).Succeeded);
         Assert.Equal(TimeSpan.FromSeconds(120), validLowercase.GetExpiry(CommandType.Shutdown));
@@ -718,6 +719,7 @@ public sealed class QaCommandsTests
                 ["Restart"] = 600,
                 ["BeginCleanup"] = 600,
             },
+            ForeignResultAuditLimit = new ForeignResultAuditLimitOptions { PermitLimit = 5, WindowSeconds = 60 },
         };
         var stateService = new StationStateService(db, time, new FakeLogger<StationStateService>());
         return new CommandService(
@@ -727,7 +729,8 @@ public sealed class QaCommandsTests
             dispatcher ?? new FailingDispatcher(),
             Options.Create(opts),
             time,
-            new FakeLogger<CommandService>());
+            new FakeLogger<CommandService>(),
+            new ForeignCommandResultLimiter());
     }
 
     private static X509Certificate2 CreateSelfSignedCert()

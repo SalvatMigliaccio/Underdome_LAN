@@ -29,11 +29,22 @@ public sealed class PanelAuthOptions
     /// <summary>Iterazioni PBKDF2-SHA256 per l'hashing del PIN (Q04: 600 000).</summary>
     public int Pbkdf2Iterations { get; set; }
 
-    /// <summary>Tentativi falliti consecutivi prima del primo blocco (Q43: 5).</summary>
+    /// <summary>Tentativi falliti per coppia operatore + IP prima del primo blocco di quella sorgente
+    /// (Q43: 5; piano 031, Q57 = B).</summary>
     public int MaxFailedAttempts { get; set; }
 
-    /// <summary>Durate crescenti di blocco in minuti (Q43: [1, 5, 15, 60]).</summary>
+    /// <summary>Durate crescenti in minuti del blocco per coppia operatore + IP (Q43: [1, 5, 15, 60]; piano 031).</summary>
     public List<int> LockoutMinutesSteps { get; set; } = [];
+
+    /// <summary>Tentativi falliti complessivi (da qualunque IP) prima del blocco globale dell'operatore
+    /// (piano 031: 20; deve superare <see cref="MaxFailedAttempts"/>).</summary>
+    public int OperatorMaxFailedAttempts { get; set; }
+
+    /// <summary>Durate crescenti in minuti del blocco globale dell'operatore (piano 031: [5, 15, 60]).</summary>
+    public List<int> OperatorLockoutMinutesSteps { get; set; } = [];
+
+    /// <summary>Numero massimo di coppie operatore + IP tenute in memoria dal contatore (piano 031: 10 000).</summary>
+    public int SourceTrackerMaxEntries { get; set; }
 
     /// <summary>Limite di frequenza per IP e globale su <c>POST /api/auth/login</c> (Q43: 10/min per IP, 30/min globale).</summary>
     public LoginRateLimitOptions LoginRateLimit { get; set; } = new();

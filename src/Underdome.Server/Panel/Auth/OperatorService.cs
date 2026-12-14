@@ -22,6 +22,7 @@ public sealed class OperatorService
     private readonly IAuditWriter _audit;
     private readonly IOptions<PanelAuthOptions> _options;
     private readonly OperatorAuthLock _authLock;
+    private readonly LoginSourceTracker _sources;
     private readonly TimeProvider _time;
     private readonly ILogger<OperatorService> _logger;
 
@@ -32,9 +33,11 @@ public sealed class OperatorService
         IAuditWriter audit,
         IOptions<PanelAuthOptions> options,
         OperatorAuthLock authLock,
+        LoginSourceTracker sources,
         TimeProvider time,
         ILogger<OperatorService> logger)
     {
+        _sources = sources;
         _db = db;
         _pinHasher = pinHasher;
         _settings = settings;
@@ -84,7 +87,8 @@ public sealed class OperatorService
         return (new AuthenticatedOperator(op.Id, op.Name, op.Role.ToString()), inactivityMinutes);
     }
 
-    /// <summary>Verifica PIN, gestisce blocco progressivo e audit (SC-14).
+    /// <summary>Verifica PIN, gestisce blocco progressivo per coppia operatore + IP e globale, e audit
+    /// (SC-14; piano 031, Q57 = B).
     /// Serializzato per <paramref name="operatorId"/> tramite <see cref="OperatorAuthLock"/> per impedire
     /// race condition su <c>FailedAttempts</c>/<c>LockedUntil</c> ed evitare PBKDF2 paralleli.</summary>
     public async Task<LoginAttemptResult> AuthenticateAsync(
@@ -129,6 +133,23 @@ public sealed class OperatorService
             return LoginAttemptResult.LockedOut(retryAfter);
         }
 
+        // Piano 031, par. 5.3: blocco della sola sorgente (coppia operatore + IP); il PIN non viene verificato.
+        var sourceKey = LoginSourceKey.Create(op.Id, remoteIp);
+        // Q57 criterio 4, opzione A: un timbro cambiato anche da un altro processo (admin reset-pin) azzera le coppie.
+        _sources.ObserveSecurityStamp(op.Id, op.SecurityStamp);
+        if (_sources.TryGetLock(sourceKey, now) is { } sourceRetryAfter)
+        {
+            await _audit.WriteAsync(
+                Actor.Operator(op.Id),
+                AuditActions.OperatorLoginFailed,
+                "Operator",
+                op.Id.ToString("D"),
+                new { remoteIp = sourceKey.RemoteIp, reason = "source-locked", retryAfterSeconds = sourceRetryAfter },
+                cancellationToken).ConfigureAwait(false);
+            PanelAuthLog.LoginBlockedBySourceLockout(_logger, op.Id, sourceKey.RemoteIp, sourceRetryAfter);
+            return LoginAttemptResult.LockedOut(sourceRetryAfter);
+        }
+
         bool valid;
         if (!_pinHasher.IsValidPinFormat(pin))
         {
@@ -143,14 +164,17 @@ public sealed class OperatorService
         if (!valid)
         {
             var opts = _options.Value;
+            var sourceLockoutMinutes = _sources.RegisterFailure(sourceKey, now, opts);
+
+            // Blocco globale dell'operatore: rete di sicurezza contro gli attacchi da piu' IP (piano 031).
             op.FailedAttempts++;
             op.UpdatedAt = now;
 
             int? lockoutMinutes = null;
-            if (op.FailedAttempts >= opts.MaxFailedAttempts)
+            if (op.FailedAttempts >= opts.OperatorMaxFailedAttempts)
             {
-                var stepIndex = Math.Min(op.FailedAttempts - opts.MaxFailedAttempts, opts.LockoutMinutesSteps.Count - 1);
-                lockoutMinutes = opts.LockoutMinutesSteps[stepIndex];
+                var stepIndex = Math.Min(op.FailedAttempts - opts.OperatorMaxFailedAttempts, opts.OperatorLockoutMinutesSteps.Count - 1);
+                lockoutMinutes = opts.OperatorLockoutMinutesSteps[stepIndex];
                 op.LockedUntil = now.AddMinutes(lockoutMinutes.Value);
             }
 
@@ -173,7 +197,21 @@ public sealed class OperatorService
                     cancellationToken).ConfigureAwait(false);
                 PanelAuthLog.OperatorLockedOut(_logger, op.Id, op.Name, minutes, op.FailedAttempts, remoteIp);
             }
-            else
+
+            if (sourceLockoutMinutes is { } sourceMinutes)
+            {
+                var sourceFailures = _sources.GetFailures(sourceKey);
+                await _audit.WriteAsync(
+                    Actor.Operator(op.Id),
+                    AuditActions.OperatorSourceLockedOut,
+                    "Operator",
+                    op.Id.ToString("D"),
+                    new { remoteIp = sourceKey.RemoteIp, failures = sourceFailures, lockoutMinutes = sourceMinutes },
+                    cancellationToken).ConfigureAwait(false);
+                PanelAuthLog.OperatorSourceLockedOut(_logger, op.Id, sourceKey.RemoteIp, sourceMinutes, sourceFailures);
+            }
+
+            if (lockoutMinutes is null && sourceLockoutMinutes is null)
             {
                 PanelAuthLog.LoginFailed(_logger, op.Id, remoteIp, "invalid-pin");
             }
@@ -184,6 +222,7 @@ public sealed class OperatorService
         op.FailedAttempts = 0;
         op.LockedUntil = null;
         op.UpdatedAt = now;
+        _sources.Reset(sourceKey);
 
         var inactivityMinutes = Math.Max(1, await _settings.GetIntAsync(SettingKeys.PanelInactivityMinutes, cancellationToken).ConfigureAwait(false));
 
@@ -468,6 +507,7 @@ public sealed class OperatorService
 
                 if (unlocked)
                 {
+                    _sources.ResetOperator(op.Id);
                     PanelAuthLog.OperatorUnlocked(_logger, op.Id);
                 }
             }
@@ -531,6 +571,7 @@ public sealed class OperatorService
             await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        _sources.ResetOperator(op.Id);
         PanelAuthLog.OperatorPinChanged(_logger, op.Id, via);
 
         return OperatorMutationResult.Ok(ToView(op, now));

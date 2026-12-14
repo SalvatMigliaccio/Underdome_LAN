@@ -101,6 +101,13 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 `approvato` (2026-12-14). Risposte dell'utente alle domande del piano: Q58 = proposta consigliata (rinnovo leggero al primo tocco se il server non vede richieste da almeno 1 minuto); Q59 = proposta consigliata (banner "Pannello bloccato.").
 
+`implementato` (2026-12-14, `frontend-engineer`). `npm run lint`, `npm run typecheck`, `npm run build` e `npm test` in `web/` verdi (panel: 41 file, 182 test).
+- Nota 1: applicando la regola del par. 5.2 ("è di background ogni richiesta non causata da un gesto dell'operatore"), anche il caricamento del dettaglio del conto nella modale aperta automaticamente da `SessionClosed` (`BillModal`, `GET /api/sessions/{id}`) è di background; aperta dall'operatore resta interattiva. Per questo `StationsPage.tsx` passa a `BillModal` il nuovo prop `openedAutomatically`.
+- Nota 2: il rinnovo su attività locale limita i tentativi anche in caso di errore di rete (non ritenta prima di `touchIntervalMs` dall'ultimo tentativo), per rispettare "al massimo una volta per intervallo".
+- Nota 3: `resetSessionTracking()` è chiamato prima della richiesta di login (non dopo), così la risposta del login conta come richiesta interattiva; dopo il blocco e su 401 azzera il tracciamento.
+- Nota 4: il test esistente "il click su Blocca…" in `InactivityLock.test.tsx` attendeva il banner di inattività (il difetto m6): aggiornato al banner del blocco manuale come richiesto dal criterio 6.
+- File toccati (`web/panel/src/`): `api/client.ts`, `api/panelHub.ts`, `state/AuthContext.tsx`, `state/useAuth.ts`, `features/auth/LoginScreen.tsx`, `features/stations/useStationsLive.ts`, `features/stations/StationsPage.tsx`, `features/stations/BillModal.tsx`, `features/cash/CashPage.tsx`, `features/catalog/CatalogPage.tsx`, `features/settings/SettingsPage.tsx`, `i18n/it.ts`; test `api/apiClient.test.ts`, `api/panelHub.test.ts` (nuovo), `features/background-refresh.test.tsx` (nuovo), `features/auth/InactivityLock.test.tsx`, `features/auth/LoginScreen.test.tsx`.
+
 ## Domande decise
 
 | # | Domanda | Proposta consigliata | Alternative |

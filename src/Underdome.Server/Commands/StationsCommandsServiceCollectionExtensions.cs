@@ -23,6 +23,7 @@ public static class StationsCommandsServiceCollectionExtensions
         services.AddScoped<IStationStateService, StationStateService>();
         services.AddScoped<IStationQueries, StationQueries>();
         services.AddSingleton<ICommandDispatcher, CommandDispatcher>();
+        services.AddSingleton<ForeignCommandResultLimiter>(); // piano 030, par. 5.2: stato per postazione condiviso tra le richieste
         services.AddScoped<ICommandService, CommandService>();
         services.AddSingleton<CommandExpiryService>();
         services.AddHostedService(sp => sp.GetRequiredService<CommandExpiryService>());

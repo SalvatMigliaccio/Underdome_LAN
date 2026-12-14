@@ -2,6 +2,7 @@
 // Carica /api/stations, /api/alerts?open=true, /api/reports/daily e si sincronizza via SignalR.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { apiClient, backgroundApiClient } from '../../api/client';
 import { AccessRequestStatus, AlertType, StationState } from '../../api/types';
 import type {
   AccessRequestView,
@@ -30,6 +31,11 @@ export interface UseStationsLiveOptions {
   onSessionClosed?: (bill: BillView) => void;
 }
 
+/** background: true per i refetch automatici (eventi SignalR, riconnessione; piano 032, SC-14). */
+export interface RefreshOptions {
+  background?: boolean;
+}
+
 export interface UseStationsLiveResult {
   stations: readonly PanelStationView[];
   pendingRequests: readonly AccessRequestView[];
@@ -39,8 +45,8 @@ export interface UseStationsLiveResult {
   nowMs: number;
   loading: boolean;
   error: string | null;
-  refreshAll: () => Promise<void>;
-  refreshDailyReport: () => Promise<void>;
+  refreshAll: (options?: RefreshOptions) => Promise<void>;
+  refreshDailyReport: (options?: RefreshOptions) => Promise<void>;
   removeAlertLocal: (alertId: string) => void;
   removeRequestLocal: (requestId: string) => void;
 }
@@ -98,9 +104,10 @@ export function useStationsLive(options: UseStationsLiveOptions = {}): UseStatio
     };
   }, []);
 
-  const refreshDailyReport = useCallback(async () => {
+  const refreshDailyReport = useCallback(async (refreshOptions: RefreshOptions = {}) => {
+    const client = refreshOptions.background === true ? backgroundApiClient : apiClient;
     try {
-      const report = await getDailyReport();
+      const report = await getDailyReport(client);
       if (mountedRef.current) {
         setDailyReport(report);
       }
@@ -109,12 +116,13 @@ export function useStationsLive(options: UseStationsLiveOptions = {}): UseStatio
     }
   }, []);
 
-  const refreshAll = useCallback(async () => {
+  const refreshAll = useCallback(async (refreshOptions: RefreshOptions = {}) => {
+    const client = refreshOptions.background === true ? backgroundApiClient : apiClient;
     try {
       const [stationsData, alertsResult, reportResult] = await Promise.all([
-        listStations(),
-        listOpenAlerts().catch(() => null),
-        getDailyReport().catch(() => null),
+        listStations(client),
+        listOpenAlerts(client).catch(() => null),
+        getDailyReport(client).catch(() => null),
       ]);
 
       if (!mountedRef.current) {
@@ -254,7 +262,7 @@ export function useStationsLive(options: UseStationsLiveOptions = {}): UseStatio
 
     const offSessionClosed = subscribe('SessionClosed', (bill) => {
       onSessionClosedRef.current?.(bill);
-      void refreshDailyReport();
+      void refreshDailyReport({ background: true });
     });
 
     const offAlertRaised = subscribe('AlertRaised', (alert) => {
@@ -274,7 +282,7 @@ export function useStationsLive(options: UseStationsLiveOptions = {}): UseStatio
     });
 
     const offReconnected = onReconnected(() => {
-      void refreshAll();
+      void refreshAll({ background: true });
     });
 
     return () => {

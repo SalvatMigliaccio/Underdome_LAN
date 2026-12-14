@@ -51,6 +51,7 @@ export const it = {
     retryLoad: 'Riprova',
     inactivityBanner: 'Sessione bloccata per inattività',
     sessionExpiredBanner: 'Sessione scaduta. Inserisci di nuovo il PIN.',
+    manualLockBanner: 'Pannello bloccato.',
     pinPad: {
       groupLabel: 'Tastierino PIN',
       statusLabel: (entered: number, max: number) =>

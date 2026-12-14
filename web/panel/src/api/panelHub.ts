@@ -1,6 +1,7 @@
 // Factory della connessione SignalR verso /hubs/panel con riconnessione automatica (piano 017, 023).
 
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
+import { BACKGROUND_HEADER_NAME } from './client';
 
 export const PANEL_HUB_URL = '/hubs/panel';
 export const PANEL_HUB_RECONNECT_DELAYS = [0, 1000, 2000, 5000, 10000] as const;
@@ -21,9 +22,13 @@ export interface PanelHubConnection {
 }
 
 export function createPanelHubConnection(): PanelHubConnection {
-  return new HubConnectionBuilder()
-    .withUrl(PANEL_HUB_URL)
-    .withAutomaticReconnect([...PANEL_HUB_RECONNECT_DELAYS])
-    .configureLogging(LogLevel.Warning)
-    .build();
+  return (
+    new HubConnectionBuilder()
+      // La negoziazione e i trasporti HTTP sono richieste automatiche: non rinnovano la sessione.
+      // L'upgrade WebSocket non porta header: il server tratta /hubs/panel come non interattivo (piani 029, 032; SC-14).
+      .withUrl(PANEL_HUB_URL, { headers: { [BACKGROUND_HEADER_NAME]: '1' } })
+      .withAutomaticReconnect([...PANEL_HUB_RECONNECT_DELAYS])
+      .configureLogging(LogLevel.Warning)
+      .build()
+  );
 }

@@ -8,12 +8,17 @@ namespace Underdome.Server.Panel.Hosting;
 // Req: SC-13, SC-14
 public sealed class PanelSecurityHeadersMiddleware
 {
-    /// <summary>CSP rigorosa senza <c>'unsafe-inline'</c> e senza origini esterne (Q51).</summary>
-    public const string DefaultContentSecurityPolicy =
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
-
     public const string PermissionsPolicyValue =
         "camera=(), microphone=(), geolocation=(), payment=()";
+
+    /// <summary>Valore dell'header <c>Cross-Origin-Opener-Policy</c> (piano 030, par. 5.1).</summary>
+    public const string CrossOriginOpenerPolicyValue = "same-origin";
+
+    private const string CspBeforeConnect =
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'";
+
+    private const string CspAfterConnect =
+        "; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
 
     private readonly RequestDelegate _next;
 
@@ -21,6 +26,17 @@ public sealed class PanelSecurityHeadersMiddleware
     {
         ArgumentNullException.ThrowIfNull(next);
         _next = next;
+    }
+
+    /// <summary>CSP rigorosa senza <c>'unsafe-inline'</c> e senza origini esterne (Q51); il WebSocket e' ammesso
+    /// solo verso l'host della richiesta (<c>wss://{host}</c>, piano 030 par. 5.1), mai con <c>wss:</c> generico.
+    /// Con host vuoto o con caratteri fuori da <c>[A-Za-z0-9.\-:\[\]]</c> la voce <c>wss://</c> viene omessa.</summary>
+    public static string BuildContentSecurityPolicy(HostString host)
+    {
+        var value = host.HasValue ? host.ToUriComponent() : string.Empty;
+        return IsSafeHost(value)
+            ? string.Concat(CspBeforeConnect, " wss://", value, CspAfterConnect)
+            : string.Concat(CspBeforeConnect, CspAfterConnect);
     }
 
     public Task InvokeAsync(HttpContext context)
@@ -31,8 +47,8 @@ public sealed class PanelSecurityHeadersMiddleware
         {
             context.Response.OnStarting(static state =>
             {
-                var response = (HttpResponse)state;
-                var headers = response.Headers;
+                var http = (HttpContext)state;
+                var headers = http.Response.Headers;
 
                 if (string.IsNullOrEmpty(headers.XContentTypeOptions))
                 {
@@ -55,15 +71,43 @@ public sealed class PanelSecurityHeadersMiddleware
                 }
 
                 // Preserva eventuali CSP piu' restrittive impostate dall'endpoint (es. /api/media/* -> default-src 'none').
+                if (string.IsNullOrEmpty(headers["Cross-Origin-Opener-Policy"]))
+                {
+                    headers["Cross-Origin-Opener-Policy"] = CrossOriginOpenerPolicyValue;
+                }
+
+                // Strict-Transport-Security volutamente assente (Q55, piano 030): certificato autogenerato (D-24),
+                // accesso anche per indirizzo IP e rischio di blocco del pannello in caso di errore di certificato.
+
+                // Preserva eventuali CSP piu' restrittive impostate dall'endpoint (es. /api/media/* -> default-src 'none').
                 if (string.IsNullOrEmpty(headers.ContentSecurityPolicy))
                 {
-                    headers.ContentSecurityPolicy = DefaultContentSecurityPolicy;
+                    headers.ContentSecurityPolicy = BuildContentSecurityPolicy(http.Request.Host);
                 }
 
                 return Task.CompletedTask;
-            }, context.Response);
+            }, context);
         }
 
         return _next(context);
+    }
+
+    private static bool IsSafeHost(string host)
+    {
+        if (string.IsNullOrEmpty(host))
+        {
+            return false;
+        }
+
+        foreach (var ch in host)
+        {
+            var allowed = char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-' or ':' or '[' or ']';
+            if (!allowed)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

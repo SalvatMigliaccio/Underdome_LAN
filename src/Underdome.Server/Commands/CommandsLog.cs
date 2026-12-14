@@ -87,6 +87,14 @@ internal static partial class CommandsLog
         Guid commandId,
         Guid? ownerStationId);
 
+    [LoggerMessage(EventId = 1217, EventName = "CommandResultForeignSuppressed", Level = LogLevel.Warning,
+        Message = "Postazione {ReportingStationId}: superato il limite di {PermitLimit} esiti di comando estranei ogni {WindowSeconds} s; altre righe di audit soppresse fino alla finestra successiva (NF-04).")]
+    public static partial void CommandResultForeignSuppressed(
+        ILogger logger,
+        Guid reportingStationId,
+        int permitLimit,
+        int windowSeconds);
+
     [LoggerMessage(EventId = 1215, EventName = "CommandsExpired", Level = LogLevel.Information,
         Message = "{Count} comandi scaduti contrassegnati come Expired.")]
     public static partial void CommandsExpired(ILogger logger, int count);

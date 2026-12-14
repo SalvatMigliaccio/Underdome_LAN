@@ -2,6 +2,7 @@
 
 import { Button, Card, Modal, SectionHeading, TextInput } from '@underdome/design-system';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiClient, backgroundApiClient } from '../../api/client';
 import type { CatalogItemKindName, PanelCatalogItemView, PanelStationView } from '../../api/types';
 import { it } from '../../i18n/it';
 import { ApiError } from '../../lib/errors';
@@ -64,28 +65,33 @@ export function CatalogPage() {
   const [reordering, setReordering] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
-  const loadData = useCallback(async (showSpinner: boolean) => {
-    if (showSpinner) {
-      setLoading(true);
-    }
-    try {
-      const [catalogRes, stationsRes] = await Promise.all([
-        getCatalog(),
-        listStations().catch(() => null),
-      ]);
-      setItems(catalogRes.items);
-      if (stationsRes !== null) {
-        setStations(stationsRes);
-      }
-      setLoadError(null);
-    } catch (err: unknown) {
-      setLoadError(err instanceof ApiError ? err.message : it.catalog.loadError);
-    } finally {
+  // background: true per i refetch automatici (CatalogUpdated, riconnessione; piano 032, SC-14).
+  const loadData = useCallback(
+    async (showSpinner: boolean, options: { background?: boolean } = {}) => {
+      const client = options.background === true ? backgroundApiClient : apiClient;
       if (showSpinner) {
-        setLoading(false);
+        setLoading(true);
       }
-    }
-  }, []);
+      try {
+        const [catalogRes, stationsRes] = await Promise.all([
+          getCatalog(client),
+          listStations(client).catch(() => null),
+        ]);
+        setItems(catalogRes.items);
+        if (stationsRes !== null) {
+          setStations(stationsRes);
+        }
+        setLoadError(null);
+      } catch (err: unknown) {
+        setLoadError(err instanceof ApiError ? err.message : it.catalog.loadError);
+      } finally {
+        if (showSpinner) {
+          setLoading(false);
+        }
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -115,10 +121,10 @@ export function CatalogPage() {
 
   useEffect(() => {
     const unsubCatalog = subscribe('CatalogUpdated', () => {
-      void loadData(false);
+      void loadData(false, { background: true });
     });
     const unsubReconnect = onReconnected(() => {
-      void loadData(false);
+      void loadData(false, { background: true });
     });
     return () => {
       unsubCatalog();

@@ -2,6 +2,7 @@
 
 import { Button, FormField, Modal, StatusBadge, TextInput } from '@underdome/design-system';
 import { useCallback, useEffect, useState } from 'react';
+import { apiClient, backgroundApiClient } from '../../api/client';
 import type { BillView, SessionDetailView } from '../../api/types';
 import { it } from '../../i18n/it';
 import { ApiError } from '../../lib/errors';
@@ -19,6 +20,8 @@ export interface BillModalProps {
   initialBill?: BillView | null;
   onClose: () => void;
   onSettled: (bill: BillView, paid: boolean) => void;
+  /** Aperta automaticamente da SessionClosed: il caricamento del dettaglio è di background (piano 032, SC-14). */
+  openedAutomatically?: boolean;
 }
 
 function parseEuroToCents(raw: string): number | null {
@@ -36,7 +39,13 @@ function parseEuroToCents(raw: string): number | null {
   return euros * 100 + cents;
 }
 
-export function BillModal({ sessionId, initialBill = null, onClose, onSettled }: BillModalProps) {
+export function BillModal({
+  sessionId,
+  initialBill = null,
+  onClose,
+  onSettled,
+  openedAutomatically = false,
+}: BillModalProps) {
   if (sessionId === null) {
     return null;
   }
@@ -48,6 +57,7 @@ export function BillModal({ sessionId, initialBill = null, onClose, onSettled }:
       initialBill={initialBill}
       onClose={onClose}
       onSettled={onSettled}
+      openedAutomatically={openedAutomatically}
     />
   );
 }
@@ -57,9 +67,16 @@ interface BillModalContentProps {
   initialBill: BillView | null;
   onClose: () => void;
   onSettled: (bill: BillView, paid: boolean) => void;
+  openedAutomatically: boolean;
 }
 
-function BillModalContent({ sessionId, initialBill, onClose, onSettled }: BillModalContentProps) {
+function BillModalContent({
+  sessionId,
+  initialBill,
+  onClose,
+  onSettled,
+  openedAutomatically,
+}: BillModalContentProps) {
   const [detail, setDetail] = useState<SessionDetailView | null>(null);
   const [billOverride, setBillOverride] = useState<BillView | null>(initialBill);
   const [loading, setLoading] = useState<boolean>(true);
@@ -71,6 +88,8 @@ function BillModalContent({ sessionId, initialBill, onClose, onSettled }: BillMo
   const [adjustReason, setAdjustReason] = useState<string>('');
   const [adjustAmount, setAdjustAmount] = useState<string>('');
   const [adjustError, setAdjustError] = useState<string | null>(null);
+  // Solo il caricamento all'apertura dipende da come è stata aperta la modale (piano 032).
+  const [openingClient] = useState(() => (openedAutomatically ? backgroundApiClient : apiClient));
 
   const loadDetail = useCallback(async (id: string) => {
     setLoading(true);
@@ -88,7 +107,7 @@ function BillModalContent({ sessionId, initialBill, onClose, onSettled }: BillMo
 
   useEffect(() => {
     let cancelled = false;
-    void getSessionDetail(sessionId)
+    void getSessionDetail(sessionId, openingClient)
       .then((loaded) => {
         if (cancelled) {
           return;
@@ -109,7 +128,7 @@ function BillModalContent({ sessionId, initialBill, onClose, onSettled }: BillMo
     return () => {
       cancelled = true;
     };
-  }, [sessionId]);
+  }, [sessionId, openingClient]);
 
   const bill = detail?.bill ?? billOverride;
   const stationNum = bill !== null ? formatStationNumber(bill.stationNumber) : '--';

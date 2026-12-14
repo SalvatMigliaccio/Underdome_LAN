@@ -259,6 +259,7 @@ public sealed class CommandValidationTests
                 ["Restart"] = 600,
                 ["BeginCleanup"] = 600,
             },
+            ForeignResultAuditLimit = new ForeignResultAuditLimitOptions { PermitLimit = 5, WindowSeconds = 60 },
         };
         var stateService = new StationStateService(db, time, new FakeLogger<StationStateService>());
         return new CommandService(
@@ -268,7 +269,8 @@ public sealed class CommandValidationTests
             new NoopDispatcher(),
             Options.Create(opts),
             time,
-            new FakeLogger<CommandService>());
+            new FakeLogger<CommandService>(),
+            new ForeignCommandResultLimiter());
     }
 
     private sealed class NoopDispatcher : ICommandDispatcher

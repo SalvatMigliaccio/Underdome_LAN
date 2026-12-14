@@ -155,7 +155,8 @@ public sealed class PanelSpaHostingTests
         Assert.Contains("style-src 'self'", csp, StringComparison.Ordinal);
         Assert.Contains("img-src 'self' data: blob:", csp, StringComparison.Ordinal);
         Assert.Contains("font-src 'self'", csp, StringComparison.Ordinal);
-        Assert.Contains("connect-src 'self' wss:", csp, StringComparison.Ordinal);
+        Assert.Contains("connect-src 'self' wss://localhost;", csp, StringComparison.Ordinal);
+        Assert.Equal("same-origin", Assert.Single(response.Headers.GetValues("Cross-Origin-Opener-Policy")));
         Assert.Contains("frame-ancestors 'none'", csp, StringComparison.Ordinal);
         Assert.Contains("object-src 'none'", csp, StringComparison.Ordinal);
     }

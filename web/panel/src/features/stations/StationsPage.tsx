@@ -55,6 +55,7 @@ interface ToastState {
 export function StationsPage({ onNavigateTab, onBadgeCountChange }: StationsPageProps) {
   const [billSessionId, setBillSessionId] = useState<string | null>(null);
   const [billInitial, setBillInitial] = useState<BillView | null>(null);
+  const [billOpenedAutomatically, setBillOpenedAutomatically] = useState(false);
   const [selectedStationId, setSelectedStationId] = useState<string | null>(null);
   const [endConfirmStationId, setEndConfirmStationId] = useState<string | null>(null);
   const [endShutdownStationId, setEndShutdownStationId] = useState<string | null>(null);
@@ -76,6 +77,7 @@ export function StationsPage({ onNavigateTab, onBadgeCountChange }: StationsPage
       return;
     }
     setBillInitial(bill);
+    setBillOpenedAutomatically(true);
     setBillSessionId(bill.sessionId);
   }, []);
 
@@ -241,6 +243,7 @@ export function StationsPage({ onNavigateTab, onBadgeCountChange }: StationsPage
         setEndConfirmStationId(null);
         setSelectedStationId(null);
         setBillInitial(bill);
+        setBillOpenedAutomatically(false);
         setBillSessionId(bill.sessionId);
         void refreshDailyReport();
       } catch (err: unknown) {
@@ -428,6 +431,7 @@ export function StationsPage({ onNavigateTab, onBadgeCountChange }: StationsPage
         case 'settleBill':
           if (station.activeSession !== null) {
             setBillInitial(null);
+            setBillOpenedAutomatically(false);
             setBillSessionId(station.activeSession.sessionId);
           }
           break;
@@ -570,6 +574,7 @@ export function StationsPage({ onNavigateTab, onBadgeCountChange }: StationsPage
           if (s.activeSession !== null) {
             setSelectedStationId(null);
             setBillInitial(null);
+            setBillOpenedAutomatically(false);
             setBillSessionId(s.activeSession.sessionId);
           }
         }}
@@ -648,6 +653,7 @@ export function StationsPage({ onNavigateTab, onBadgeCountChange }: StationsPage
       <BillModal
         sessionId={billSessionId}
         initialBill={billInitial}
+        openedAutomatically={billOpenedAutomatically}
         onClose={() => {
           setBillSessionId(null);
           setBillInitial(null);
@@ -675,6 +681,7 @@ export function StationsPage({ onNavigateTab, onBadgeCountChange }: StationsPage
         onOpenSessionBill={(sessionId) => {
           setAlertsOpen(false);
           setBillInitial(null);
+          setBillOpenedAutomatically(false);
           setBillSessionId(sessionId);
         }}
       />

@@ -18,6 +18,10 @@ public sealed class CommandOptions
     /// <summary>Intervallo del servizio di scadenza dei comandi in secondi (par. 5.4: 5 s).</summary>
     public int SweepIntervalSeconds { get; set; }
 
+    /// <summary>Limite per postazione sulle righe di audit dei <c>CommandResult</c> estranei
+    /// (piano 030, par. 5.2, Q56: 5 ogni 60 s in <c>appsettings.json</c>).</summary>
+    public ForeignResultAuditLimitOptions ForeignResultAuditLimit { get; set; } = new();
+
     /// <summary>Restituisce la scadenza configurata per <paramref name="type"/>.</summary>
     public TimeSpan GetExpiry(CommandType type)
     {
@@ -40,4 +44,14 @@ public sealed class CommandOptions
 
         return TimeSpan.FromSeconds(DefaultExpirySeconds);
     }
+}
+
+/// <summary>Sotto-sezione <c>Commands:ForeignResultAuditLimit</c>: finestra fissa per postazione (piano 030, par. 5.2).
+/// Nessun valore predefinito nel codice (NF-09): una chiave mancante (0) non supera la validazione.</summary>
+// Req: NF-04, NF-06, NF-09
+public sealed class ForeignResultAuditLimitOptions
+{
+    public int PermitLimit { get; set; }
+
+    public int WindowSeconds { get; set; }
 }

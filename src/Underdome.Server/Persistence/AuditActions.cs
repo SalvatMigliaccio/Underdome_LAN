@@ -130,6 +130,10 @@ public static class AuditActions
     /// <summary>Operatore bloccato temporaneamente per troppi PIN errati (piano 016, SC-14).</summary>
     public const string OperatorLockedOut = "OperatorLockedOut";
 
+    /// <summary>Coppia operatore + IP bloccata dopo troppi PIN errati da quella sorgente (piano 031):
+    /// IP, numero di errori e durata; mai il PIN.</summary>
+    public const string OperatorSourceLockedOut = "OperatorSourceLockedOut";
+
     /// <summary>Disconnessione esplicita di un operatore dal pannello (piano 016, SC-14).</summary>
     public const string OperatorLogout = "OperatorLogout";
 

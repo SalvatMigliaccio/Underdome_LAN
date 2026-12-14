@@ -22,11 +22,16 @@
   Numeri di postazione (1..99, senza duplicati) per cui avviare finestre interattive di
   tools/Underdome.FakeAgent con cache token DPAPI CurrentUser in %LOCALAPPDATA%\Underdome\FakeAgent.Dev.
   Il FakeAgent viene compilato una sola volta (dotnet build) e le finestre usano --no-build.
-  Con -WhatIf stampa il comando pronto per ogni postazione; se il token manca, al posto del
-  codice di registrazione mostra un segnaposto (nessuna richiesta di rete, nessun Read-Host).
+  Se il token manca, il codice monouso generato con 'admin enrollment-code' passa al FakeAgent solo
+  nella variabile d'ambiente UNDERDOME_FAKEAGENT_ENROLLMENT_CODE della sua finestra (--code-env),
+  mai sulla riga di comando né a video (SC-13, piano 033).
+  Con -WhatIf stampa il comando pronto per ogni postazione, con --code-env se il token manca
+  (nessun codice generato, nessuna richiesta di rete, nessun Read-Host).
 .PARAMETER EnsureAdmin
   Verifica con 'admin operators' che esista almeno un operatore Admin attivo; se manca, chiede
   nome e PIN in modo nascosto (-AsSecureString) e lo passa solo su stdin (--pin-stdin).
+  La lunghezza ammessa del PIN viene da Panel:Auth:MinPinLength/MaxPinLength di appsettings.json
+  (con override di appsettings.Development.json); il server resta l'autorità (NF-09, piano 033).
   Attivo automaticamente con -Only PanelTest (disattivabile con -EnsureAdmin:$false).
 .PARAMETER NoAutoCleanup
   Passa --no-auto-cleanup ai FakeAgent avviati, per testare manualmente clean-ok / clean-fail.
@@ -87,6 +92,63 @@ function Get-DevPanelUrl {
     ''
 }
 
+function Get-DevPinPolicy {
+    <#
+    .SYNOPSIS
+      Legge Panel:Auth:MinPinLength/MaxPinLength da appsettings.json con override di
+      appsettings.Development.json (NF-09, piano 033). Il server resta l'autorità: override in
+      appsettings.Local.json o variabili d'ambiente non sono letti qui.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][string]$RepoRoot)
+
+    $basePath = Join-Path -Path $RepoRoot -ChildPath 'src/Underdome.Server/appsettings.json'
+    $developmentPath = Join-Path -Path $RepoRoot -ChildPath 'src/Underdome.Server/appsettings.Development.json'
+    if (-not (Test-Path -LiteralPath $basePath)) {
+        throw "File di configurazione non trovato: '$basePath'."
+    }
+
+    $values = @{ MinPinLength = $null; MaxPinLength = $null }
+    foreach ($path in @($basePath, $developmentPath)) {
+        if (-not (Test-Path -LiteralPath $path)) {
+            continue
+        }
+        $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+        # Accesso con PSObject.Properties: con Set-StrictMode Latest una proprietà assente lancerebbe.
+        $panel = $config.PSObject.Properties['Panel']
+        if ($null -eq $panel -or $null -eq $panel.Value) {
+            continue
+        }
+        $auth = $panel.Value.PSObject.Properties['Auth']
+        if ($null -eq $auth -or $null -eq $auth.Value) {
+            continue
+        }
+        foreach ($key in @('MinPinLength', 'MaxPinLength')) {
+            $property = $auth.Value.PSObject.Properties[$key]
+            if ($null -ne $property) {
+                $values[$key] = $property.Value
+            }
+        }
+    }
+
+    foreach ($key in @('MinPinLength', 'MaxPinLength')) {
+        $value = $values[$key]
+        if ($null -eq $value) {
+            throw "Panel:Auth:$key non configurato in '$basePath' né in '$developmentPath'."
+        }
+        if (-not ($value -is [int] -or $value -is [long]) -or $value -lt 1 -or $value -gt [int]::MaxValue) {
+            throw "Panel:Auth:$key deve essere un intero >= 1 (trovato: '$value')."
+        }
+    }
+    $minLength = [int]$values['MinPinLength']
+    $maxLength = [int]$values['MaxPinLength']
+    if ($minLength -gt $maxLength) {
+        throw "Configurazione del PIN incoerente: Panel:Auth:MinPinLength ($minLength) è maggiore di Panel:Auth:MaxPinLength ($maxLength)."
+    }
+    [pscustomobject]@{ MinLength = $minLength; MaxLength = $maxLength }
+}
+
 function Format-SingleQuotedArgument {
     [CmdletBinding()]
     [OutputType([string])]
@@ -100,6 +162,10 @@ function Get-FakeAgentCommand {
     .SYNOPSIS
       Compone il comando del FakeAgent per una finestra PowerShell (sempre con --no-build: la
       compilazione unica avviene prima di aprire le finestre).
+    .DESCRIPTION
+      Con -UseEnrollmentCodeVariable il comando contiene solo '--code-env <NOME>', mai il valore
+      del codice (SC-13, piano 033), e dopo la chiusura del FakeAgent rimuove la variabile anche
+      dall'ambiente della finestra (che resta aperta con -NoExit).
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -107,7 +173,8 @@ function Get-FakeAgentCommand {
         [Parameter(Mandatory)][string]$ServerUrl,
         [Parameter(Mandatory)][string]$Mac,
         [Parameter(Mandatory)][string]$TokenFile,
-        [AllowNull()][AllowEmptyString()][string]$EnrollmentCode,
+        [switch]$UseEnrollmentCodeVariable,
+        [ValidatePattern('^[A-Z][A-Z0-9_]{0,63}$')][string]$EnrollmentCodeVariable = 'UNDERDOME_FAKEAGENT_ENROLLMENT_CODE',
         [switch]$NoAutoCleanup
     )
 
@@ -121,14 +188,18 @@ function Get-FakeAgentCommand {
         )) {
         $parts.Add($part)
     }
-    if (-not [string]::IsNullOrEmpty($EnrollmentCode)) {
-        $parts.Add('--code')
-        $parts.Add((Format-SingleQuotedArgument -Value $EnrollmentCode))
+    if ($UseEnrollmentCodeVariable) {
+        $parts.Add('--code-env')
+        $parts.Add($EnrollmentCodeVariable)
     }
     if ($NoAutoCleanup) {
         $parts.Add('--no-auto-cleanup')
     }
-    $parts -join ' '
+    $command = $parts -join ' '
+    if ($UseEnrollmentCodeVariable) {
+        $command += "; Remove-Item -Path Env:$EnrollmentCodeVariable -ErrorAction SilentlyContinue"
+    }
+    $command
 }
 
 function Wait-ServerHealth {
@@ -205,6 +276,9 @@ function Invoke-ServerAdminCli {
             }
             finally {
                 [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+                # La stringa gestita non si può azzerare (immutabile, gestita dal GC): si toglie
+                # solo il riferimento, così resta in memoria il meno possibile (limite noto).
+                $plain = $null
             }
         }
         $stdoutTask = $process.StandardOutput.ReadToEndAsync()
@@ -226,7 +300,9 @@ function Test-SecurePin {
     [OutputType([bool])]
     param(
         [Parameter(Mandatory)][securestring]$Pin,
-        [Parameter(Mandatory)][securestring]$Confirmation
+        [Parameter(Mandatory)][securestring]$Confirmation,
+        [Parameter(Mandatory)][ValidateRange(1, [int]::MaxValue)][int]$MinLength,
+        [Parameter(Mandatory)][ValidateRange(1, [int]::MaxValue)][int]$MaxLength
     )
 
     $pinBstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($Pin)
@@ -238,8 +314,9 @@ function Test-SecurePin {
             Write-Warning 'I due PIN non coincidono.'
             return $false
         }
-        if ($pinText -notmatch '^\d{6,8}$') {
-            Write-Warning 'Il PIN deve essere composto da 6 a 8 cifre.'
+        # Espressione costruita dai due interi della configurazione (NF-09, piano 033).
+        if ($pinText -notmatch "^\d{$MinLength,$MaxLength}$") {
+            Write-Warning "Il PIN deve essere composto da $MinLength a $MaxLength cifre."
             return $false
         }
         return $true
@@ -247,6 +324,9 @@ function Test-SecurePin {
     finally {
         [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pinBstr)
         [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($confirmBstr)
+        # Le stringhe gestite non si possono azzerare: si tolgono solo i riferimenti (limite noto).
+        $pinText = $null
+        $confirmText = $null
     }
 }
 
@@ -268,22 +348,49 @@ function Invoke-EnsureAdminOperator {
     $rawName = Read-Host -Prompt 'Nome operatore Admin di sviluppo [DevAdmin]'
     $operatorName = if ([string]::IsNullOrWhiteSpace($rawName)) { 'DevAdmin' } else { $rawName.Trim() }
 
+    # Regole del PIN lette una volta dalla configurazione del server (NF-09, piano 033).
+    $pinPolicy = Get-DevPinPolicy -RepoRoot $RepoRoot
+    $minLength = $pinPolicy.MinLength
+    $maxLength = $pinPolicy.MaxLength
+
+    # Ogni SecureString viene rilasciato in tutti i percorsi: tentativi scartati, 3 tentativi
+    # falliti, eccezioni ed errore della CLI (SC-14, piano 033).
     $pinSecure = $null
-    for ($attempt = 1; $attempt -le 3; $attempt++) {
-        $candidate = Read-Host -Prompt 'PIN operatore Admin (6-8 cifre, non visibile)' -AsSecureString
-        $confirmation = Read-Host -Prompt 'Conferma PIN' -AsSecureString
-        if (Test-SecurePin -Pin $candidate -Confirmation $confirmation) {
-            $pinSecure = $candidate
-            break
+    try {
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            $candidate = $null
+            $confirmation = $null
+            try {
+                $candidate = Read-Host -Prompt "PIN operatore Admin ($minLength-$maxLength cifre, non visibile)" -AsSecureString
+                $confirmation = Read-Host -Prompt 'Conferma PIN' -AsSecureString
+                if (Test-SecurePin -Pin $candidate -Confirmation $confirmation -MinLength $minLength -MaxLength $maxLength) {
+                    $pinSecure = $candidate
+                    $candidate = $null
+                    break
+                }
+            }
+            finally {
+                if ($null -ne $candidate) {
+                    $candidate.Dispose()
+                }
+                if ($null -ne $confirmation) {
+                    $confirmation.Dispose()
+                }
+            }
+            if ($attempt -eq 3) {
+                throw 'Creazione operatore Admin annullata dopo 3 tentativi non validi.'
+            }
         }
-        if ($attempt -eq 3) {
-            throw 'Creazione operatore Admin annullata dopo 3 tentativi non validi.'
+
+        $createResult = Invoke-ServerAdminCli -RepoRoot $RepoRoot `
+            -AdminArguments @('create-operator', '--name', $operatorName, '--role', 'Admin', '--pin-stdin') `
+            -StdinSecret $pinSecure
+    }
+    finally {
+        if ($null -ne $pinSecure) {
+            $pinSecure.Dispose()
         }
     }
-
-    $createResult = Invoke-ServerAdminCli -RepoRoot $RepoRoot `
-        -AdminArguments @('create-operator', '--name', $operatorName, '--role', 'Admin', '--pin-stdin') `
-        -StdinSecret $pinSecure
 
     if ($createResult.ExitCode -ne 0) {
         throw "Creazione operatore Admin fallita (codice $($createResult.ExitCode)): $($createResult.StdErr.Trim())"
@@ -339,7 +446,8 @@ $panelUrl = Get-DevPanelUrl -RepoRoot $root
 $pwshPath = (Get-Process -Id $PID).Path
 $started = [System.Collections.Generic.List[string]]::new()
 $fakeAgentProject = 'tools/Underdome.FakeAgent'
-$enrollmentCodePlaceholder = '<CODICE>'
+# Il codice monouso passa al FakeAgent solo nell'ambiente del processo figlio (SC-13, piano 033).
+$enrollmentCodeVariable = 'UNDERDOME_FAKEAGENT_ENROLLMENT_CODE'
 $reloadPath = '$env:PATH = [Environment]::GetEnvironmentVariable(''Path'',''Machine'') + '';'' + [Environment]::GetEnvironmentVariable(''Path'',''User'')'
 
 foreach ($name in $selected) {
@@ -390,13 +498,13 @@ if ($FakeAgents.Count -gt 0) {
 
         if (-not $PSCmdlet.ShouldProcess($label, 'Avvio in una nuova finestra PowerShell')) {
             if ($WhatIfPreference) {
-                # Con -WhatIf mostra il comando pronto (par. 5.1) senza rete né console: se il token
-                # DPAPI manca, il codice monouso non viene generato e resta un segnaposto.
-                $codeForDisplay = if ($hasToken) { $null } else { $enrollmentCodePlaceholder }
+                # Con -WhatIf mostra il comando pronto senza rete né console: se il token DPAPI manca,
+                # il codice monouso non viene generato; il comando mostra solo --code-env (piano 033).
                 $previewCmd = Get-FakeAgentCommand -ServerUrl $serverUrl -Mac $mac -TokenFile $tokenFile `
-                    -EnrollmentCode $codeForDisplay -NoAutoCleanup:$NoAutoCleanup
+                    -UseEnrollmentCodeVariable:(-not $hasToken) -EnrollmentCodeVariable $enrollmentCodeVariable `
+                    -NoAutoCleanup:$NoAutoCleanup
                 if (-not $hasToken) {
-                    Write-Host "  [$label] token assente: genera il codice con 'dotnet run --project src/Underdome.Server --no-build -- admin enrollment-code --station $stationNumber' (PowerShell come Amministratore, D-29)." -ForegroundColor DarkYellow
+                    Write-Host "  [$label] token assente: il codice monouso verrà generato con 'admin enrollment-code --station $stationNumber' (PowerShell come Amministratore, D-29) e passato al FakeAgent tramite variabile d'ambiente $enrollmentCodeVariable." -ForegroundColor DarkYellow
                 }
                 Write-Host "  [$label] comando: $previewCmd" -ForegroundColor DarkCyan
             }
@@ -412,18 +520,35 @@ if ($FakeAgents.Count -gt 0) {
             if ($codeResult.ExitCode -ne 0) {
                 throw "Impossibile generare il codice di registrazione per la postazione $stationNumber (codice $($codeResult.ExitCode)): $($codeResult.StdErr.Trim())"
             }
-            if ($codeResult.StdOut -match 'codice di registrazione\s+([A-Za-z0-9-]+)') {
-                $enrollmentCode = $Matches[1]
-            }
-            else {
+            # [regex]::Match e non -match: $Matches conserverebbe il codice nella sessione.
+            $codeMatch = [regex]::Match($codeResult.StdOut, 'codice di registrazione\s+([A-Za-z0-9-]+)')
+            if (-not $codeMatch.Success) {
                 throw "Output inatteso da 'admin enrollment-code' per la postazione $stationNumber."
             }
+            $enrollmentCode = $codeMatch.Groups[1].Value
+            $codeMatch = $null
         }
 
+        $useCodeVariable = $null -ne $enrollmentCode
         $fakeAgentCmd = Get-FakeAgentCommand -ServerUrl $serverUrl -Mac $mac -TokenFile $tokenFile `
-            -EnrollmentCode $enrollmentCode -NoAutoCleanup:$NoAutoCleanup
+            -UseEnrollmentCodeVariable:$useCodeVariable -EnrollmentCodeVariable $enrollmentCodeVariable `
+            -NoAutoCleanup:$NoAutoCleanup
         $windowCommand = "$reloadPath; `$Host.UI.RawUI.WindowTitle = 'Underdome dev - $label'; $fakeAgentCmd"
-        Start-Process -FilePath $pwshPath -WorkingDirectory $root -ArgumentList @('-NoExit', '-Command', $windowCommand)
+        $startArguments = @{
+            FilePath         = $pwshPath
+            WorkingDirectory = $root
+            ArgumentList     = @('-NoExit', '-Command', $windowCommand)
+        }
+        if ($useCodeVariable) {
+            # -Environment (PowerShell 7.4): la variabile esiste solo nell'ambiente del processo
+            # figlio, non in quello di dev.ps1 né sulla riga di comando (SC-13, piano 033).
+            # DA VERIFICARE SUL PC DI SVILUPPO: la finestra si apre separata e il FakeAgent si registra.
+            $startArguments['Environment'] = @{ $enrollmentCodeVariable = $enrollmentCode }
+        }
+        Start-Process @startArguments
+        $startArguments = $null
+        $enrollmentCode = $null
+        $codeResult = $null
         $started.Add($label)
     }
 }

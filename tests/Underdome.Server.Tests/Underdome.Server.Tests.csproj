@@ -24,6 +24,7 @@
     <Compile Include="..\..\tools\Underdome.FakeAgent\CertificateTrust.cs" Link="Support\FakeAgentTool\CertificateTrust.cs" />
     <Compile Include="..\..\tools\Underdome.FakeAgent\FakeAgentOptions.cs" Link="Support\FakeAgentTool\FakeAgentOptions.cs" />
     <Compile Include="..\..\tools\Underdome.FakeAgent\DevTokenStore.cs" Link="Support\FakeAgentTool\DevTokenStore.cs" />
+    <Compile Include="..\..\tools\Underdome.FakeAgent\EnrollmentClient.cs" Link="Support\FakeAgentTool\EnrollmentClient.cs" />
     <Compile Include="..\..\tools\Underdome.FakeAgent\SimulatedStation.cs" Link="Support\FakeAgentTool\SimulatedStation.cs" />
     <Compile Include="..\..\tools\Underdome.FakeAgent\ConsoleCommandLoop.cs" Link="Support\FakeAgentTool\ConsoleCommandLoop.cs" />
   </ItemGroup>

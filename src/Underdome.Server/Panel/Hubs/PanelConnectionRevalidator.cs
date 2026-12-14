@@ -189,33 +189,39 @@ public sealed class PanelConnectionRevalidator : BackgroundService
             var inactivityMinutes = Math.Max(1, await settings.GetIntAsync(SettingKeys.PanelInactivityMinutes, cancellationToken).ConfigureAwait(false));
             var inactivityWindow = TimeSpan.FromMinutes(inactivityMinutes);
 
-            // 1. Pulizia delle sessioni scadute, anche senza connessioni aperte (piano 029, par. 5.5).
+            var open = _connections.Snapshot();
+            var operatorIds = open.Select(c => c.OperatorId).Distinct().ToList();
+            var sessionIds = open.Select(c => c.SessionId).Distinct().ToList();
+
+            // Stato letto prima della pulizia: una connessione la cui sessione e' appena scaduta si chiude
+            // con "inactivity-expired" e non con "session-revoked".
+            var operators = open.Count == 0
+                ? []
+                : await db.Operators.AsNoTracking()
+                    .Where(o => operatorIds.Contains(o.Id))
+                    .Select(o => new { o.Id, o.IsEnabled, o.SecurityStamp })
+                    .ToDictionaryAsync(o => o.Id, cancellationToken)
+                    .ConfigureAwait(false);
+
+            var sessions = open.Count == 0
+                ? []
+                : await db.PanelSessions.AsNoTracking()
+                    .Where(s => sessionIds.Contains(s.Id))
+                    .Select(s => new { s.Id, s.OperatorId, s.LastSeenAt })
+                    .ToDictionaryAsync(s => s.Id, cancellationToken)
+                    .ConfigureAwait(false);
+
+            // Pulizia delle sessioni scadute, sempre, anche senza connessioni aperte (piano 029, par. 5.5).
             var expiredBefore = now - inactivityWindow;
             await db.PanelSessions
                 .Where(s => s.LastSeenAt <= expiredBefore)
                 .ExecuteDeleteAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            var open = _connections.Snapshot();
             if (open.Count == 0)
             {
                 return 0;
             }
-
-            var operatorIds = open.Select(c => c.OperatorId).Distinct().ToList();
-            var sessionIds = open.Select(c => c.SessionId).Distinct().ToList();
-
-            var operators = await db.Operators.AsNoTracking()
-                .Where(o => operatorIds.Contains(o.Id))
-                .Select(o => new { o.Id, o.IsEnabled, o.SecurityStamp })
-                .ToDictionaryAsync(o => o.Id, cancellationToken)
-                .ConfigureAwait(false);
-
-            var sessions = await db.PanelSessions.AsNoTracking()
-                .Where(s => sessionIds.Contains(s.Id))
-                .Select(s => new { s.Id, s.OperatorId, s.LastSeenAt })
-                .ToDictionaryAsync(s => s.Id, cancellationToken)
-                .ConfigureAwait(false);
 
             var closed = 0;
             foreach (var connection in open)

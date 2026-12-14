@@ -2,6 +2,7 @@
 
 import { Button, SectionHeading } from '@underdome/design-system';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiClient, backgroundApiClient } from '../../api/client';
 import type { PanelStationView } from '../../api/types';
 import { it } from '../../i18n/it';
 import { ApiError } from '../../lib/errors';
@@ -54,9 +55,11 @@ export function SettingsPage() {
     ? activeSection
     : 'rates';
 
-  const loadStationsData = useCallback(async () => {
+  // background: true per il refetch dopo la riconnessione dell'hub (piano 032, SC-14).
+  const loadStationsData = useCallback(async (options: { background?: boolean } = {}) => {
+    const client = options.background === true ? backgroundApiClient : apiClient;
     try {
-      const list = await listStations();
+      const list = await listStations(client);
       setStations(list);
     } catch (err: unknown) {
       setToast({
@@ -93,7 +96,7 @@ export function SettingsPage() {
       });
     });
     const unsubReconnect = onReconnected(() => {
-      void loadStationsData();
+      void loadStationsData({ background: true });
     });
     return () => {
       unsubStation();

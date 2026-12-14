@@ -2,6 +2,7 @@
 
 import { Button } from '@underdome/design-system';
 import { useCallback, useEffect, useState } from 'react';
+import { apiClient, backgroundApiClient } from '../../api/client';
 import type { DailyReportView, PagedSessionsView, PanelStationView } from '../../api/types';
 import { it } from '../../i18n/it';
 import { ApiError } from '../../lib/errors';
@@ -18,6 +19,15 @@ import type { HistoryFilterState } from './SessionHistorySection';
 import { UnpaidSessionsCard } from './UnpaidSessionsCard';
 
 const DEFAULT_PAGE_SIZE = 20;
+
+/** background: true per i refetch automatici (eventi SignalR, riconnessione; piano 032, SC-14). */
+interface LoadOptions {
+  background?: boolean;
+}
+
+function pickClient(options: LoadOptions) {
+  return options.background === true ? backgroundApiClient : apiClient;
+}
 
 interface ToastState {
   tone: 'info' | 'error';
@@ -51,11 +61,11 @@ export function CashPage() {
   const [payingSessionId, setPayingSessionId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
-  const loadReport = useCallback(async (date: string) => {
+  const loadReport = useCallback(async (date: string, options: LoadOptions = {}) => {
     setReportLoading(true);
     setReportError(null);
     try {
-      const loaded = await getDailyReport(date);
+      const loaded = await getDailyReport(date, pickClient(options));
       setReport(loaded);
     } catch (err: unknown) {
       setReportError(err instanceof ApiError ? err.message : it.cash.loadError);
@@ -64,43 +74,49 @@ export function CashPage() {
     }
   }, []);
 
-  const loadStations = useCallback(async () => {
+  const loadStations = useCallback(async (options: LoadOptions = {}) => {
     try {
-      const loaded = await listStations();
+      const loaded = await listStations(pickClient(options));
       setStations(loaded);
     } catch {
       // Mantiene eventuale elenco precedente: il filtro postazione resta comunque usabile con "Tutte".
     }
   }, []);
 
-  const loadHistory = useCallback(async (currentFilters: HistoryFilterState) => {
-    if (
-      currentFilters.from.length > 0 &&
-      currentFilters.to.length > 0 &&
-      currentFilters.from > currentFilters.to
-    ) {
-      setHistoryLoading(false);
-      return;
-    }
+  const loadHistory = useCallback(
+    async (currentFilters: HistoryFilterState, options: LoadOptions = {}) => {
+      if (
+        currentFilters.from.length > 0 &&
+        currentFilters.to.length > 0 &&
+        currentFilters.from > currentFilters.to
+      ) {
+        setHistoryLoading(false);
+        return;
+      }
 
-    setHistoryLoading(true);
-    setHistoryError(null);
-    try {
-      const loaded = await querySessions({
-        from: currentFilters.from,
-        to: currentFilters.to,
-        stationId: currentFilters.stationId,
-        paymentStatus: currentFilters.paymentStatus,
-        page: currentFilters.page,
-        pageSize: currentFilters.pageSize,
-      });
-      setHistoryData(loaded);
-    } catch (err: unknown) {
-      setHistoryError(err instanceof ApiError ? err.message : it.cash.history.loadError);
-    } finally {
-      setHistoryLoading(false);
-    }
-  }, []);
+      setHistoryLoading(true);
+      setHistoryError(null);
+      try {
+        const loaded = await querySessions(
+          {
+            from: currentFilters.from,
+            to: currentFilters.to,
+            stationId: currentFilters.stationId,
+            paymentStatus: currentFilters.paymentStatus,
+            page: currentFilters.page,
+            pageSize: currentFilters.pageSize,
+          },
+          pickClient(options),
+        );
+        setHistoryData(loaded);
+      } catch (err: unknown) {
+        setHistoryError(err instanceof ApiError ? err.message : it.cash.history.loadError);
+      } finally {
+        setHistoryLoading(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -180,17 +196,18 @@ export function CashPage() {
 
   // Aggiornamento automatico su eventi real-time (SessionClosed, StationChanged) e riconnessione.
   useEffect(() => {
+    const background: LoadOptions = { background: true };
     const unsubClosed = subscribe('SessionClosed', () => {
-      void loadReport(selectedDate);
-      void loadHistory(filters);
+      void loadReport(selectedDate, background);
+      void loadHistory(filters, background);
     });
     const unsubStation = subscribe('StationChanged', () => {
-      void loadReport(selectedDate);
+      void loadReport(selectedDate, background);
     });
     const unsubReconnected = onReconnected(() => {
-      void loadReport(selectedDate);
-      void loadHistory(filters);
-      void loadStations();
+      void loadReport(selectedDate, background);
+      void loadHistory(filters, background);
+      void loadStations(background);
     });
 
     return () => {

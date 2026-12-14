@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import type { AuthenticatedOperator } from '../api/types';
 
 export type AuthStatus = 'loading' | 'unauthenticated' | 'authenticated';
-export type LockReason = 'inactivity' | 'expired' | null;
+export type LockReason = 'inactivity' | 'manual' | 'expired' | null;
 
 export interface AuthContextValue {
   status: AuthStatus;

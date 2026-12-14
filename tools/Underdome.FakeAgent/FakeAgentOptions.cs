@@ -1,10 +1,11 @@
 using System.Net;
+using System.Text.RegularExpressions;
 
 namespace Underdome.Tools.FakeAgent;
 
 /// <summary>Argomenti della riga di comando dell'agente simulato (piani 010 e 021).</summary>
 // Req: SC-13, NF-09
-internal sealed record FakeAgentOptions(
+internal sealed partial record FakeAgentOptions(
     Uri Server,
     string? Code,
     string MacAddress,
@@ -12,15 +13,17 @@ internal sealed record FakeAgentOptions(
     string? CaFile,
     string? TokenFile = null,
     bool AutoCleanup = true,
-    bool Interactive = true)
+    bool Interactive = true,
+    string? CodeEnvironmentVariable = null)
 {
     public const string AgentVersion = "fake-agent-0.2";
 
     public const string Usage = """
-        Uso: Underdome.FakeAgent --server https://localhost:5443 (--code XXXX-XXXX | --token-file <percorso>)
+        Uso: Underdome.FakeAgent --server https://localhost:5443 (--code XXXX-XXXX | --code-env <NOME> | --token-file <percorso>)
                                  [--mac 02-00-00-00-00-01] [--auto-cleanup true|false] [--no-interactive]
                                  [--trust-dev-certificate | --ca <root.cer>]
           --code <codice>          codice monouso di registrazione; se abbinato a --token-file salva il token cifrato DPAPI
+          --code-env <NOME>        legge il codice monouso dalla variabile d'ambiente <NOME> (non visibile nella riga di comando)
           --token-file <percorso>  solo sviluppo: legge/salva il token cifrato DPAPI CurrentUser (mai in chiaro)
           --auto-cleanup <bool>    true (predefinito): completa automaticamente la pulizia dopo 2 s; false: manuale (clean-ok/clean-fail)
           --no-auto-cleanup        equivalente a --auto-cleanup false
@@ -29,11 +32,16 @@ internal sealed record FakeAgentOptions(
           --ca <root.cer>          accetta solo certificati firmati da questa CA (come l'agente vero)
         """;
 
-    public static FakeAgentOptions Parse(string[] args)
+    /// <summary>Analizza gli argomenti. <paramref name="readEnvironment"/> (predefinito
+    /// <see cref="Environment.GetEnvironmentVariable(string)"/>) legge la variabile di <c>--code-env</c>;
+    /// i messaggi di errore non contengono mai il valore del codice (SC-13, piano 030 par. 5.3).</summary>
+    public static FakeAgentOptions Parse(string[] args, Func<string, string?>? readEnvironment = null)
     {
         ArgumentNullException.ThrowIfNull(args);
+        readEnvironment ??= Environment.GetEnvironmentVariable;
         Uri? server = null;
         string? code = null;
+        string? codeEnv = null;
         var mac = "02-00-00-00-00-01";
         var trustDev = false;
         string? ca = null;
@@ -58,6 +66,15 @@ internal sealed record FakeAgentOptions(
                     if (string.IsNullOrWhiteSpace(code))
                     {
                         throw new ArgumentException("Il valore di --code non puo' essere vuoto.");
+                    }
+
+                    break;
+                case "--code-env":
+                    codeEnv = Next(args, ref i);
+                    if (!EnvironmentVariableNamePattern().IsMatch(codeEnv))
+                    {
+                        // Il nome non viene ripetuto: potrebbe essere il codice passato per errore.
+                        throw new ArgumentException("Nome di variabile d'ambiente non valido per --code-env (atteso ^[A-Z][A-Z0-9_]{0,63}$).");
                     }
 
                     break;
@@ -115,9 +132,23 @@ internal sealed record FakeAgentOptions(
             throw new ArgumentException("Serve --server.");
         }
 
+        if (codeEnv is not null)
+        {
+            if (code is not null)
+            {
+                throw new ArgumentException("Usa --code oppure --code-env, non entrambi.");
+            }
+
+            code = readEnvironment(codeEnv);
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                throw new ArgumentException($"Variabile d'ambiente {codeEnv} assente o vuota.");
+            }
+        }
+
         if (string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(tokenFile))
         {
-            throw new ArgumentException("Serve --code oppure --token-file.");
+            throw new ArgumentException("Serve --code, --code-env oppure --token-file.");
         }
 
         if (server.Scheme != Uri.UriSchemeHttps)
@@ -135,7 +166,7 @@ internal sealed record FakeAgentOptions(
             throw new ArgumentException("--trust-dev-certificate e' ammesso solo con un server localhost/loopback.");
         }
 
-        return new FakeAgentOptions(server, code, mac, trustDev, ca, tokenFile, autoCleanup, interactive);
+        return new FakeAgentOptions(server, code, mac, trustDev, ca, tokenFile, autoCleanup, interactive, codeEnv);
     }
 
     public static bool IsLoopback(Uri server)
@@ -143,6 +174,9 @@ internal sealed record FakeAgentOptions(
         ArgumentNullException.ThrowIfNull(server);
         return server.IsLoopback || (IPAddress.TryParse(server.IdnHost, out var ip) && IPAddress.IsLoopback(ip));
     }
+
+    [GeneratedRegex("^[A-Z][A-Z0-9_]{0,63}$", RegexOptions.CultureInvariant)]
+    private static partial Regex EnvironmentVariableNamePattern();
 
     private static string Next(string[] args, ref int i)
         => ++i < args.Length ? args[i] : throw new ArgumentException($"Manca il valore di {args[i - 1]}.");

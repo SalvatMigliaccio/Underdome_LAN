@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
@@ -19,36 +18,10 @@ namespace Underdome.Server.Agents.Ingestion;
 // Req: SC-13, NF-04, PN-05
 public sealed class AgentAlertRateLimiter
 {
-    private readonly ConcurrentDictionary<Guid, StationWindow> _windows = new();
+    private readonly StationFixedWindowLimiter _limiter = new();
 
     public bool TryAcquire(Guid stationId, DateTimeOffset now, int permitLimit, int windowSeconds)
-    {
-        var window = _windows.GetOrAdd(stationId, _ => new StationWindow(now));
-        var duration = TimeSpan.FromSeconds(windowSeconds);
-        lock (window)
-        {
-            if (now >= window.WindowStart + duration || now < window.WindowStart)
-            {
-                window.WindowStart = now;
-                window.Count = 0;
-            }
-
-            if (window.Count >= permitLimit)
-            {
-                return false;
-            }
-
-            window.Count++;
-            return true;
-        }
-    }
-
-    private sealed class StationWindow(DateTimeOffset windowStart)
-    {
-        public DateTimeOffset WindowStart { get; set; } = windowStart;
-
-        public int Count { get; set; }
-    }
+        => _limiter.TryAcquire(stationId, now, permitLimit, windowSeconds).Allowed;
 }
 
 /// <summary>

@@ -141,7 +141,9 @@ export function LoginScreen() {
             <span>
               {lockReason === 'inactivity'
                 ? it.login.inactivityBanner
-                : it.login.sessionExpiredBanner}
+                : lockReason === 'manual'
+                  ? it.login.manualLockBanner
+                  : it.login.sessionExpiredBanner}
             </span>
           </div>
         ) : null}

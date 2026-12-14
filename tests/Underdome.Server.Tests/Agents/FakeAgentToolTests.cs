@@ -1,4 +1,6 @@
+using System.Net;
 using System.Net.Security;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Underdome.Tools.FakeAgent;
@@ -92,6 +94,130 @@ public sealed class FakeAgentToolTests
             FakeAgentOptions.Parse(["--server", "https://localhost:5443", "--code", "ABCD-EFGH", "--trust-dev-certificate", "--ca", "root.cer"]));
     }
 
+    // ---------------------------------------------------------------- Piano 030, par. 5.3
+
+    [Theory]
+    [Trait("Req", "SC-13")]
+    [InlineData("http")]
+    [InlineData("tls")]
+    [InlineData("timeout")]
+    public async Task EnrollmentClient_NetworkOrCertificateError_ReturnsUnreachableWithoutCode(string failure)
+    {
+        const string code = "QWER-TYUI";
+        Exception toThrow = failure switch
+        {
+            "http" => new HttpRequestException($"Connessione rifiutata ({code})"),
+            "tls" => new AuthenticationException("Certificato remoto non valido"),
+            _ => new TaskCanceledException("Timeout"),
+        };
+        using var http = new HttpClient(new ThrowingHandler(toThrow)) { BaseAddress = new Uri("https://127.0.0.1:1") };
+
+        var outcome = await EnrollmentClient.EnrollAsync(http, code, "02-00-00-00-00-01", TestContext.Current.CancellationToken);
+
+        Assert.False(outcome.Succeeded);
+        Assert.Null(outcome.RejectedStatus);
+        Assert.NotNull(outcome.NetworkError);
+        Assert.DoesNotContain(code, outcome.NetworkError, StringComparison.Ordinal);
+
+        var message = EnrollmentClient.FormatUnreachable(new Uri("https://127.0.0.1:1"), outcome.NetworkError);
+        Assert.StartsWith("Server non raggiungibile su https://127.0.0.1:1/", message, StringComparison.Ordinal);
+        Assert.Contains("Controlla che il server sia avviato e che il certificato sia attendibile.", message, StringComparison.Ordinal);
+        Assert.DoesNotContain(code, message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-13")]
+    public async Task EnrollmentClient_RealClosedPort_ReturnsUnreachable()
+    {
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+
+        using var http = new HttpClient { BaseAddress = new Uri($"https://127.0.0.1:{port}") };
+        var outcome = await EnrollmentClient.EnrollAsync(http, "ZXCV-BNMA", "02-00-00-00-00-01", TestContext.Current.CancellationToken);
+
+        Assert.NotNull(outcome.NetworkError);
+        Assert.DoesNotContain("ZXCV-BNMA", outcome.NetworkError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-13")]
+    public async Task EnrollmentClient_CancelledByUser_PropagatesCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        using var http = new HttpClient(new ThrowingHandler(new TaskCanceledException("Ctrl+C"))) { BaseAddress = new Uri("https://127.0.0.1:1") };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => EnrollmentClient.EnrollAsync(http, "QWER-TYUI", "02-00-00-00-00-01", cts.Token));
+    }
+
+    [Fact]
+    [Trait("Req", "SC-13")]
+    public void FakeAgentOptions_CodeEnv_ReadsCodeFromEnvironmentVariable()
+    {
+        string? requested = null;
+        var options = FakeAgentOptions.Parse(
+            ["--server", "https://localhost:5443", "--code-env", "UD_CODE", "--trust-dev-certificate"],
+            name =>
+            {
+                requested = name;
+                return "ABCD-EFGH";
+            });
+
+        Assert.Equal("UD_CODE", requested);
+        Assert.Equal("ABCD-EFGH", options.Code);
+        Assert.Equal("UD_CODE", options.CodeEnvironmentVariable);
+        Assert.Contains("--code-env <NOME>", FakeAgentOptions.Usage, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Req", "SC-13")]
+    [InlineData("ud-code")]
+    [InlineData("ABCD-EFGH")]
+    [InlineData("1CODE")]
+    [InlineData("")]
+    public void FakeAgentOptions_CodeEnv_InvalidName_ThrowsWithoutEchoingIt(string name)
+    {
+        var ex = Assert.Throws<ArgumentException>(() => FakeAgentOptions.Parse(
+            ["--server", "https://localhost:5443", "--code-env", name],
+            _ => "SECRET-CODE"));
+
+        Assert.DoesNotContain("SECRET-CODE", ex.Message, StringComparison.Ordinal);
+        if (name.Length > 0)
+        {
+            Assert.DoesNotContain(name, ex.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [Trait("Req", "SC-13")]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void FakeAgentOptions_CodeEnv_MissingOrEmptyVariable_Throws(string? value)
+    {
+        var ex = Assert.Throws<ArgumentException>(() => FakeAgentOptions.Parse(
+            ["--server", "https://localhost:5443", "--code-env", "UD_CODE"],
+            _ => value));
+
+        Assert.Equal("Variabile d'ambiente UD_CODE assente o vuota.", ex.Message);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-13")]
+    public void FakeAgentOptions_CodeAndCodeEnvTogether_Throws()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => FakeAgentOptions.Parse(
+            ["--server", "https://localhost:5443", "--code", "ABCD-EFGH", "--code-env", "UD_CODE"],
+            _ => "WXYZ-1234"));
+
+        Assert.Equal("Usa --code oppure --code-env, non entrambi.", ex.Message);
+        Assert.DoesNotContain("ABCD-EFGH", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("WXYZ-1234", ex.Message, StringComparison.Ordinal);
+    }
+
     private static X509Certificate2 CreateCa(string subject)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -114,5 +240,14 @@ public sealed class FakeAgentToolTests
         var serial = RandomNumberGenerator.GetBytes(16);
         serial[0] &= 0x7F;
         return request.Create(issuer, now.AddDays(-1), now.AddDays(10), serial);
+    }
+
+    private sealed class ThrowingHandler(Exception exception) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromException<HttpResponseMessage>(exception);
+        }
     }
 }
