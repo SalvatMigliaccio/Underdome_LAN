@@ -97,7 +97,7 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 10. Stato
 
-`implementato` (2026-12-14). Approvato il 2026-12-11 (l'utente ha approvato in blocco le proposte delle domande aperte Q36–Q53 e confermato l'allineamento dei mockup).
+`testato` (2026-12-14, qa-engineer; vedi "Riverifica qa-engineer" sotto). `implementato` (2026-12-14). Approvato il 2026-12-11 (l'utente ha approvato in blocco le proposte delle domande aperte Q36–Q53 e confermato l'allineamento dei mockup).
 
 Correzioni `lockdown-engineer` (2026-12-14) sui difetti della verifica del 2026-12-12:
 1. Creata la guida `docs/guides/local-dev-panel.md` (criterio 5): prerequisiti, tutte le varianti di `dev.ps1`, primo Admin, prima registrazione `FakeAgent` (Amministratore, D-29) e token DPAPI riusato, cartelle di dati e token, comandi interattivi, dove si leggono URL e porte, comandi manuali, prova della build SPA con CSP, pulizia e problemi frequenti.
@@ -124,6 +124,31 @@ Difetti per l'implementatore (`lockdown-engineer`):
 2. **Minore – par. 5.1.** Con `-WhatIf -FakeAgents …` lo script non stampa il comando FakeAgent pronto (`scripts/dev.ps1:334`, tutto il blocco è dentro `ShouldProcess`): compare solo il messaggio WhatIf "Avvio in una nuova finestra PowerShell". Allineare il codice o il piano.
 3. **Rischio da verificare nel collaudo – `scripts/dev.ps1:353-372`.** Ogni finestra FakeAgent esegue `dotnet run --project tools/Underdome.FakeAgent` (senza `--no-build`) quasi in contemporanea: con più postazioni le build concorrenti dello stesso progetto possono scontrarsi su `obj/`/`bin/`. Valutare una `dotnet build` unica seguita da `--no-build`.
 4. **Nota.** I test Pester del piano (par. 5.3) non erano stati aggiunti dall'implementatore; li ha scritti qa-engineer in `scripts/tests/Scripts.Tests.ps1`.
+
+### Riverifica qa-engineer (2026-12-14) – esito: verificato → `testato` (2026-12-14)
+
+I tre difetti della verifica del 2026-12-12 sono corretti. Lo script risultante include anche le modifiche del piano 033 (verificate a parte).
+
+| Criterio | Test | Esito |
+| --- | --- | --- |
+| 1 – `-WhatIf` senza processi, rete né console | Pester `Piano 028 …` contesto "criterio 1" (4 combinazioni) e "-WhatIf -FakeAgents mostra il comando FakeAgent pronto, con --code-env se il token manca"; `Piano 033 …` "con -WhatIf non genera codici" | passato |
+| 2 – nessuna porta, PIN o percorso; URL da `appsettings.Development.json` | Pester contesto "criterio 2", `NF-09 nessuna porta negli script`, "percorsi con lettera di unità" | passato |
+| 3 – PIN con `-AsSecureString` solo su `--pin-stdin` | Pester contesto "criterio 3" | passato |
+| 4 – PSScriptAnalyzer 0 finding, Pester verde | `ci.ps1` → `test.ps1`: "PSScriptAnalyzer: nessun problema", Pester 124/124 | passato |
+| 5 – guida `docs/guides/local-dev-panel.md` | nuovi Pester qa "la guida esiste", "documenta il comando unico, i comandi manuali e la prova della build SPA con CSP" | passato |
+| 6 – `ci.ps1` verde | `ci.ps1` (2026-12-14) | passato |
+| Rischio 3 – build unica + `--no-build` | Pester "compila il FakeAgent una sola volta prima di aprire le finestre" | passato |
+| Caso 5 – prova dal vivo | manuale | da collaudare sul PC di sviluppo |
+
+Test aggiunti da qa-engineer (2026-12-14), `scripts/tests/Scripts.Tests.ps1`, Describe "Verifica qa-engineer piani 028 e 033": esistenza e contenuto della guida; prima registrazione senza elevazione (codice 5 → messaggio D-29, nessuna finestra FakeAgent); output inatteso di `enrollment-code` (errore che non ripete l'output); `-EnsureAdmin` con Admin già attivo (nessun `Read-Host`, nessun `create-operator`).
+
+Osservazione non bloccante (`lockdown-engineer`, documentazione): `docs/guides/local-dev-panel.md:100` (avvio manuale) passa ancora il codice con `--code <CODICE>` sulla riga di comando; dopo il piano 033 si può suggerire `$env:UNDERDOME_FAKEAGENT_ENROLLMENT_CODE = '<CODICE>'` + `--code-env UNDERDOME_FAKEAGENT_ENROLLMENT_CODE`. Il percorso manuale è digitato dall'utente, quindi non è un difetto del criterio 5.
+
+Da collaudare a mano sul PC di sviluppo (utente):
+1. PowerShell 7 **come Amministratore**: `./scripts/dev.ps1 -Only PanelTest -FakeAgents 1,7` con token assenti → finestre server, pannello e 2 FakeAgent; creazione del primo Admin con PIN nascosto; nessun errore di compilazione concorrente nelle finestre FakeAgent.
+2. `req` su PC 07 → richiesta sul pannello con suono, accettazione con un tocco.
+3. Secondo avvio da PowerShell **non** elevato: i FakeAgent riusano il token DPAPI senza chiedere codici.
+4. `./scripts/dev.ps1 -Only PanelTest -FakeAgents 1,7 -WhatIf`: nessuna finestra, solo anteprima dei comandi.
 
 ## Domande decise
 

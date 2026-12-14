@@ -106,6 +106,23 @@ Casi obbligatori di `billing-rules`: non applicabili.
 Fatto: opzioni `OperatorMaxFailedAttempts` (20), `OperatorLockoutMinutesSteps` ([5, 15, 60]), `SourceTrackerMaxEntries` (10000) in `appsettings.json` con validazione; `LoginSourceTracker` (singleton, chiave operatore + IP normalizzato o `unknown`, oblio dopo 24 h, limite di voci senza scartare voci bloccate; se la memoria è piena di voci bloccate la nuova sorgente non viene tracciata e resta il blocco globale); flusso di `AuthenticateAsync` del par. 5.3 (blocco di coppia → `423` senza verificare il PIN, audit `OperatorLoginFailed` con `reason = "source-locked"`; errore → contatore di coppia + globale, audit `OperatorSourceLockedOut` con `remoteIp`, `failures`, `lockoutMinutes` ed EventId 1415/1416); `AuditActions.OperatorSourceLockedOut`. Test aggiornati dove assumevano il blocco globale a 5 errori (`AuthLockoutTests`) e configurazione in memoria completata (`PanelAuthStartupTests`).
 File: `src/Underdome.Server/Panel/Auth/LoginSourceTracker.cs` (nuovo), `Panel/Auth/PanelAuthOptions.cs`, `Panel/Auth/PanelAuthOptionsValidator.cs`, `Panel/Auth/OperatorService.cs`, `Panel/Auth/PanelAuthLog.cs`, `Panel/Auth/PanelAuthServiceCollectionExtensions.cs`, `Persistence/AuditActions.cs`, `appsettings.json`; test `tests/Underdome.Server.Tests/Panel/LoginSourceLockoutTests.cs` (nuovo), `AuthLockoutTests.cs`, `PanelAuthStartupTests.cs`.
 
+`testato` (2026-12-14, qa-engineer) – esito: verificato. La soluzione del criterio 4 (opzione A: azzeramento delle coppie quando cambia il `SecurityStamp` letto dal database) è coerente con SC-14/PN-14: `admin reset-pin` da CLI ruota il timbro e il primo tentativo successivo sblocca tutte le coppie; il blocco globale resta nel database. Lo scostamento "memoria piena di voci bloccate → nuova sorgente non tracciata, resta il blocco globale" rispetta il criterio 6 e NF-04.
+
+| Criterio | Test | Esito |
+| --- | --- | --- |
+| 1 – 5 errori da un IP: `423` con `Retry-After` 60, poi 300; altro IP entra | `LoginSourceLockoutTests.FiveErrorsFromOneIp_LockOnlyThatIp_OtherIpLogsIn_ThenStepsGrow` (anche IPv4 mappato in IPv6) | passato |
+| 2 – durante il blocco il PIN non è verificato | `DuringSourceLock_CorrectPinIsNotVerified` (hasher che conta le chiamate, audit `source-locked`) | passato |
+| 3 – 20 errori da IP diversi → blocco globale 5/15/60 | `TwentyErrorsFromDifferentIps_LockOperatorGlobally_WithSteps5_15_60` | passato |
+| 4 – login riuscito, sblocco Admin, reset-pin azzerano | `Success_AdminUnlock_AndResetPin_ResetCounters`, `SecurityStampChangedOutOfProcess_UnlocksSourceImmediately`, `Tracker_ObserveSecurityStamp_ResetsOnlyOnChange`, `AdminCliOperatorTests.CreateOperator_ResetPin_Operators_EndToEndWithHttpLogin` | passato |
+| 5 – audit `OperatorSourceLockedOut` con IP e durata, nessun PIN | `SourceLock_WritesAuditWithIpAndDuration_NeverPin` | passato |
+| 6 – al massimo `SourceTrackerMaxEntries` voci | `Tracker_NeverExceedsMaxEntries_AndNeverEvictsLockedEntries`, `Tracker_ForgetsFailuresAfter24HoursWithoutErrors` | passato |
+| 7 – configurazione non valida → codice 3 | `InvalidSourceLockoutConfiguration_FailsStartupWithEventId1002` (×3), `Validator_EmptyOperatorSteps_Fails` | passato |
+| 8 – rate limit login/enroll invariati, suite verde | test esistenti di rate limit verdi; `ci.ps1` (2026-12-14); `LoginSourceLockoutTests` 10 cicli consecutivi verdi | passato |
+
+Osservazione non bloccante (`server-engineer`): `LoginSourceTracker.SourceEntry.LockStep` (`src/Underdome.Server/Panel/Auth/LoginSourceTracker.cs:91,105,199`) viene scritto ma mai letto (il passo si ricava da `Failures - MaxFailedAttempts`); si può togliere.
+
+Da collaudare a mano (PC di sviluppo, rete locale): 5 PIN errati dal telefono → il telefono riceve "riprova tra 1 minuto", il tablet entra subito con il PIN giusto; `admin reset-pin` sul tablet sblocca il telefono al tentativo successivo.
+
 ## Domande decise
 
 | # | Domanda | Proposta consigliata | Alternative |

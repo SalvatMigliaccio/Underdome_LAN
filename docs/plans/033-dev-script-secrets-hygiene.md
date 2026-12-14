@@ -100,6 +100,22 @@ Casi obbligatori di `billing-rules`: non applicabili.
 - il codice si estrae con `[regex]::Match` invece di `-match`, per non lasciarlo in `$Matches`;
 - `./scripts/ci.ps1` (criterio 6) non eseguito dall'implementatore: verificati Pester su `scripts/tests` e PSScriptAnalyzer come in `scripts/test.ps1`.
 
+`testato` (2026-12-14, qa-engineer) – esito: verificato (criterio 3 da collaudare). Scostamenti coerenti: `Remove-Item Env:` aggiunto da `Get-FakeAgentCommand` (anteprima uguale al comando reale); `[regex]::Match` invece di `-match` (il codice non resta in `$Matches`); ripiego `SetEnvironmentVariable` non applicato e da concordare solo se il collaudo lo richiede.
+
+| Criterio | Test | Esito |
+| --- | --- | --- |
+| 1 – codice solo in `-Environment`, `--code-env` negli argomenti, mai in output | Pester `Piano 033 …` "passa il codice con -Environment e --code-env, mai negli argomenti né in output", "il codice non è mai scritto con Write-Host…"; **nuovo** "output inatteso della CLI: errore senza ripetere l output" | passato |
+| 2 – `-WhatIf` con `--code-env`, senza codici, rete o console | "con -WhatIf non genera codici e mostra --code-env"; regressione Pester piano 028 criterio 1 | passato |
+| 3 – prova dal vivo, codice assente da `Win32_Process.CommandLine` | manuale | da collaudare sul PC di sviluppo |
+| 4 – lunghezza del PIN dalla configurazione | "dev.ps1 non contiene lunghezze del PIN scritte a mano", `Get-DevPinPolicy` (override, base, valori reali, 6 casi di errore), `Test-SecurePin` 4/10; **nuovo** controllo della guida (`MinPinLength`/`MaxPinLength`) | passato |
+| 5 – `SecureString` rilasciati in ogni percorso | contesto "criterio 5" (successo, 3 tentativi falliti, tentativo scartato + valido, CLI codice 1, eccezione della CLI) | passato |
+| 6 – PSScriptAnalyzer, Pester, `ci.ps1` verdi | `ci.ps1` (2026-12-14): PSScriptAnalyzer nessun problema, Pester 124/124 | passato |
+
+Da collaudare a mano sul PC di sviluppo (utente):
+1. Cancellare `%LOCALAPPDATA%\Underdome\FakeAgent.Dev\station-7.dpapi`; da PowerShell 7 **come Amministratore** (D-29) `./scripts/dev.ps1 -Only PanelTest -FakeAgents 7` → la finestra FakeAgent si apre **separata** (verifica di `Start-Process -Environment`), il FakeAgent si registra e salva il token.
+2. Mentre la finestra è aperta: `Get-CimInstance Win32_Process -Filter "Name='dotnet.exe' or Name='pwsh.exe'" | Select-Object CommandLine` → il codice non compare; nella finestra FakeAgent, dopo `quit`, `$env:UNDERDOME_FAKEAGENT_ENROLLMENT_CODE` è vuota.
+3. Primo Admin con PIN di lunghezza fuori dai limiti di `Panel:Auth` → messaggio "Il PIN deve essere composto da <min> a <max> cifre."; dopo 3 tentativi lo script si ferma.
+
 ## Domande decise
 
 | # | Domanda | Proposta consigliata | Alternative |

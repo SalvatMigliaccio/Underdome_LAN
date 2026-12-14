@@ -108,6 +108,20 @@ Casi obbligatori di `billing-rules`: non applicabili.
 - Nota 4: il test esistente "il click su Blocca…" in `InactivityLock.test.tsx` attendeva il banner di inattività (il difetto m6): aggiornato al banner del blocco manuale come richiesto dal criterio 6.
 - File toccati (`web/panel/src/`): `api/client.ts`, `api/panelHub.ts`, `state/AuthContext.tsx`, `state/useAuth.ts`, `features/auth/LoginScreen.tsx`, `features/stations/useStationsLive.ts`, `features/stations/StationsPage.tsx`, `features/stations/BillModal.tsx`, `features/cash/CashPage.tsx`, `features/catalog/CatalogPage.tsx`, `features/settings/SettingsPage.tsx`, `i18n/it.ts`; test `api/apiClient.test.ts`, `api/panelHub.test.ts` (nuovo), `features/background-refresh.test.tsx` (nuovo), `features/auth/InactivityLock.test.tsx`, `features/auth/LoginScreen.test.tsx`.
 
+`testato` (2026-12-14, qa-engineer) – esito: verificato. Le note 1–4 dell'implementatore sono coerenti con il par. 5.2 ("è di background ogni richiesta non causata da un gesto dell'operatore") e con i criteri 5 e 6; la nota 1 è coperta da un nuovo test.
+
+| Criterio | Test | Esito |
+| --- | --- | --- |
+| 1 – header su `background: true` e `backgroundApiClient`; CSRF condiviso | `apiClient.test.ts` "richieste di background" (6 test, incluso refresh CSRF e retry) | passato |
+| 2 – eventi e riconnessione di background, azioni e caricamento iniziale no | `background-refresh.test.tsx` (POSTAZIONI, CASSA, CATALOGO, IMPOSTAZIONI); **nuovo** `features/stations/BillModal.background.test.tsx` (modale aperta dall'operatore → interattiva; aperta da `SessionClosed` → caricamento di background, "Da pagare dopo" interattivo con CSRF) | passato |
+| 3 – `withUrl` con header di background | `panelHub.test.ts` | passato |
+| 4 – 401 di background → login "Sessione scaduta" | `apiClient.test.ts` "un 401 su una richiesta di background…", `InactivityLock.test.tsx` "un 401 su una richiesta di background riporta al login…" | passato |
+| 5 – rinnovo su attività locale al massimo una volta per intervallo | `InactivityLock.test.tsx` "pointerdown dopo 61 s…", "le richieste di background non contano…", "un 401 sul rinnovo…", "un errore di rete sul rinnovo…" | passato |
+| 6 – banner manuale / inattività / scaduta | `LoginScreen.test.tsx` "banner per motivo del blocco", `InactivityLock.test.tsx` "il click su Blocca…" | passato |
+| 7 – nessun colore nuovo, testi in `it.ts`, lint/build/test verdi | `ci.ps1`: `npm run lint`, `typecheck`, build, Vitest panel 42 file / 184 test (incluso `no-literal-colors`) | passato |
+
+Da collaudare a mano (dopo il piano 029, PC di sviluppo poi tablet), con `Panel.InactivityMinutes = 2`: pannello aperto sulla scheda CASSA con FakeAgent che genera eventi (`game`, `end`) → dopo 2 minuti senza tocchi torna al login con "Sessione bloccata per inattività"; toccando la mappa ogni 30 s resta aperto; "Blocca" mostra "Pannello bloccato."; negli strumenti del browser le richieste automatiche hanno `X-Underdome-Background: 1`.
+
 ## Domande decise
 
 | # | Domanda | Proposta consigliata | Alternative |

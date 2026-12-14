@@ -112,6 +112,24 @@ Casi obbligatori di `billing-rules`: non applicabili.
 Scostamenti: `ForeignCommandResultLimiter` è registrato in DI in `AddUnderdomeStationsAndCommands` (accanto a `CommandService`, che ne dipende) e non in `AddUnderdomeAgentIngestion`: un host che registra i comandi senza l'ingestione (test `HostRunner_InvalidCommandOptions_ReturnsExitCode3AndLogsCritical1002`) altrimenti non si avvia. Il messaggio di errore per un nome `--code-env` non valido non ripete il nome (potrebbe essere il codice passato per errore). I test che costruiscono `CommandOptions` "valide" a mano (`CommandValidationTests`, `QaCommandsTests`) ora includono la sottosezione obbligatoria.
 File: `src/Underdome.Server/Panel/Hosting/PanelSecurityHeadersMiddleware.cs`, `Agents/StationFixedWindowLimiter.cs` (nuovo), `Agents/Ingestion/AgentAlertIngestionService.cs`, `Commands/ForeignCommandResultLimiter.cs` (nuovo), `Commands/CommandOptions.cs`, `Commands/CommandOptionsValidator.cs`, `Commands/CommandService.cs`, `Commands/CommandsLog.cs`, `Commands/StationsCommandsServiceCollectionExtensions.cs`, `appsettings.json`, `tools/Underdome.FakeAgent/EnrollmentClient.cs` (nuovo), `FakeAgentOptions.cs`, `Program.cs`; test `tests/Underdome.Server.Tests/Panel/PanelSecurityHeadersTests.cs` (nuovo), `Commands/ForeignCommandResultAuditTests.cs` (nuovo), `Agents/FakeAgentToolTests.cs`, `Panel/PanelSpaHostingTests.cs`, `Commands/CommandValidationTests.cs`, `Commands/QaCommandsTests.cs`, `Underdome.Server.Tests.csproj` (link a `EnrollmentClient.cs`). Da aggiornare alla chiusura: `docs/04-progettazione-tecnica.md` (CSP) e nota nel piano 020.
 
+`testato` (2026-12-14, qa-engineer) – esito: verificato (criterio 3 da collaudare). Scostamenti coerenti con i requisiti: registrazione di `ForeignCommandResultLimiter` accanto a `CommandService` (necessaria perché il servizio ne dipende); messaggio per nome `--code-env` non valido che non ripete il nome (più prudente di quanto richiesto, SC-13).
+
+| Criterio | Test | Esito |
+| --- | --- | --- |
+| 1 – `connect-src 'self' wss://<host>`, fallback, CSP media invariata | `PanelSecurityHeadersTests` (host `tablet.lan:5443`, 5 host non validi, IPv4/IPv6/localhost); `MediaApiTests`, `QaCatalogMediaTests`, `AgentCatalogApiTests` (`default-src 'none'`) | passato |
+| 2 – COOP `same-origin`, niente HSTS | `PanelSecurityHeadersTests.Responses_HaveHostBoundWssConnectSrc_Coop_AndNoHsts` | passato |
+| 3 – WebSocket senza violazioni CSP in console | manuale | da collaudare (PC di sviluppo e tablet) |
+| 4 – limite audit estranei per postazione e finestra | `ForeignCommandResultAuditTests.ForeignResults_OverLimit_SuppressAuditAndLogOncePerWindow_PerStation`, `StationFixedWindowLimiter_ReportsFirstRejectionOnlyOncePerWindow` | passato |
+| 5 – configurazione mancante o `< 1` → avvio fermato | `Startup_InvalidForeignResultAuditLimit_RefusedWithEventId1002` (×2), `Validator_MissingForeignResultAuditLimitSection_Fails` | passato |
+| 6 – `AgentAlertRateLimiter` invariato | test del piano 013 (ingestione alert) verdi senza modifiche | passato |
+| 7 – FakeAgent con server irraggiungibile: codice 1, nessun codice nel testo | `FakeAgentToolTests.EnrollmentClient_NetworkOrCertificateError_…` (×3), `EnrollmentClient_RealClosedPort_ReturnsUnreachable`, `EnrollmentClient_CancelledByUser_PropagatesCancellation`; `Program.cs` restituisce 1 (lettura del codice) | passato |
+| 8 – `--code-env` | `FakeAgentOptions_CodeEnv_…` (lettura, 4 nomi non validi, variabile assente/vuota/spazi, insieme a `--code`); rimozione dalla variabile in `Program.cs:28-30` (lettura del codice) | passato |
+| 9 – suite verde, nessun warning | `ci.ps1` (2026-12-14) | passato |
+
+Osservazione non bloccante (`server-engineer`): in `src/Underdome.Server/Panel/Hosting/PanelSecurityHeadersMiddleware.cs:73` il commento "Preserva eventuali CSP…" è duplicato sopra il blocco di `Cross-Origin-Opener-Policy` (quello corretto è alla riga 82).
+
+Da collaudare a mano: build del pannello servita dal server HTTPS (`Panel:StaticRoot`, guida `docs/guides/local-dev-panel.md` sez. 9), login, scheda POSTAZIONI → indicatore realtime connesso e **nessun errore CSP nella console** (Edge/Chrome sul PC, poi tablet e telefono del gestore); FakeAgent con server spento → messaggio "Server non raggiungibile…" e codice di uscita 1.
+
 ## Domande decise
 
 | # | Domanda | Proposta consigliata | Alternative |

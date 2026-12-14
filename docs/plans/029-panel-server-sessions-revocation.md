@@ -156,6 +156,24 @@ Casi obbligatori di `billing-rules`: non applicabili.
 Note di implementazione: `IPanelConnectionRegistry.Register` restituisce `bool` (`false` se la sessione era stata chiusa); il revalidator legge lo stato delle sessioni delle connessioni aperte **prima** della pulizia, così una connessione la cui sessione è appena scaduta si chiude con `inactivity-expired` e non con `session-revoked` (criterio 5). I test che contavano 5 migrazioni (`OperatorPersistenceTests`, `PreMigrationBackupTests`) ora ne contano 6.
 File: `src/Underdome.Server/Persistence/Entities/PanelSession.cs`, `Persistence/Configurations/PanelSessionConfiguration.cs`, `Persistence/Migrations/20261214182517_AddPanelSessions*.cs`, `Persistence/Migrations/UnderdomeDbContextModelSnapshot.cs`, `Persistence/UnderdomeDbContext.cs`, `Panel/Auth/PanelAuthentication.cs`, `Panel/Auth/OperatorService.cs`, `Panel/Auth/AuthEndpoints.cs`, `Panel/Auth/PanelAuthLog.cs`, `Panel/Hubs/PanelConnectionRevalidator.cs`, `Panel/Hubs/PanelHub.cs`; test `tests/Underdome.Server.Tests/Panel/PanelSessionTests.cs` (nuovo), `PanelAuthTestHost.cs`, `QaPanelStationsHubTests.cs`, `PanelHubRealtimeTests.cs`, `QaPanelAuthTests.cs`, `OperatorPersistenceTests.cs`, `Persistence/PreMigrationBackupTests.cs`. Da aggiornare alla chiusura: `docs/04-progettazione-tecnica.md` (tabella `PanelSessions`, regola dei percorsi non interattivi).
 
+`testato` (2026-12-14, qa-engineer) – esito: verificato. Scostamenti dell'implementatore (`Register` che restituisce `bool`; lettura dello stato delle sessioni prima della pulizia, così una sessione appena scaduta chiude con `inactivity-expired`; conteggio migrazioni 6) coerenti con SC-14 e con il criterio 5.
+
+| Criterio | Test | Esito |
+| --- | --- | --- |
+| 1 – migrazione su DB nuovo e M3 | `PanelSessionTests.Migration_OnEmptyDatabase_…`, `Migration_FromM3Schema_AddsPanelSessionsWithoutDataLoss` | passato |
+| 2 – riga + claim; cookie senza claim → 401 | `Login_CreatesSessionRowAndClaim_CookieWithoutSessionClaimGets401` | passato |
+| 3 – cookie copiato prima del logout: 401 e hub rifiutato; riga cancellata; audit con `sessionId` | `Logout_RevokesCopiedCookie_ForApiAndHub_DeletesRowAndAuditsSessionId` | passato |
+| 4 – logout di un dispositivo non tocca l'altro | `Logout_OnOneDevice_KeepsOtherDeviceSessionAndHubConnection` | passato |
+| 5 – negotiate, upgrade WebSocket e background non rinnovano; scadenza con hub aperto | `NonInteractiveRequests_DoNotRenew_AndSessionExpiresWithOpenHub`; **nuovi** `QaPanelSessionHardeningTests.HubWebSocketUpgrade_AfterTimeAdvance_DoesNotUpdateLastSeenAt_AndSessionStillExpires` e `IsNonInteractiveRequest_FollowsPlan029Rules` (12 casi: `/hubs/panelx` e `/hubs/agent` restano interattivi, header diverso da `1` non vale, `POST /api/media` interattivo) | passato |
+| 6 – richiesta interattiva aggiorna `LastSeenAt` e rinnova | `InteractiveRequest_UpdatesLastSeenAndRenewsCookie` + regressione `AuthEndpointsTests` | passato |
+| 7 – pulizia senza connessioni; `session-revoked` | `Revalidator_DeletesExpiredRowsWithoutConnections_AndClosesRevokedSession` | passato |
+| 8 – connessione completata dopo il logout chiusa | `Registry_RegisterAfterCloseSession_AbortsAndDoesNotRegister`, `Registry_CloseSession_ClosesOnlyThatSession` | passato |
+| 9 – ruolo, PIN, disabilitazione, reset-pin cancellano le sessioni | `RoleChange_PinChange_Disable_AndResetPin_DeleteAllOperatorSessions` | passato |
+| 10 – test hub stabile | `PanelHub_LogoutClosesImmediately_AndRoleChangeClosesOnRevalidation`: **50/50** esecuzioni consecutive (qa, 2026-12-14); `QaPanelStationsHubTests` + `PanelSessionTests` + `LoginSourceLockoutTests` + `QaPanelSessionHardeningTests` 10 cicli × 50 test: 500/500 | passato |
+| 11 – niente cookie, PIN, CSRF in log e audit | `LoginHubLogout_NeverLogsCookieValueOrPin` | passato |
+
+Da collaudare a mano (PC di sviluppo, poi tablet): login sul tablet e sul telefono con lo stesso operatore, "Blocca" sul tablet → il telefono resta collegato e in tempo reale; dopo `Panel.InactivityMinutes` senza tocchi, con FakeAgent che genera eventi, il pannello torna al login.
+
 ## Domande decise
 
 | # | Domanda | Proposta consigliata | Alternative |
