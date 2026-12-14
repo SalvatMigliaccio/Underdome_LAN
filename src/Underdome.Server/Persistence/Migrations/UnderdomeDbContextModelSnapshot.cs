@@ -359,6 +359,29 @@ namespace Underdome.Server.Persistence.Migrations
                     b.ToTable("Operators", (string)null);
                 });
 
+            modelBuilder.Entity("Underdome.Server.Persistence.Entities.PanelSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CreatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("LastSeenAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("OperatorId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LastSeenAt");
+
+                    b.HasIndex("OperatorId");
+
+                    b.ToTable("PanelSessions", (string)null);
+                });
+
             modelBuilder.Entity("Underdome.Server.Persistence.Entities.Session", b =>
                 {
                     b.Property<Guid>("Id")
@@ -769,6 +792,15 @@ namespace Underdome.Server.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("StationId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Underdome.Server.Persistence.Entities.PanelSession", b =>
+                {
+                    b.HasOne("Underdome.Server.Persistence.Entities.Operator", null)
+                        .WithMany()
+                        .HasForeignKey("OperatorId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

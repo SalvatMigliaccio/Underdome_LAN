@@ -97,7 +97,13 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 10. Stato
 
-`approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+`implementato` (2026-12-14). Approvato il 2026-12-11 (l'utente ha approvato in blocco le proposte delle domande aperte Q36–Q53 e confermato l'allineamento dei mockup).
+
+Correzioni `lockdown-engineer` (2026-12-14) sui difetti della verifica del 2026-12-12:
+1. Creata la guida `docs/guides/local-dev-panel.md` (criterio 5): prerequisiti, tutte le varianti di `dev.ps1`, primo Admin, prima registrazione `FakeAgent` (Amministratore, D-29) e token DPAPI riusato, cartelle di dati e token, comandi interattivi, dove si leggono URL e porte, comandi manuali, prova della build SPA con CSP, pulizia e problemi frequenti.
+2. Con `-WhatIf -FakeAgents …` lo script stampa per ogni postazione il comando `FakeAgent` pronto (segnaposto `<CODICE>` se il token DPAPI manca), senza rete, senza `Read-Host` e senza avviare processi (par. 5.1).
+3. Il `FakeAgent` si compila una sola volta (`dotnet build tools/Underdome.FakeAgent`, dentro `ShouldProcess`, dopo `/health`) e le finestre usano `dotnet run … --no-build`.
+Nuovi test Pester in `scripts/tests/Scripts.Tests.ps1` per i punti 2 e 3; `dotnet` è sempre simulato con `Mock`.
 
 Nota qa-engineer: `scripts/dev.ps1` risulta già implementato ma lo stato non è stato portato a `implementato`.
 

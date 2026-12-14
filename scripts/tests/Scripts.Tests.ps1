@@ -220,6 +220,14 @@ Describe 'Piano 028 dev.ps1 -Only PanelTest, -FakeAgents, -EnsureAdmin (D-03, NF
         Mock Read-Host { throw 'Read-Host non deve essere chiamato in questo test.' }
         Mock Invoke-WebRequest { throw 'Invoke-WebRequest non deve essere chiamato in questo test.' }
         Mock Start-Sleep {}
+        # Nessuna compilazione reale: dotnet e' sempre simulato. Per Assert-Tool risponde a
+        # '--version' come un SDK riuscito (codice 0); ogni altra chiamata (build) non fa nulla.
+        Mock dotnet {
+            if ($args -contains '--version') {
+                Set-Variable -Name LASTEXITCODE -Value 0 -Scope Global
+                '999.0.0'
+            }
+        }
     }
 
     Context 'criterio 1: -WhatIf non avvia processi, non usa la rete e non legge da console' {
@@ -234,6 +242,38 @@ Describe 'Piano 028 dev.ps1 -Only PanelTest, -FakeAgents, -EnsureAdmin (D-03, NF
             Should -Invoke Start-Process -Times 0 -Exactly
             Should -Invoke Read-Host -Times 0 -Exactly
             Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+            Should -Invoke dotnet -Times 0 -Exactly -ParameterFilter { $args -contains 'build' }
+        }
+
+        It '-WhatIf -FakeAgents mostra il comando FakeAgent pronto, con segnaposto del codice se il token manca (par. 5.1)' {
+            # PC 7 ha gia' il token DPAPI, PC 1 no; gli altri Test-Path (configurazione, node_modules) rispondono $true.
+            Mock Test-Path { [string]$LiteralPath -notlike '*station-1.dpapi' }
+            Mock Assert-Tool {}
+
+            & $script:devScript -Only PanelTest -FakeAgents 1, 7 -NoAutoCleanup -WhatIf
+
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+                $text = [string]$Object
+                $text -match [regex]::Escape('[FakeAgent PC 1] comando: dotnet run --project tools/Underdome.FakeAgent --no-build --') -and
+                $text -match [regex]::Escape("--server '$script:devServerUrl'") -and
+                $text -match "--mac '02-00-00-00-00-01'" -and
+                $text -match "--token-file '[^']*[\\/]Underdome[\\/]FakeAgent\.Dev[\\/]station-1\.dpapi'" -and
+                $text -match [regex]::Escape("--code '<CODICE>'") -and
+                $text -match '--no-auto-cleanup'
+            }
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+                ([string]$Object) -match 'FakeAgent PC 1\] token assente.*admin enrollment-code --station 1'
+            }
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+                $text = [string]$Object
+                $text -match [regex]::Escape('[FakeAgent PC 7] comando: dotnet run --project tools/Underdome.FakeAgent --no-build --') -and
+                $text -match "--mac '02-00-00-00-00-07'" -and
+                $text -notmatch '--code'
+            }
+            Should -Invoke Start-Process -Times 0 -Exactly
+            Should -Invoke Read-Host -Times 0 -Exactly
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+            Should -Invoke dotnet -Times 0 -Exactly -ParameterFilter { $args -contains 'build' }
         }
     }
 
@@ -277,7 +317,7 @@ Describe 'Piano 028 dev.ps1 -Only PanelTest, -FakeAgents, -EnsureAdmin (D-03, NF
             Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
                 $joined = $ArgumentList -join ' '
                 $joined -match "Underdome dev - FakeAgent PC 3" -and
-                $joined -match 'dotnet run --project tools/Underdome\.FakeAgent --' -and
+                $joined -match 'dotnet run --project tools/Underdome\.FakeAgent --no-build --' -and
                 $joined -match [regex]::Escape("--server '$script:devServerUrl'") -and
                 $joined -match "--mac '02-00-00-00-00-03'" -and
                 $joined -match '--trust-dev-certificate' -and
@@ -289,6 +329,31 @@ Describe 'Piano 028 dev.ps1 -Only PanelTest, -FakeAgents, -EnsureAdmin (D-03, NF
             Should -Invoke Read-Host -Times 0 -Exactly
         }
 
+        It 'compila il FakeAgent una sola volta prima di aprire le finestre, che usano --no-build (rischio 3)' {
+            Mock Test-Path { $true }
+            Mock Assert-Tool {}
+            Mock Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200 } }
+            $callOrder = [System.Collections.Generic.List[string]]::new()
+            Mock dotnet { $callOrder.Add(($args -join ' ')) }
+            Mock Start-Process { $callOrder.Add(($ArgumentList -join ' ')) }
+
+            & $script:devScript -Only Panel -FakeAgents 2, 5, 9
+
+            Should -Invoke dotnet -Times 1 -Exactly
+            Should -Invoke dotnet -Times 1 -Exactly -ParameterFilter {
+                ($args -join ' ') -match '^build tools/Underdome\.FakeAgent\b'
+            }
+            $fakeAgentWindows = @($callOrder | Where-Object { $_ -match 'FakeAgent PC \d' })
+            $fakeAgentWindows.Count | Should -Be 3
+            foreach ($window in $fakeAgentWindows) {
+                $window | Should -Match 'dotnet run --project tools/Underdome\.FakeAgent --no-build --'
+            }
+            $buildIndex = $callOrder.FindIndex({ param($call) $call -match '^build ' })
+            $firstFakeAgent = $callOrder.IndexOf($fakeAgentWindows[0])
+            $buildIndex | Should -BeLessThan $firstFakeAgent
+            Should -Invoke Read-Host -Times 0 -Exactly
+        }
+
         It 'se il server non risponde su /health entro il timeout si ferma senza avviare FakeAgent' {
             Mock Test-Path { $true }
             Mock Assert-Tool {}
@@ -297,6 +362,7 @@ Describe 'Piano 028 dev.ps1 -Only PanelTest, -FakeAgents, -EnsureAdmin (D-03, NF
             { & $script:devScript -Only Panel -FakeAgents 4 -HealthTimeoutSeconds 5 } |
                 Should -Throw -ExpectedMessage '*non ha risposto*/health*dotnet dev-certs https --trust*'
             Should -Invoke Start-Process -Times 0 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match 'FakeAgent PC 4' }
+            Should -Invoke dotnet -Times 0 -Exactly -ParameterFilter { $args -contains 'build' }
         }
     }
 

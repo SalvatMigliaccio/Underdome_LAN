@@ -115,7 +115,7 @@ public static class AuthEndpoints
             case LoginAttemptStatus.Succeeded:
             {
                 var op = result.Operator!;
-                var principal = PanelAuthentication.CreatePrincipal(op);
+                var principal = PanelAuthentication.CreatePrincipal(op, result.SessionId!.Value);
                 var properties = PanelAuthentication.CreateProperties(time.GetUtcNow(), result.InactivityMinutes);
                 await http.SignInAsync(PanelAuthentication.Scheme, principal, properties).ConfigureAwait(false);
                 http.User = principal;
@@ -135,9 +135,18 @@ public static class AuthEndpoints
     private static async Task<IResult> LogoutAsync(HttpContext http, OperatorService operators, CancellationToken cancellationToken)
     {
         var operatorId = PanelAuthentication.GetOperatorId(http.User);
-        await operators.RecordLogoutAsync(operatorId, cancellationToken).ConfigureAwait(false);
+        if (!PanelAuthentication.TryGetSessionId(http.User, out var sessionId))
+        {
+            // Non raggiungibile: la validazione del cookie rifiuta i principal senza sessione (piano 029).
+            await http.SignOutAsync(PanelAuthentication.Scheme).ConfigureAwait(false);
+            return Results.StatusCode(StatusCodes.Status401Unauthorized);
+        }
+
+        await operators.RecordLogoutAsync(operatorId, sessionId, cancellationToken).ConfigureAwait(false);
         await http.SignOutAsync(PanelAuthentication.Scheme).ConfigureAwait(false);
-        http.RequestServices.GetService<IPanelConnectionRegistry>()?.CloseOperator(operatorId);
+
+        // Chiude solo le connessioni hub di questo dispositivo, non quelle dello stesso operatore altrove.
+        http.RequestServices.GetService<IPanelConnectionRegistry>()?.CloseSession(sessionId);
         return Results.NoContent();
     }
 

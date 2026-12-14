@@ -186,16 +186,33 @@ public sealed class OperatorService
         op.UpdatedAt = now;
 
         var inactivityMinutes = Math.Max(1, await _settings.GetIntAsync(SettingKeys.PanelInactivityMinutes, cancellationToken).ConfigureAwait(false));
+
+        // Piano 029, par. 5.2: pulizia delle sessioni scadute dell'operatore e nuova sessione registrata,
+        // salvata insieme all'audit del login.
+        var expiredBefore = now.AddMinutes(-inactivityMinutes);
+        await _db.PanelSessions
+            .Where(s => s.OperatorId == op.Id && s.LastSeenAt <= expiredBefore)
+            .ExecuteDeleteAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var session = new PanelSession
+        {
+            Id = Guid.CreateVersion7(now),
+            OperatorId = op.Id,
+            CreatedAt = now,
+            LastSeenAt = now,
+        };
+        _db.PanelSessions.Add(session);
+
         await _audit.WriteAsync(
             Actor.Operator(op.Id),
             AuditActions.OperatorLoginSucceeded,
             "Operator",
             op.Id.ToString("D"),
-            new { remoteIp },
+            new { remoteIp, sessionId = session.Id },
             cancellationToken).ConfigureAwait(false);
         PanelAuthLog.LoginSucceeded(_logger, op.Id, op.Name, op.Role, remoteIp);
 
-        return LoginAttemptResult.Succeeded(op, inactivityMinutes);
+        return LoginAttemptResult.Succeeded(op, inactivityMinutes, session.Id);
     }
 
     /// <summary>Crea un nuovo operatore (da pannello Admin o da CLI).</summary>
@@ -387,6 +404,12 @@ public sealed class OperatorService
             if (rotateStamp)
             {
                 op.SecurityStamp = GenerateSecurityStamp();
+
+                // Piano 029, par. 5.4: la rotazione del timbro cancella anche tutte le sessioni registrate.
+                await _db.PanelSessions
+                    .Where(s => s.OperatorId == op.Id)
+                    .ExecuteDeleteAsync(cancellationToken)
+                    .ConfigureAwait(false);
             }
 
             if (updatedProfile || pinChanged || unlocked)
@@ -490,29 +513,45 @@ public sealed class OperatorService
         op.SecurityStamp = GenerateSecurityStamp();
         op.UpdatedAt = now;
 
-        await _audit.WriteAsync(
-            actor,
-            AuditActions.OperatorPinChanged,
-            "Operator",
-            op.Id.ToString("D"),
-            new { name = op.Name, via },
-            cancellationToken).ConfigureAwait(false);
+        // Piano 029, par. 5.4: timbro ruotato e sessioni registrate cancellate nella stessa transazione.
+        var tx = await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using (tx.ConfigureAwait(false))
+        {
+            await _db.PanelSessions
+                .Where(s => s.OperatorId == op.Id)
+                .ExecuteDeleteAsync(cancellationToken)
+                .ConfigureAwait(false);
+            await _audit.WriteAsync(
+                actor,
+                AuditActions.OperatorPinChanged,
+                "Operator",
+                op.Id.ToString("D"),
+                new { name = op.Name, via },
+                cancellationToken).ConfigureAwait(false);
+            await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         PanelAuthLog.OperatorPinChanged(_logger, op.Id, via);
 
         return OperatorMutationResult.Ok(ToView(op, now));
     }
 
-    /// <summary>Registra il logout esplicito dell'operatore nel registro audit.</summary>
-    public async Task RecordLogoutAsync(Guid operatorId, CancellationToken cancellationToken = default)
+    /// <summary>Logout esplicito (piano 029, par. 5.4): cancella la sessione registrata di questo dispositivo
+    /// e scrive l'audit <c>OperatorLogout</c> con l'id di sessione (mai il valore del cookie).</summary>
+    public async Task RecordLogoutAsync(Guid operatorId, Guid sessionId, CancellationToken cancellationToken = default)
     {
+        await _db.PanelSessions
+            .Where(s => s.Id == sessionId && s.OperatorId == operatorId)
+            .ExecuteDeleteAsync(cancellationToken)
+            .ConfigureAwait(false);
         await _audit.WriteAsync(
             Actor.Operator(operatorId),
             AuditActions.OperatorLogout,
             "Operator",
             operatorId.ToString("D"),
-            details: null,
+            new { sessionId },
             cancellationToken).ConfigureAwait(false);
-        PanelAuthLog.Logout(_logger, operatorId);
+        PanelAuthLog.Logout(_logger, operatorId, sessionId);
     }
 
     public static bool TryParseRole(string? raw, out OperatorRole role)
@@ -622,16 +661,17 @@ public sealed record LoginAttemptResult(
     LoginAttemptStatus Status,
     Operator? Operator,
     int InactivityMinutes,
-    int RetryAfterSeconds)
+    int RetryAfterSeconds,
+    Guid? SessionId)
 {
-    public static LoginAttemptResult Succeeded(Operator op, int inactivityMinutes)
-        => new(LoginAttemptStatus.Succeeded, op, inactivityMinutes, 0);
+    public static LoginAttemptResult Succeeded(Operator op, int inactivityMinutes, Guid sessionId)
+        => new(LoginAttemptStatus.Succeeded, op, inactivityMinutes, 0, sessionId);
 
     public static LoginAttemptResult InvalidCredentials()
-        => new(LoginAttemptStatus.InvalidCredentials, null, 0, 0);
+        => new(LoginAttemptStatus.InvalidCredentials, null, 0, 0, null);
 
     public static LoginAttemptResult LockedOut(int retryAfterSeconds)
-        => new(LoginAttemptStatus.LockedOut, null, 0, retryAfterSeconds);
+        => new(LoginAttemptStatus.LockedOut, null, 0, retryAfterSeconds, null);
 }
 
 public enum OperatorMutationStatus

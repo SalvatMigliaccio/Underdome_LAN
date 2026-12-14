@@ -193,6 +193,9 @@ public sealed class QaPanelStationsHubTests
         using var _1 = http1;
         await using var panel1 = await FakePanelClient.ConnectAsync(factory, cookie1);
 
+        // Piano 029, par. 5.6: StartAsync termina all'handshake, prima di OnConnectedAsync (Register) sul server.
+        await PanelAuthTestHost.WaitForPanelConnectionsAsync(factory, c => c.Any(x => x.OperatorId == op1.Id));
+
         using (var logoutRes = await http1.SendAsync(FakePanelClient.PostWithCsrf("/api/auth/logout", csrf1), Ct))
         {
             Assert.Equal(HttpStatusCode.NoContent, logoutRes.StatusCode);
@@ -205,6 +208,9 @@ public sealed class QaPanelStationsHubTests
         var (http2, _, cookie2) = await FakePanelClient.LoginAsync(factory, op2.Id, "234567");
         using var _2 = http2;
         await using var panel2 = await FakePanelClient.ConnectAsync(factory, cookie2);
+
+        // Esattamente una connessione registrata, di op2: quella di op1 deve essere gia' stata rimossa.
+        await PanelAuthTestHost.WaitForPanelConnectionsAsync(factory, c => c.Count == 1 && c[0].OperatorId == op2.Id);
 
         using (var scope = factory.Services.CreateScope())
         {

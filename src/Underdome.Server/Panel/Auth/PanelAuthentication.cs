@@ -26,6 +26,9 @@ public static class PanelAuthentication
     public const string OperatorRoleClaim = "operator_role";
     public const string SecurityStampClaim = "security_stamp";
 
+    /// <summary>Claim con l'id della riga <c>PanelSessions</c> (piano 029, par. 5.2): non e' una credenziale.</summary>
+    public const string SessionIdClaim = "panel_session_id";
+
     public const string ProductionCookieName = "__Host-underdome.panel";
     public const string DevelopmentCookieName = "underdome.panel";
 
@@ -40,9 +43,14 @@ public static class PanelAuthentication
     public const string LastActivityUtcItem = "last_activity_utc";
 
     /// <summary>Costruisce il <see cref="ClaimsPrincipal"/> per l'operatore autenticato (mai PIN o hash).</summary>
-    public static ClaimsPrincipal CreatePrincipal(Operator op)
+    public static ClaimsPrincipal CreatePrincipal(Operator op, Guid sessionId)
     {
         ArgumentNullException.ThrowIfNull(op);
+        if (sessionId == Guid.Empty)
+        {
+            throw new ArgumentException("SC-14: id di sessione del pannello mancante.", nameof(sessionId));
+        }
+
         var idString = op.Id.ToString("D", CultureInfo.InvariantCulture);
         Claim[] claims =
         [
@@ -51,6 +59,7 @@ public static class PanelAuthentication
             new(OperatorNameClaim, op.Name),
             new(OperatorRoleClaim, op.Role.ToString()),
             new(SecurityStampClaim, op.SecurityStamp),
+            new(SessionIdClaim, sessionId.ToString("D", CultureInfo.InvariantCulture)),
         ];
 
         var identity = new ClaimsIdentity(claims, Scheme, OperatorNameClaim, OperatorRoleClaim);
@@ -79,6 +88,38 @@ public static class PanelAuthentication
         return Guid.TryParse(raw, CultureInfo.InvariantCulture, out operatorId) && operatorId != Guid.Empty;
     }
 
+    /// <summary>Prova a leggere l'id della sessione del pannello dai claim (piano 029).</summary>
+    public static bool TryGetSessionId(ClaimsPrincipal? user, out Guid sessionId)
+    {
+        var raw = user?.FindFirst(SessionIdClaim)?.Value;
+        return Guid.TryParse(raw, CultureInfo.InvariantCulture, out sessionId) && sessionId != Guid.Empty;
+    }
+
+    /// <summary>Vero se la richiesta non e' interattiva e quindi non deve rinnovare la sessione (piano 016 par. 5.3,
+    /// piano 029 par. 5.3): header <c>X-Underdome-Background: 1</c>, <c>GET /api/media/*</c> o qualunque richiesta
+    /// verso <c>/hubs/panel</c> (negoziazione, upgrade WebSocket, SSE, long polling: i browser non possono
+    /// aggiungere header personalizzati all'upgrade WebSocket, quindi la regola e' sul percorso).</summary>
+    public static bool IsNonInteractiveRequest(HttpRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var isBackground = string.Equals(
+            request.Headers[BackgroundHeaderName].ToString().Trim(),
+            "1",
+            StringComparison.Ordinal);
+        if (isBackground)
+        {
+            return true;
+        }
+
+        if (HttpMethods.IsGet(request.Method)
+            && request.Path.StartsWithSegments("/api/media", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return request.Path.StartsWithSegments(PanelHub.HubPath, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Id dell'operatore autenticato: viene solo dal cookie validato, mai dal corpo della richiesta.</summary>
     public static Guid GetOperatorId(ClaimsPrincipal? user)
         => TryGetOperatorId(user, out var id)
@@ -89,8 +130,8 @@ public static class PanelAuthentication
     public static Actor GetOperatorActor(ClaimsPrincipal? user)
         => Actor.Operator(GetOperatorId(user));
 
-    /// <summary>Valida inattivita', stato abilitato e <c>SecurityStamp</c> dell'operatore a ogni richiesta;
-    /// rinnova la scadenza scorrevole solo per le richieste interattive (non <c>X-Underdome-Background: 1</c>).</summary>
+    /// <summary>Valida sessione registrata, inattivita', stato abilitato e <c>SecurityStamp</c> dell'operatore a ogni
+    /// richiesta; rinnova la scadenza scorrevole e <c>LastSeenAt</c> solo per le richieste interattive (piano 029).</summary>
     internal static async Task ValidatePrincipalAsync(CookieValidatePrincipalContext context)
     {
         var services = context.HttpContext.RequestServices;
@@ -111,27 +152,39 @@ public static class PanelAuthentication
             return;
         }
 
+        if (!TryGetSessionId(context.Principal, out var sessionId))
+        {
+            await RejectAsync(context, logger, operatorId, "session-missing").ConfigureAwait(false);
+            return;
+        }
+
         var now = time.GetUtcNow();
         var settings = services.GetRequiredService<ISettingsStore>();
         var inactivityMinutes = Math.Max(1, await settings.GetIntAsync(SettingKeys.PanelInactivityMinutes, ct).ConfigureAwait(false));
+        var inactivityWindow = TimeSpan.FromMinutes(inactivityMinutes);
 
         var lastActivity = ReadLastActivity(context.Properties);
-        if (lastActivity is null || (now - lastActivity.Value) >= TimeSpan.FromMinutes(inactivityMinutes))
+        if (lastActivity is null || (now - lastActivity.Value) >= inactivityWindow)
         {
             await RejectAsync(context, logger, operatorId, "inactivity-expired").ConfigureAwait(false);
             return;
         }
 
+        // Una sola query: sessione registrata + stato dell'operatore (piano 029, par. 5.3).
         var db = services.GetRequiredService<UnderdomeDbContext>();
-        var current = await db.Operators.AsNoTracking()
-            .Where(o => o.Id == operatorId)
-            .Select(o => new { o.IsEnabled, o.SecurityStamp })
+        var current = await db.PanelSessions.AsNoTracking()
+            .Where(s => s.Id == sessionId && s.OperatorId == operatorId)
+            .Join(
+                db.Operators.AsNoTracking(),
+                s => s.OperatorId,
+                o => o.Id,
+                (s, o) => new { s.LastSeenAt, o.IsEnabled, o.SecurityStamp })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
         if (current is null)
         {
-            await RejectAsync(context, logger, operatorId, "operator-not-found").ConfigureAwait(false);
+            await RejectAsync(context, logger, operatorId, "session-revoked").ConfigureAwait(false);
             return;
         }
 
@@ -147,19 +200,23 @@ public static class PanelAuthentication
             return;
         }
 
-        var isBackground = string.Equals(
-            context.HttpContext.Request.Headers[BackgroundHeaderName].ToString().Trim(),
-            "1",
-            StringComparison.Ordinal);
-        var isImmutableMediaGet = HttpMethods.IsGet(context.HttpContext.Request.Method)
-            && context.HttpContext.Request.Path.StartsWithSegments("/api/media", StringComparison.OrdinalIgnoreCase);
-        if (!isBackground && !isImmutableMediaGet)
+        // Il server non si fida solo del cookie: scadenza autoritativa da LastSeenAt.
+        if ((now - current.LastSeenAt) >= inactivityWindow)
+        {
+            await RejectAsync(context, logger, operatorId, "inactivity-expired").ConfigureAwait(false);
+            return;
+        }
+
+        if (!IsNonInteractiveRequest(context.HttpContext.Request))
         {
             context.Properties.IssuedUtc = now;
-            context.Properties.ExpiresUtc = now.AddMinutes(inactivityMinutes);
+            context.Properties.ExpiresUtc = now.Add(inactivityWindow);
             context.Properties.Items[LastActivityUtcItem] = now.UtcTicks.ToString(CultureInfo.InvariantCulture);
             context.ShouldRenew = true;
-            services.GetService<IPanelConnectionRegistry>()?.RecordActivity(operatorId, now);
+            await db.PanelSessions
+                .Where(s => s.Id == sessionId && s.LastSeenAt < now)
+                .ExecuteUpdateAsync(set => set.SetProperty(s => s.LastSeenAt, now), ct)
+                .ConfigureAwait(false);
         }
     }
 

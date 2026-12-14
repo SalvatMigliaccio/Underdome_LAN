@@ -40,8 +40,8 @@ internal static partial class PanelAuthLog
     public static partial void LoginBlockedByLockout(ILogger logger, Guid operatorId, string? remoteIp, int retryAfterSeconds);
 
     [LoggerMessage(EventId = 1408, EventName = "PanelLogout", Level = LogLevel.Information,
-        Message = "Disconnessione operatore {OperatorId}.")]
-    public static partial void Logout(ILogger logger, Guid operatorId);
+        Message = "Disconnessione operatore {OperatorId} (sessione {PanelSessionId} cancellata).")]
+    public static partial void Logout(ILogger logger, Guid operatorId, Guid panelSessionId);
 
     [LoggerMessage(EventId = 1409, EventName = "PanelCsrfRejected", Level = LogLevel.Warning,
         Message = "SC-14: richiesta {Method} {Path} rifiutata per verifica CSRF ({Reason}).")]

@@ -635,7 +635,7 @@ public sealed class QaPanelAuthTests
         var hashB64 = hashParts[3];
 
         // Verifica che i claim non contengano mai PIN, hash, sale o pepper.
-        var principal = PanelAuthentication.CreatePrincipal(entity);
+        var principal = PanelAuthentication.CreatePrincipal(entity, Guid.CreateVersion7(TestData.T0));
         var claimsDump = string.Join('\n', principal.Claims.Select(c => $"{c.Type}={c.Value}"));
         Assert.DoesNotContain(pin, claimsDump, StringComparison.Ordinal);
         Assert.DoesNotContain(entity.PinHash, claimsDump, StringComparison.Ordinal);

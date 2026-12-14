@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Underdome.Domain.Stations;
 using Underdome.Server.Panel.Auth;
+using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
 using Underdome.Server.Tests.Support;
@@ -114,4 +115,35 @@ internal static class PanelAuthTestHost
 
     public static async Task<List<AuditEntry>> GetAllAuditAsync(UnderdomeServerFactory factory)
         => await WithDbAsync(factory, db => db.AuditEntries.AsNoTracking().OrderBy(a => a.OccurredAt).ToListAsync()).ConfigureAwait(false);
+
+    /// <summary>Attende (polling ogni 25 ms, timeout predefinito 5 s) che lo snapshot di
+    /// <see cref="IPanelConnectionRegistry"/> soddisfi la condizione (piano 029, par. 5.6): l'handshake SignalR
+    /// termina lato client prima che il server esegua <c>OnConnectedAsync</c> (registrazione) o
+    /// <c>OnDisconnectedAsync</c> (rimozione).</summary>
+    public static async Task<IReadOnlyList<PanelConnection>> WaitForPanelConnectionsAsync(
+        UnderdomeServerFactory factory,
+        Func<IReadOnlyList<PanelConnection>, bool> predicate,
+        TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(predicate);
+        var registry = factory.Services.GetRequiredService<IPanelConnectionRegistry>();
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
+        while (true)
+        {
+            var snapshot = registry.Snapshot();
+            if (predicate(snapshot))
+            {
+                return snapshot;
+            }
+
+            if (DateTime.UtcNow >= deadline)
+            {
+                var observed = string.Join(", ", snapshot.Select(c => $"{c.ConnectionId}:{c.OperatorId:D}:{c.SessionId:D}"));
+                throw new TimeoutException($"Stato atteso delle connessioni /hubs/panel non raggiunto (osservate {snapshot.Count}: [{observed}]).");
+            }
+
+            await Task.Delay(25, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        }
+    }
 }

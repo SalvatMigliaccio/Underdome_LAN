@@ -32,15 +32,29 @@ public sealed class PanelHub : Hub<IPanelClient>
     public override async Task OnConnectedAsync()
     {
         var operatorId = PanelAuthentication.GetOperatorId(Context.User);
+        if (!PanelAuthentication.TryGetSessionId(Context.User, out var sessionId))
+        {
+            // Piano 029: senza sessione registrata la connessione non e' ammessa.
+            PanelLog.ConnectionRevoked(_logger, operatorId, Context.ConnectionId, "session-missing");
+            Context.Abort();
+            return;
+        }
+
         var stamp = Context.User?.FindFirst(PanelAuthentication.SecurityStampClaim)?.Value ?? string.Empty;
         var now = _time.GetUtcNow();
 
-        _connections.Register(new PanelConnection(
+        var registered = _connections.Register(new PanelConnection(
             ConnectionId: Context.ConnectionId,
             OperatorId: operatorId,
+            SessionId: sessionId,
             SecurityStamp: stamp,
             Context: Context,
             ConnectedAt: now));
+        if (!registered)
+        {
+            PanelLog.ConnectionRevoked(_logger, operatorId, Context.ConnectionId, "session-revoked");
+            return;
+        }
 
         PanelLog.PanelConnected(_logger, operatorId, Context.ConnectionId);
         await base.OnConnectedAsync().ConfigureAwait(false);

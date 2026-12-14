@@ -41,6 +41,8 @@ public sealed class UnderdomeDbContext : DbContext
 
     public DbSet<Operator> Operators => Set<Operator>();
 
+    public DbSet<PanelSession> PanelSessions => Set<PanelSession>();
+
     public DbSet<MediaFile> MediaFiles => Set<MediaFile>();
 
     public DbSet<CatalogItem> CatalogItems => Set<CatalogItem>();

@@ -169,6 +169,7 @@ public sealed class PanelHubRealtimeTests
         using var _ = http;
 
         await using var panel = await FakePanelClient.ConnectAsync(factory, cookie);
+        await PanelAuthTestHost.WaitForPanelConnectionsAsync(factory, c => c.Count == 1 && c[0].OperatorId == op.Id);
 
         // Disabilita l'operatore in DB e chiama il revalidator.
         using (var scope = factory.Services.CreateScope())

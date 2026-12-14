@@ -21,6 +21,9 @@
 .PARAMETER FakeAgents
   Numeri di postazione (1..99, senza duplicati) per cui avviare finestre interattive di
   tools/Underdome.FakeAgent con cache token DPAPI CurrentUser in %LOCALAPPDATA%\Underdome\FakeAgent.Dev.
+  Il FakeAgent viene compilato una sola volta (dotnet build) e le finestre usano --no-build.
+  Con -WhatIf stampa il comando pronto per ogni postazione; se il token manca, al posto del
+  codice di registrazione mostra un segnaposto (nessuna richiesta di rete, nessun Read-Host).
 .PARAMETER EnsureAdmin
   Verifica con 'admin operators' che esista almeno un operatore Admin attivo; se manca, chiede
   nome e PIN in modo nascosto (-AsSecureString) e lo passa solo su stdin (--pin-stdin).
@@ -90,6 +93,42 @@ function Format-SingleQuotedArgument {
     param([Parameter(Mandatory)][string]$Value)
 
     "'" + ($Value -replace "'", "''") + "'"
+}
+
+function Get-FakeAgentCommand {
+    <#
+    .SYNOPSIS
+      Compone il comando del FakeAgent per una finestra PowerShell (sempre con --no-build: la
+      compilazione unica avviene prima di aprire le finestre).
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$ServerUrl,
+        [Parameter(Mandatory)][string]$Mac,
+        [Parameter(Mandatory)][string]$TokenFile,
+        [AllowNull()][AllowEmptyString()][string]$EnrollmentCode,
+        [switch]$NoAutoCleanup
+    )
+
+    $parts = [System.Collections.Generic.List[string]]::new()
+    foreach ($part in @(
+            'dotnet', 'run', '--project', 'tools/Underdome.FakeAgent', '--no-build', '--',
+            '--server', (Format-SingleQuotedArgument -Value $ServerUrl),
+            '--mac', (Format-SingleQuotedArgument -Value $Mac),
+            '--trust-dev-certificate',
+            '--token-file', (Format-SingleQuotedArgument -Value $TokenFile)
+        )) {
+        $parts.Add($part)
+    }
+    if (-not [string]::IsNullOrEmpty($EnrollmentCode)) {
+        $parts.Add('--code')
+        $parts.Add((Format-SingleQuotedArgument -Value $EnrollmentCode))
+    }
+    if ($NoAutoCleanup) {
+        $parts.Add('--no-auto-cleanup')
+    }
+    $parts -join ' '
 }
 
 function Wait-ServerHealth {
@@ -299,6 +338,8 @@ $serverUrl = Get-DevServerUrl -RepoRoot $root
 $panelUrl = Get-DevPanelUrl -RepoRoot $root
 $pwshPath = (Get-Process -Id $PID).Path
 $started = [System.Collections.Generic.List[string]]::new()
+$fakeAgentProject = 'tools/Underdome.FakeAgent'
+$enrollmentCodePlaceholder = '<CODICE>'
 $reloadPath = '$env:PATH = [Environment]::GetEnvironmentVariable(''Path'',''Machine'') + '';'' + [Environment]::GetEnvironmentVariable(''Path'',''User'')'
 
 foreach ($name in $selected) {
@@ -326,52 +367,64 @@ if ($FakeAgents.Count -gt 0) {
     $localAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
     $tokenDir = Join-Path -Path (Join-Path -Path $localAppData -ChildPath 'Underdome') -ChildPath 'FakeAgent.Dev'
 
+    # Una sola compilazione del FakeAgent, dopo che il server è pronto (quindi Contracts/Domain
+    # sono già compilati da dotnet watch): le finestre poi usano --no-build, così più postazioni
+    # non compilano lo stesso progetto in contemporanea su obj/ e bin/ (piano 028, rischio 3).
+    if ($PSCmdlet.ShouldProcess($fakeAgentProject, 'Compilazione unica del FakeAgent (dotnet build)')) {
+        Push-Location -LiteralPath $root
+        try {
+            Invoke-Native -Step "dotnet build $fakeAgentProject" -ScriptBlock {
+                dotnet build $fakeAgentProject --nologo --verbosity quiet
+            }
+        }
+        finally {
+            Pop-Location
+        }
+    }
+
     foreach ($stationNumber in $FakeAgents) {
         $label = "FakeAgent PC $stationNumber"
         $tokenFile = Join-Path -Path $tokenDir -ChildPath "station-$stationNumber.dpapi"
         $mac = '02-00-00-00-00-{0:D2}' -f $stationNumber
+        $hasToken = Test-Path -LiteralPath $tokenFile
 
-        if ($PSCmdlet.ShouldProcess($label, 'Avvio in una nuova finestra PowerShell')) {
-            $enrollmentCode = $null
-            if (-not (Test-Path -LiteralPath $tokenFile)) {
-                $codeResult = Invoke-ServerAdminCli -RepoRoot $root -AdminArguments @('enrollment-code', '--station', "$stationNumber")
-                if ($codeResult.ExitCode -eq 5) {
-                    throw "Per registrare per la prima volta la postazione $stationNumber (file '$tokenFile' assente) avvia PowerShell come Amministratore (D-29). Dal secondo avvio il token DPAPI locale viene riutilizzato senza elevazione."
+        if (-not $PSCmdlet.ShouldProcess($label, 'Avvio in una nuova finestra PowerShell')) {
+            if ($WhatIfPreference) {
+                # Con -WhatIf mostra il comando pronto (par. 5.1) senza rete né console: se il token
+                # DPAPI manca, il codice monouso non viene generato e resta un segnaposto.
+                $codeForDisplay = if ($hasToken) { $null } else { $enrollmentCodePlaceholder }
+                $previewCmd = Get-FakeAgentCommand -ServerUrl $serverUrl -Mac $mac -TokenFile $tokenFile `
+                    -EnrollmentCode $codeForDisplay -NoAutoCleanup:$NoAutoCleanup
+                if (-not $hasToken) {
+                    Write-Host "  [$label] token assente: genera il codice con 'dotnet run --project src/Underdome.Server --no-build -- admin enrollment-code --station $stationNumber' (PowerShell come Amministratore, D-29)." -ForegroundColor DarkYellow
                 }
-                if ($codeResult.ExitCode -ne 0) {
-                    throw "Impossibile generare il codice di registrazione per la postazione $stationNumber (codice $($codeResult.ExitCode)): $($codeResult.StdErr.Trim())"
-                }
-                if ($codeResult.StdOut -match 'codice di registrazione\s+([A-Za-z0-9-]+)') {
-                    $enrollmentCode = $Matches[1]
-                }
-                else {
-                    throw "Output inatteso da 'admin enrollment-code' per la postazione $stationNumber."
-                }
+                Write-Host "  [$label] comando: $previewCmd" -ForegroundColor DarkCyan
             }
-
-            $fakeAgentParts = [System.Collections.Generic.List[string]]::new()
-            foreach ($part in @(
-                    'dotnet', 'run', '--project', 'tools/Underdome.FakeAgent', '--',
-                    '--server', (Format-SingleQuotedArgument -Value $serverUrl),
-                    '--mac', (Format-SingleQuotedArgument -Value $mac),
-                    '--trust-dev-certificate',
-                    '--token-file', (Format-SingleQuotedArgument -Value $tokenFile)
-                )) {
-                $fakeAgentParts.Add($part)
-            }
-            if ($null -ne $enrollmentCode) {
-                $fakeAgentParts.Add('--code')
-                $fakeAgentParts.Add((Format-SingleQuotedArgument -Value $enrollmentCode))
-            }
-            if ($NoAutoCleanup) {
-                $fakeAgentParts.Add('--no-auto-cleanup')
-            }
-
-            $fakeAgentCmd = $fakeAgentParts -join ' '
-            $windowCommand = "$reloadPath; `$Host.UI.RawUI.WindowTitle = 'Underdome dev - $label'; $fakeAgentCmd"
-            Start-Process -FilePath $pwshPath -WorkingDirectory $root -ArgumentList @('-NoExit', '-Command', $windowCommand)
-            $started.Add($label)
+            continue
         }
+
+        $enrollmentCode = $null
+        if (-not $hasToken) {
+            $codeResult = Invoke-ServerAdminCli -RepoRoot $root -AdminArguments @('enrollment-code', '--station', "$stationNumber")
+            if ($codeResult.ExitCode -eq 5) {
+                throw "Per registrare per la prima volta la postazione $stationNumber (file '$tokenFile' assente) avvia PowerShell come Amministratore (D-29). Dal secondo avvio il token DPAPI locale viene riutilizzato senza elevazione."
+            }
+            if ($codeResult.ExitCode -ne 0) {
+                throw "Impossibile generare il codice di registrazione per la postazione $stationNumber (codice $($codeResult.ExitCode)): $($codeResult.StdErr.Trim())"
+            }
+            if ($codeResult.StdOut -match 'codice di registrazione\s+([A-Za-z0-9-]+)') {
+                $enrollmentCode = $Matches[1]
+            }
+            else {
+                throw "Output inatteso da 'admin enrollment-code' per la postazione $stationNumber."
+            }
+        }
+
+        $fakeAgentCmd = Get-FakeAgentCommand -ServerUrl $serverUrl -Mac $mac -TokenFile $tokenFile `
+            -EnrollmentCode $enrollmentCode -NoAutoCleanup:$NoAutoCleanup
+        $windowCommand = "$reloadPath; `$Host.UI.RawUI.WindowTitle = 'Underdome dev - $label'; $fakeAgentCmd"
+        Start-Process -FilePath $pwshPath -WorkingDirectory $root -ArgumentList @('-NoExit', '-Command', $windowCommand)
+        $started.Add($label)
     }
 }
 
