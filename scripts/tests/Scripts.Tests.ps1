@@ -200,6 +200,159 @@ Describe 'D-03 dev.ps1' {
     }
 }
 
+Describe 'Piano 028 dev.ps1 -Only PanelTest, -FakeAgents, -EnsureAdmin (D-03, NF-09, SC-14)' {
+    # Verifica qa-engineer del piano 028. Tutti i processi, le richieste di rete e le letture da
+    # console sono simulati con Mock: nessuna finestra, nessun server, nessun Read-Host reale.
+    BeforeAll {
+        # common.ps1 serve solo perche' Mock trovi Assert-Tool (dev.ps1 lo ricarica nel proprio ambito).
+        . (Join-Path (Get-TestScriptsFolder) 'common.ps1')
+        $script:devScript = Join-Path (Get-TestScriptsFolder) 'dev.ps1'
+        $script:devContent = Get-Content -LiteralPath $script:devScript -Raw
+        $script:devAst = Get-TestScriptAst -Path $script:devScript
+        $repoRoot = Split-Path -Parent (Get-TestScriptsFolder)
+        $settingsPath = Join-Path $repoRoot 'src/Underdome.Server/appsettings.Development.json'
+        $script:devServerUrl = ([string](Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).Kestrel.Endpoints.Https.Url).TrimEnd('/')
+    }
+
+    BeforeEach {
+        Mock Start-Process {}
+        Mock Write-Host {}
+        Mock Read-Host { throw 'Read-Host non deve essere chiamato in questo test.' }
+        Mock Invoke-WebRequest { throw 'Invoke-WebRequest non deve essere chiamato in questo test.' }
+        Mock Start-Sleep {}
+    }
+
+    Context 'criterio 1: -WhatIf non avvia processi, non usa la rete e non legge da console' {
+        It 'dev.ps1 <Arguments> -WhatIf completa senza errori' -ForEach @(
+            @{ Arguments = '(nessun parametro)'; Splat = @{} }
+            @{ Arguments = '-Only PanelTest'; Splat = @{ Only = 'PanelTest' } }
+            @{ Arguments = '-Only PanelTest -FakeAgents 1,2,7'; Splat = @{ Only = 'PanelTest'; FakeAgents = @(1, 2, 7) } }
+            @{ Arguments = '-Only PanelTest -FakeAgents 1,7 -EnsureAdmin -NoAutoCleanup'; Splat = @{ Only = 'PanelTest'; FakeAgents = @(1, 7); EnsureAdmin = $true; NoAutoCleanup = $true } }
+        ) {
+            $splat = $Splat
+            { & $script:devScript @splat -WhatIf } | Should -Not -Throw
+            Should -Invoke Start-Process -Times 0 -Exactly
+            Should -Invoke Read-Host -Times 0 -Exactly
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        }
+    }
+
+    Context 'validazione di -FakeAgents' {
+        It 'rifiuta numeri di postazione duplicati' {
+            { & $script:devScript -Only PanelTest -FakeAgents 1, 2, 1 -WhatIf } |
+                Should -Throw -ExpectedMessage '*duplicati*1*'
+            Should -Invoke Start-Process -Times 0 -Exactly
+        }
+
+        It 'rifiuta numeri fuori da 1..99 (<_>)' -ForEach @(0, 100) {
+            { & $script:devScript -Only PanelTest -FakeAgents $_ -WhatIf } | Should -Throw
+            Should -Invoke Start-Process -Times 0 -Exactly
+        }
+    }
+
+    Context 'avvio simulato (Start-Process e rete con Mock)' {
+        It '-Only PanelTest -EnsureAdmin:$false avvia solo server e pannello, senza client-ui né CLI admin' {
+            & $script:devScript -Only PanelTest -EnsureAdmin:$false
+            Should -Invoke Start-Process -Times 2 -Exactly
+            Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match 'dotnet watch --project src/Underdome.Server run' }
+            Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match '@underdome/panel' }
+            Should -Invoke Start-Process -Times 0 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match '@underdome/client-ui' }
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+            Should -Invoke Read-Host -Times 0 -Exactly
+        }
+
+        It 'con token DPAPI già presente avvia FakeAgent con --token-file, senza --code né codice di registrazione' {
+            # Pester 6 non ricade sul cmdlet vero: Test-Path risponde sempre $true (i file reali controllati,
+            # configurazione e node_modules, esistono) e i prerequisiti si saltano (lo shim npm.ps1 usa Test-Path).
+            Mock Test-Path { $true }
+            Mock Assert-Tool {}
+            Mock Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200 } }
+
+            & $script:devScript -Only Panel -FakeAgents 3 -NoAutoCleanup
+
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter {
+                [string]$Uri -eq "$script:devServerUrl/health" -and $SkipCertificateCheck
+            }
+            Should -Invoke Start-Process -Times 2 -Exactly
+            Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+                $joined = $ArgumentList -join ' '
+                $joined -match "Underdome dev - FakeAgent PC 3" -and
+                $joined -match 'dotnet run --project tools/Underdome\.FakeAgent --' -and
+                $joined -match [regex]::Escape("--server '$script:devServerUrl'") -and
+                $joined -match "--mac '02-00-00-00-00-03'" -and
+                $joined -match '--trust-dev-certificate' -and
+                $joined -match "--token-file '[^']*[\\/]Underdome[\\/]FakeAgent\.Dev[\\/]station-3\.dpapi'" -and
+                $joined -match '--no-auto-cleanup' -and
+                $joined -notmatch '--code'
+            }
+            Should -Invoke Test-Path -Times 1 -Exactly -ParameterFilter { [string]$LiteralPath -like '*station-3.dpapi' }
+            Should -Invoke Read-Host -Times 0 -Exactly
+        }
+
+        It 'se il server non risponde su /health entro il timeout si ferma senza avviare FakeAgent' {
+            Mock Test-Path { $true }
+            Mock Assert-Tool {}
+            Mock Invoke-WebRequest { throw 'connessione rifiutata' }
+
+            { & $script:devScript -Only Panel -FakeAgents 4 -HealthTimeoutSeconds 5 } |
+                Should -Throw -ExpectedMessage '*non ha risposto*/health*dotnet dev-certs https --trust*'
+            Should -Invoke Start-Process -Times 0 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match 'FakeAgent PC 4' }
+        }
+    }
+
+    Context 'criterio 2: nessuna porta, PIN o percorso di prodotto nello script (NF-09)' {
+        It 'legge l URL del server da appsettings.Development.json (Kestrel:Endpoints:Https:Url)' {
+            $script:devContent | Should -Match 'src/Underdome\.Server/appsettings\.Development\.json'
+            $script:devContent | Should -Match '\.Kestrel\.Endpoints\.Https\.Url'
+            $script:devContent | Should -Not -Match 'https?://(localhost|127\.0\.0\.1):\d+' -Because 'l URL del server non va scritto nello script'
+        }
+
+        It 'non contiene PIN letterali (sequenze isolate di 6-8 cifre)' {
+            $script:devContent | Should -Not -Match '(?<![\w-])\d{6,8}(?![\w-])'
+        }
+
+        It 'il token DPAPI sta in LocalApplicationData\Underdome\FakeAgent.Dev, senza percorsi assoluti' {
+            $script:devContent | Should -Match 'LocalApplicationData'
+            $script:devContent | Should -Match "'FakeAgent\.Dev'"
+        }
+    }
+
+    Context 'criterio 3: PIN solo con -AsSecureString e solo su stdin (SC-14)' {
+        It 'ogni Read-Host che chiede un PIN usa -AsSecureString' {
+            $pinPrompts = @($script:devAst.FindAll({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.CommandAst] -and
+                        $node.GetCommandName() -eq 'Read-Host' -and
+                        $node.Extent.Text -match '(?i)PIN'
+                    }, $true))
+            $pinPrompts.Count | Should -BeGreaterOrEqual 2
+            foreach ($prompt in $pinPrompts) {
+                $prompt.Extent.Text | Should -Match '-AsSecureString'
+            }
+        }
+
+        It 'passa il PIN a create-operator con --pin-stdin e mai con --pin sugli argomenti' {
+            Test-AstHasCommand -Ast $script:devAst -CommandName 'Invoke-ServerAdminCli' `
+                -ArgumentsPattern "(?s)'create-operator'.*'--pin-stdin'.*-StdinSecret" | Should -BeTrue
+            $script:devContent | Should -Not -Match '--pin(?!-stdin)\b'
+        }
+
+        It 'il PIN in chiaro va solo su StandardInput, mai in ArgumentList né a video' {
+            $script:devContent | Should -Match '\$process\.StandardInput\.WriteLine\(\$plain\)'
+            $script:devContent | Should -Not -Match 'ArgumentList\.Add\(\$(plain|pin|candidate)'
+            $script:devContent | Should -Not -Match '(?i)Write-(Host|Output|Verbose|Information)[^\r\n]*\$(plain|pinText|pinSecure|candidate)'
+            $script:devContent | Should -Match 'ZeroFreeBSTR'
+        }
+    }
+
+    Context 'regola 6 di CLAUDE.md: dev.ps1 non tocca utenti, registro, criteri o servizi' {
+        It 'non usa cmdlet di sistema' {
+            $script:devContent | Should -Not -Match '(?i)\b(New-LocalUser|Set-LocalUser|Add-LocalGroupMember|New-Service|Set-Service|Set-ItemProperty|New-ItemProperty|Set-ExecutionPolicy)\b'
+            $script:devContent | Should -Not -Match '(?i)HKLM:|HKCU:|\breg(\.exe)?\s+add\b|-Verb\s+RunAs'
+        }
+    }
+}
+
 Describe 'NF-09 nessuna porta negli script' {
     BeforeAll {
         # Le porte di sviluppo si leggono dai file di configurazione dei progetti (piani 001 e 003),

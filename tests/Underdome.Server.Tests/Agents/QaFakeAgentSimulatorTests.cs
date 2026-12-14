@@ -7,8 +7,11 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Underdome.Contracts.Agents;
 using Underdome.Contracts.Stations;
+using Underdome.Domain.Sessions;
+using Underdome.Server.Agents;
 using Underdome.Server.Panel.Auth;
 using Underdome.Server.Persistence.Entities;
 using Underdome.Server.Tests.Panel;
@@ -255,8 +258,8 @@ public sealed class QaFakeAgentSimulatorTests
         var enrolled = await FakeAgent.EnrollAsync(factory, 1);
 
         // Crea 2 giochi nel catalogo prima dell'avvio dell'agente
-        var fortniteId = await CreateCatalogGameAsync(panelHttp, csrf, "Fortnite", "Epic", FortniteMatchers, enrolled.StationId, ct);
-        var valorantId = await CreateCatalogGameAsync(panelHttp, csrf, "Valorant", "Riot", ValorantMatchers, enrolled.StationId, ct);
+        var fortniteId = await CreateCatalogGameAsync(panelHttp, csrf, "Fortnite", "Epic", "com.epicgames.launcher://apps/Fortnite?action=launch", FortniteMatchers, enrolled.StationId, ct);
+        var valorantId = await CreateCatalogGameAsync(panelHttp, csrf, "Valorant", "Riot", "riotclient://launch-product=valorant", ValorantMatchers, enrolled.StationId, ct);
 
         await using var harness = CreateStationHarness(factory, enrolled.Token, time, autoCleanup: true);
         await harness.Station.StartAsync(ct);
@@ -395,6 +398,224 @@ public sealed class QaFakeAgentSimulatorTests
         Assert.DoesNotContain(enrolled.Token, text, StringComparison.Ordinal);
     }
 
+    [Fact]
+    [Trait("Req", "AG-03")]
+    [Trait("Req", "AG-04")]
+    [Trait("Req", "PN-01")]
+    [Trait("Req", "PN-03")]
+    public async Task SimulatedStation_ServerCommands_ReplySucceededAndHeartbeatCarriesCurrentStateAndGame()
+    {
+        // Criterio 3 del piano 021: oltre a CommandResult(Succeeded), l'heartbeat deve riportare
+        // lo stato effettivo e il gioco in corso (non il Ready fisso di M2).
+        var time = new TimerTimeProvider(TestData.T0);
+        await using var factory = CreateHost(time);
+        var admin = await PanelAuthTestHost.SeedOperatorAsync(factory, "Max", "123456", OperatorRole.Admin);
+        var (panelHttp, csrf, _) = await FakePanelClient.LoginAsync(factory, admin.Id, "123456");
+        using var _panelHttp = panelHttp;
+        var ct = TestContext.Current.CancellationToken;
+        var tracker = factory.Services.GetRequiredService<StationPresenceTracker>();
+
+        var enrolled = await FakeAgent.EnrollAsync(factory, 6);
+        var fortniteId = await CreateCatalogGameAsync(panelHttp, csrf, "Fortnite", "Epic", "com.epicgames.launcher://apps/Fortnite?action=launch", FortniteMatchers, enrolled.StationId, ct);
+
+        await using var harness = CreateStationHarness(factory, enrolled.Token, time, autoCleanup: true);
+        await harness.Station.StartAsync(ct);
+        AssertHeartbeat(tracker, enrolled.StationId, StationState.Ready, null, null);
+
+        // req -> accept (GrantAccess) -> heartbeat SessionOpen
+        Assert.Empty((await harness.Station.RequestAccessAsync(ct)).Rejected);
+        AssertHeartbeat(tracker, enrolled.StationId, StationState.AccessRequested, null, null);
+        var reqId = await factory.WithDbAsync(db => db.AccessRequests.AsNoTracking()
+            .Where(r => r.StationId == enrolled.StationId && r.Status == AccessRequestStatus.Pending)
+            .Select(r => r.Id)
+            .SingleAsync(ct));
+        Guid sessionId;
+        using (var acceptRes = await SendPanelPostAsync(panelHttp, csrf, $"/api/access-requests/{reqId:D}/accept", null, ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, acceptRes.StatusCode);
+            using var doc = JsonDocument.Parse(await acceptRes.Content.ReadAsStringAsync(ct));
+            sessionId = doc.RootElement.GetProperty("sessionId").GetGuid();
+        }
+
+        await WaitUntilAsync(() => tracker.Get(enrolled.StationId).LastStatus?.State == StationState.SessionOpen, ct);
+        Assert.Equal(sessionId, harness.Station.OpenSessionId);
+
+        // game -> heartbeat InGame con ForegroundApp e RunningCatalogItemId
+        time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Empty((await harness.Station.StartGameAsync(null, ct))!.Rejected);
+        AssertHeartbeat(tracker, enrolled.StationId, StationState.InGame, "Fortnite", fortniteId);
+
+        // CloseApp -> heartbeat senza gioco, stato invariato
+        var closeCmdId = await IssueStationCommandAsync(panelHttp, csrf, enrolled.StationId, "CloseApp", new { catalogItemId = fortniteId }, ct);
+        await WaitForCommandSucceededAsync(factory, closeCmdId, ct);
+        await WaitUntilAsync(() => tracker.Get(enrolled.StationId).LastStatus is { ForegroundApp: null, RunningCatalogItemId: null }, ct);
+        Assert.Equal(StationState.InGame, tracker.Get(enrolled.StationId).LastStatus!.State);
+
+        // Termina dal pannello (EndSession) -> heartbeat Closing; settle (BeginCleanup) -> auto-cleanup -> Ready
+        using (var endRes = await SendPanelPostAsync(panelHttp, csrf, $"/api/sessions/{sessionId:D}/end", null, ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, endRes.StatusCode);
+        }
+
+        await WaitUntilAsync(() => tracker.Get(enrolled.StationId).LastStatus?.State == StationState.Closing, ct);
+
+        using (var settleRes = await SendPanelPostAsync(panelHttp, csrf, $"/api/sessions/{sessionId:D}/settle", new { paid = false }, ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, settleRes.StatusCode);
+        }
+
+        await WaitUntilAsync(() => tracker.Get(enrolled.StationId).LastStatus?.State == StationState.Ready, ct);
+        Assert.Equal(StationState.Ready, harness.Station.State);
+
+        // Tutti i comandi emessi verso la postazione risultano Succeeded (nessun Failed/Expired/pendente).
+        await WaitUntilAsync(async () => await factory.WithDbAsync(db => db.Commands.AsNoTracking()
+            .Where(c => c.StationId == enrolled.StationId)
+            .AllAsync(c => c.Status == CommandStatus.Succeeded, ct)), ct);
+        var commandTypes = await factory.WithDbAsync(db => db.Commands.AsNoTracking()
+            .Where(c => c.StationId == enrolled.StationId)
+            .Select(c => c.Type)
+            .ToListAsync(ct));
+        Assert.Contains(CommandType.GrantAccess, commandTypes);
+        Assert.Contains(CommandType.CloseApp, commandTypes);
+        Assert.Contains(CommandType.EndSession, commandTypes);
+        Assert.Contains(CommandType.BeginCleanup, commandTypes);
+        Assert.All(harness.Station.ReceivedCommands, c => Assert.Contains(c.Type, commandTypes));
+    }
+
+    [Fact]
+    [Trait("Req", "CV-01")]
+    [Trait("Req", "TR-03")]
+    [Trait("Req", "TR-04")]
+    [Trait("Req", "TR-06")]
+    [Trait("Req", "PN-02")]
+    [Trait("Req", "PN-05")]
+    [Trait("Req", "SC-10")]
+    public async Task ConsoleCommandLoop_TypedCommands_SendValidMonotonicEventsAcceptedByServer()
+    {
+        // Criterio 2 del piano 021 passando dalla console (testo digitato), non dai metodi diretti.
+        var time = new TimerTimeProvider(TestData.T0);
+        await using var factory = CreateHost(time);
+        var admin = await PanelAuthTestHost.SeedOperatorAsync(factory, "Max", "123456", OperatorRole.Admin);
+        var (panelHttp, csrf, _) = await FakePanelClient.LoginAsync(factory, admin.Id, "123456");
+        using var _panelHttp = panelHttp;
+        var ct = TestContext.Current.CancellationToken;
+
+        var enrolled = await FakeAgent.EnrollAsync(factory, 8);
+        await using var harness = CreateStationHarness(factory, enrolled.Token, time, autoCleanup: false);
+        await harness.Station.StartAsync(ct);
+        Assert.Equal(StationState.Cleaning, harness.Station.State);
+
+        var sequences = new List<long> { harness.Station.LastSequence };
+        var console = new StringWriter();
+
+        async Task TypeAsync(string script)
+        {
+            using var input = new StringReader(script);
+            await ConsoleCommandLoop.RunAsync(harness.Station, input, console, ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+            sequences.Add(harness.Station.LastSequence);
+        }
+
+        // clean-fail -> Blocked con avviso CleanupFailed (SC-10)
+        await TypeAsync("clean-fail disk-locked\n");
+        Assert.Equal(StationState.Blocked, harness.Station.State);
+        Assert.Equal(StationState.Blocked, await GetDbStationStateAsync(factory, enrolled.StationId, ct));
+
+        var retryId = await IssueStationCommandAsync(panelHttp, csrf, enrolled.StationId, "RetryCleanup", null, ct);
+        await WaitForCommandSucceededAsync(factory, retryId, ct);
+        await WaitUntilAsync(() => harness.Station.State == StationState.Cleaning, ct);
+        sequences.Add(harness.Station.LastSequence);
+
+        // clean-ok -> Ready; req/cancel -> richiesta creata e annullata (PN-02)
+        await TypeAsync("clean-ok\nreq\n");
+        Assert.Equal(StationState.AccessRequested, harness.Station.State);
+        await TypeAsync("cancel\n");
+        Assert.Equal(StationState.Ready, harness.Station.State);
+        Assert.Equal(StationState.Ready, await GetDbStationStateAsync(factory, enrolled.StationId, ct));
+
+        // Sessione aperta dal pannello, poi game / gap / staff / stop / end digitati in console
+        Guid sessionId;
+        using (var openRes = await SendPanelPostAsync(panelHttp, csrf, $"/api/stations/{enrolled.StationId:D}/sessions", null, ct))
+        {
+            Assert.Equal(HttpStatusCode.Created, openRes.StatusCode);
+            using var doc = JsonDocument.Parse(await openRes.Content.ReadAsStringAsync(ct));
+            sessionId = doc.RootElement.GetProperty("sessionId").GetGuid();
+        }
+
+        await WaitUntilAsync(() => harness.Station.State == StationState.SessionOpen, ct);
+        sequences.Add(harness.Station.LastSequence);
+
+        time.Advance(TimeSpan.FromMinutes(1));
+        await TypeAsync("game\n");
+        Assert.Equal(StationState.InGame, harness.Station.State);
+        Assert.Equal(StationState.InGame, await GetDbStationStateAsync(factory, enrolled.StationId, ct));
+
+        time.Advance(TimeSpan.FromMinutes(11));
+        await TypeAsync("gap 10\nstaff Serve una cuffia\nstop\nend\nquit\nstatus\n");
+        Assert.Equal(StationState.Closing, harness.Station.State);
+        Assert.Equal(StationState.Closing, await GetDbStationStateAsync(factory, enrolled.StationId, ct));
+
+        // Nessun evento rifiutato, sequenza mai decrescente e strettamente crescente dopo ogni evento
+        var text = console.ToString() + harness.Output;
+        Assert.DoesNotContain("rifiutato", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[ERRORE]", text, StringComparison.Ordinal);
+        for (var i = 1; i < sequences.Count; i++)
+        {
+            Assert.True(sequences[i] >= sequences[i - 1], $"Sequenza decrescente al passo {i}: {sequences[i - 1]} -> {sequences[i]}");
+        }
+
+        // 8 eventi digitati (clean-fail, clean-ok, req, cancel, game, gap, stop, end): uno per sequenza, senza buchi.
+        Assert.Equal(sequences[0] + 8, sequences[^1]);
+
+        // 'quit' ferma il ciclo: lo 'status' successivo non viene eseguito.
+        Assert.DoesNotContain("Postazione: PC 8", console.ToString(), StringComparison.Ordinal);
+
+        var sessionEvents = await factory.WithDbAsync(db => db.SessionEvents.AsNoTracking()
+            .Where(e => e.SessionId == sessionId)
+            .Select(e => e.Type)
+            .ToListAsync(ct));
+        Assert.Contains(SessionEventType.FirstGameStarted, sessionEvents);
+        Assert.Contains(SessionEventType.GapDetected, sessionEvents);
+        Assert.Contains(SessionEventType.GameStopped, sessionEvents);
+        Assert.Contains(SessionEventType.CloseRequested, sessionEvents);
+
+        var alerts = await factory.WithDbAsync(db => db.Alerts.AsNoTracking()
+            .Where(a => a.StationId == enrolled.StationId)
+            .Select(a => a.Type)
+            .ToListAsync(ct));
+        Assert.Contains(AlertType.CleanupFailed, alerts);
+        Assert.Contains(AlertType.SessionGap, alerts);
+        Assert.Contains(AlertType.StaffCall, alerts);
+
+        var cancelled = await factory.WithDbAsync(db => db.AccessRequests.AsNoTracking()
+            .Where(r => r.StationId == enrolled.StationId)
+            .Select(r => r.Status)
+            .ToListAsync(ct));
+        Assert.Single(cancelled);
+        Assert.NotEqual(AccessRequestStatus.Pending, cancelled[0]);
+
+        Assert.DoesNotContain(enrolled.Token, text, StringComparison.Ordinal);
+    }
+
+    private static void AssertHeartbeat(
+        StationPresenceTracker tracker,
+        Guid stationId,
+        StationState state,
+        string? foregroundApp,
+        Guid? runningCatalogItemId)
+    {
+        var status = tracker.Get(stationId).LastStatus;
+        Assert.NotNull(status);
+        Assert.Equal(state, status.State);
+        Assert.Equal(foregroundApp, status.ForegroundApp);
+        Assert.Equal(runningCatalogItemId, status.RunningCatalogItemId);
+    }
+
+    private static Task<StationState> GetDbStationStateAsync(UnderdomeServerFactory factory, Guid stationId, CancellationToken ct)
+        => factory.WithDbAsync(db => db.Stations.AsNoTracking()
+            .Where(s => s.Id == stationId)
+            .Select(s => s.CurrentState)
+            .SingleAsync(ct));
+
     private static UnderdomeServerFactory CreateHost(TimerTimeProvider time)
         => PanelAuthTestHost.Create(
             time,
@@ -451,6 +672,7 @@ public sealed class QaFakeAgentSimulatorTests
         string csrf,
         string name,
         string launcher,
+        string launchCommand,
         string[] matchers,
         Guid stationId,
         CancellationToken ct)
@@ -460,7 +682,7 @@ public sealed class QaFakeAgentSimulatorTests
             name,
             kind = "Game",
             launcher,
-            launchCommand = $"launcher://{name.ToLowerInvariant()}",
+            launchCommand,
             executableMatchers = matchers,
             stationIds = new[] { stationId },
         }, ct);

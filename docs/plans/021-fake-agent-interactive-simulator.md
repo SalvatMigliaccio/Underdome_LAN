@@ -106,7 +106,19 @@ Casi obbligatori di `billing-rules`: non applicabili (usa il calcolo del server)
 
 ## 10. Stato
 
-`implementato, in attesa di qa-engineer` (2026-12-12). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+`testato` (2026-12-12, qa-engineer: esito verificato). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
+
+### Verifica qa-engineer (2026-12-12)
+
+| Criterio | Test | Esito |
+| --- | --- | --- |
+| 1 – avvio con `--code` e con `--token-file` DPAPI, token mai in chiaro | `FakeAgentSimulatorTests.FakeAgentOptions_NewCliOptions_*`, `DevTokenStore_SaveAndLoad_*`; `QaFakeAgentSimulatorTests.FakeAgentOptions_Retrocompatibility*`, `DevTokenStore_AtomicOverwrite*`; `QaFakeAgentProcessTests.FakeAgentExe_CodeThenTokenFileNoInteractive_*` (eseguibile vero contro Kestrel HTTPS con `--ca`: prima `--code` + `--token-file`, poi solo `--token-file`; token assente da file, stdout/stderr e log del server) | passato |
+| 2 – comandi interattivi, eventi validi con sequenza monotona | `FakeAgentSimulatorTests.SimulatedStation_EndToEndSessionFlow_*`; `QaFakeAgentSimulatorTests.ConsoleCommandLoop_TypedCommands_*` (comandi digitati: 8 eventi, sequenza +1 senza buchi, nessun rifiuto, avvisi CleanupFailed/SessionGap/StaffCall), `SimulatedStation_ReconnectResumesMonotonicSequence*`, `SimulatedStation_GameSwitching*`, `SimulatedStation_CommandsWithoutOpenSession*` | passato |
+| 3 – risposta automatica ai comandi con `CommandResult(Succeeded)` e heartbeat coerente | `FakeAgentSimulatorTests.SimulatedStation_ServerCommandsAndManualCleanup_*`; `QaFakeAgentSimulatorTests.SimulatedStation_ServerCommands_ReplySucceededAndHeartbeat*` (presenza sul server: Ready → AccessRequested → SessionOpen → InGame con gioco e id catalogo → CloseApp → Closing → Ready; tutti i comandi Succeeded), `SimulatedStation_DenyAccessAndRestart*` | passato |
+| 4 – `CatalogChanged` → `GET /agent/catalog` + `ReportInstalled` | `FakeAgentSimulatorTests.SimulatedStation_CatalogChanged_*` | passato |
+| 5 – `--no-interactive` non bloccante | `FakeAgentSimulatorTests.SimulatedStation_NonInteractiveAndConsoleLoop_*`; `QaFakeAgentProcessTests.FakeAgentExe_CodeThenTokenFile*` (exit 0 su Shutdown, stdin aperto mai letto), `FakeAgentExe_MissingTokenFileOrInvalidArgs_*` (exit 1 / 64 senza attendere stdin) | passato |
+
+Note non bloccanti: i test stanno in `tests/Underdome.Server.Tests/Agents/` invece che in `Tools/` (par. 5.4); con `--code` e server irraggiungibile `Program.cs:49` lascia propagare `HttpRequestException` (uscita con eccezione invece di un messaggio e codice 1), fuori dai criteri.
 
 ## Domande decise
 

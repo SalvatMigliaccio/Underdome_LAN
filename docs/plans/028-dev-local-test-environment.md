@@ -99,6 +99,26 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 `approvato` (2026-12-11). L'utente ha approvato in blocco tutte le proposte delle domande aperte (Q36–Q53) e confermato l'allineamento dei mockup.
 
+Nota qa-engineer: `scripts/dev.ps1` risulta già implementato ma lo stato non è stato portato a `implementato`.
+
+### Verifica qa-engineer (2026-12-12) – esito: da correggere
+
+| Criterio | Test | Esito |
+| --- | --- | --- |
+| 1 – `-WhatIf` senza processi né console | Pester `Piano 028 dev.ps1 …` → contesto "criterio 1" (4 combinazioni, `Start-Process`/`Read-Host`/`Invoke-WebRequest` mai chiamati), "validazione di -FakeAgents" (duplicati, 0, 100) | passato |
+| 2 – nessuna porta, PIN o percorso; URL da `appsettings.Development.json` | Pester contesto "criterio 2" + `NF-09 nessuna porta negli script` + "percorsi con lettera di unità"; avvio simulato con token presente (URL `/health` e `--server` letti dalla configurazione, `--token-file` in `LocalApplicationData\Underdome\FakeAgent.Dev`) | passato |
+| 3 – PIN con `-AsSecureString` solo via `--pin-stdin` | Pester contesto "criterio 3" (analisi AST/testo) | passato |
+| 4 – PSScriptAnalyzer 0 finding, Pester verde | `./scripts/test.ps1` (via `ci.ps1`) | passato |
+| 5 – guida `docs/guides/local-dev-panel.md` | – | **fallito**: il file non esiste |
+| 6 – `./scripts/ci.ps1` verde | `ci.ps1` | passato |
+| Caso di test 5 – prova dal vivo `-Only PanelTest -FakeAgents 1,7` | manuale (utente) | da collaudare sul PC di sviluppo |
+
+Difetti per l'implementatore (`lockdown-engineer`):
+1. **Bloccante – criterio 5.** Manca `docs/guides/local-dev-panel.md` (par. 5.2 e 5.3): atteso la guida con comando unico, comandi manuali e verifica della build SPA con CSP; ottenuto: in `docs/guides/` c'è solo `server-install.md`.
+2. **Minore – par. 5.1.** Con `-WhatIf -FakeAgents …` lo script non stampa il comando FakeAgent pronto (`scripts/dev.ps1:334`, tutto il blocco è dentro `ShouldProcess`): compare solo il messaggio WhatIf "Avvio in una nuova finestra PowerShell". Allineare il codice o il piano.
+3. **Rischio da verificare nel collaudo – `scripts/dev.ps1:353-372`.** Ogni finestra FakeAgent esegue `dotnet run --project tools/Underdome.FakeAgent` (senza `--no-build`) quasi in contemporanea: con più postazioni le build concorrenti dello stesso progetto possono scontrarsi su `obj/`/`bin/`. Valutare una `dotnet build` unica seguita da `--no-build`.
+4. **Nota.** I test Pester del piano (par. 5.3) non erano stati aggiunti dall'implementatore; li ha scritti qa-engineer in `scripts/tests/Scripts.Tests.ps1`.
+
 ## Domande decise
 
 Domande trasversali (`Q36`–`Q42`) nel piano `016`; domanda condivisa `Q52` (flusso `FakeAgent` + `scripts/dev.ps1`) nel piano `021`. Nessuna domanda aggiuntiva.
