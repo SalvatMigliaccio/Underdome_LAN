@@ -10,6 +10,7 @@ internal enum ConsoleCommandKind
     RequestAccess,
     CancelAccess,
     StartGame,
+    StartApp,
     StopGame,
     EndSession,
     StaffCall,
@@ -67,6 +68,10 @@ internal static class ConsoleCommandParser
                 command = new ParsedConsoleCommand(ConsoleCommandKind.StartGame, arg);
                 return true;
 
+            case "app":
+                command = new ParsedConsoleCommand(ConsoleCommandKind.StartApp, arg);
+                return true;
+
             case "stop":
                 command = new ParsedConsoleCommand(ConsoleCommandKind.StopGame);
                 return true;
@@ -122,7 +127,8 @@ internal static class ConsoleCommandLoop
           status                 Stato locale, sessione, gioco corrente, tariffa e catalogo
           req                    Invia richiesta di accesso (AccessRequested)
           cancel                 Annulla richiesta di accesso (AccessCancelled)
-          game [nome o indice]   Avvia un gioco dal catalogo (o Fortnite se vuoto)
+          game [nome o indice]   Avvia un gioco (voce Game) del catalogo: il tempo parte
+          app [nome o indice]    Avvia un launcher o un'app del catalogo (GameStarted, il tempo non parte)
           stop                   Ferma il gioco corrente (GameStopped)
           end                    Richiede chiusura sessione lato cliente (CloseRequested)
           staff [nota]           Invia chiamata staff (ReportAlert StaffCall)
@@ -223,6 +229,10 @@ internal static class ConsoleCommandLoop
 
             case ConsoleCommandKind.StartGame:
                 await station.StartGameAsync(command.Argument, cancellationToken).ConfigureAwait(false);
+                return true;
+
+            case ConsoleCommandKind.StartApp:
+                await station.StartAppAsync(command.Argument, cancellationToken).ConfigureAwait(false);
                 return true;
 
             case ConsoleCommandKind.StopGame:

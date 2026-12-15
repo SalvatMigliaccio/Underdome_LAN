@@ -76,7 +76,8 @@ Nulla di questo va nel repository.
 | Comando | Effetto |
 | --- | --- |
 | `req` / `cancel` | richiede l'accesso / annulla la richiesta |
-| `game [nome]` / `stop` | avvia un gioco (il tempo parte) / lo chiude |
+| `game [nome]` / `stop` | avvia un gioco del catalogo, solo voci di tipo Gioco assegnate alla postazione (il tempo parte) / lo chiude. Senza giochi nel catalogo non invia nulla |
+| `app [nome]` | avvia un launcher o un'app del catalogo: evento `GameStarted` salvato, il tempo non parte (TR-03) |
 | `staff [nota]` | chiama lo staff |
 | `gap <minuti>` | simula un buco di connessione (es. `gap 10`) |
 | `end` | termina la sessione |

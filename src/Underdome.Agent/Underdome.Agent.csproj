@@ -1,15 +1,27 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
-  <!-- Scheletro dell'agente di postazione (piano 002, D-03). Nessun worker, nessun P/Invoke fino a M4 (AG-11, AG-12). -->
+  <!-- Agente di postazione (piani 002, 036, 037; D-03). P/Invoke solo nella cartella Interop/ e solo con le voci
+       dell'elenco chiuso dei test di architettura (AG-11, AG-12). -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>Underdome.Agent</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
+    <!-- Piano 036, par. 5.3: journal SQLite senza EF Core. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <!-- Piano 036, par. 5.4: token della postazione cifrato con DPAPI. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+    <!-- Piano 037: client SignalR verso /hubs/agent (unici assembly Microsoft.AspNetCore* ammessi, D-03). -->
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Underdome.Contracts\Underdome.Contracts.csproj" />
     <ProjectReference Include="..\Underdome.Domain\Underdome.Domain.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- I test e i test d'integrazione usano i tipi interni (fabbriche, journal, validatori). -->
+    <InternalsVisibleTo Include="Underdome.Agent.Tests" />
+    <InternalsVisibleTo Include="Underdome.Agent.IntegrationTests" />
   </ItemGroup>
   <ItemGroup>
     <!-- Solo esempio: non serve nell'output di build. -->

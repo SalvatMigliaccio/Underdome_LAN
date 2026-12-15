@@ -1,0 +1,210 @@
+using System.Globalization;
+using System.Net;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using Underdome.Agent.Cleanup;
+
+namespace Underdome.Agent.Configuration;
+
+/// <summary>
+/// Validazione della sezione <c>Agent</c> all'avvio (piano 036, par. 5.1; <c>ValidateOnStart</c>, errore = codice 3).
+/// Nessun avvio parziale: un valore mancante o fuori intervallo ferma l'agente.
+/// </summary>
+// Req: NF-09, SC-01, SC-13
+internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
+{
+    /// <summary>Prefisso del messaggio quando <c>CurrentUser</c> e' usato fuori da <c>Development</c> (EventId dedicato).</summary>
+    public const string SessionModeFailure = "Agent:SessionMode";
+
+    private readonly IHostEnvironment _environment;
+
+    public AgentOptionsValidator(IHostEnvironment environment)
+    {
+        _environment = environment;
+    }
+
+    public ValidateOptionsResult Validate(string? name, AgentOptions options)
+    {
+        var failures = Collect(options, _environment.EnvironmentName);
+        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+    }
+
+    /// <summary>Elenco degli errori (vuoto = valida). Messaggi senza segreti: mai token o codici.</summary>
+    public static List<string> Collect(AgentOptions options, string environmentName)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var failures = new List<string>();
+        var isDevelopment = string.Equals(environmentName, Environments.Development, StringComparison.OrdinalIgnoreCase);
+
+        if (string.IsNullOrWhiteSpace(options.ServiceName))
+        {
+            failures.Add("Agent:ServiceName e' obbligatorio.");
+        }
+
+        RequireRootedDirectory(options.ExpandedDataDirectory, "Agent:DataDirectory", failures);
+        RequireRootedDirectory(options.ExpandedCacheDirectory, "Agent:CacheDirectory", failures);
+
+        if (!Enum.IsDefined(options.SessionMode))
+        {
+            failures.Add($"{SessionModeFailure} non valido.");
+        }
+        else if (options.SessionMode == AgentSessionMode.CurrentUser && !isDevelopment)
+        {
+            // Req: SC-01, Q70 - fuori dallo sviluppo l'agente gira solo come servizio SYSTEM.
+            failures.Add($"{SessionModeFailure} = CurrentUser e' ammesso solo nell'ambiente Development.");
+        }
+
+        if (options.SessionMode == AgentSessionMode.Wts && string.IsNullOrWhiteSpace(options.ClientUserName))
+        {
+            failures.Add("Agent:ClientUserName e' obbligatorio con SessionMode = Wts.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(options.MacAddressOverride) && !MacAddressFormat.TryNormalize(options.MacAddressOverride, out _))
+        {
+            failures.Add("Agent:MacAddressOverride non e' un MAC unicast valido.");
+        }
+
+        RequireRange(options.Journal.LastAliveIntervalSeconds, 1, 3600, "Agent:Journal:LastAliveIntervalSeconds", failures);
+        RequireRange(options.Journal.ExecutedCommandsRetention, 1, 100_000, "Agent:Journal:ExecutedCommandsRetention", failures);
+        RequireRange(options.Journal.GapThresholdSeconds, 1, 3600, "Agent:Journal:GapThresholdSeconds", failures);
+        RequireRange(options.Clock.WarnSkewSeconds, 1, 86_400, "Agent:Clock:WarnSkewSeconds", failures);
+        RequireRange(options.Boot.WaitForServerSeconds, 1, 600, "Agent:Boot:WaitForServerSeconds", failures);
+        RequireRange(options.Outbox.MaxBatchSize, 1, 200, "Agent:Outbox:MaxBatchSize", failures);
+        RequireRange(options.Outbox.RetryIntervalSeconds, 1, 3600, "Agent:Outbox:RetryIntervalSeconds", failures);
+        RequireRange(options.Alerts.MaxQueuedOffline, 1, 10_000, "Agent:Alerts:MaxQueuedOffline", failures);
+
+        // Piano 038: pulizia, messaggi e chiamata dello staff.
+        RequireRange(options.Cleanup.StepTimeoutSeconds, 1, 3600, "Agent:Cleanup:StepTimeoutSeconds", failures);
+        RequireRange(options.Messages.PendingTtlMinutes, 1, 1440, "Agent:Messages:PendingTtlMinutes", failures);
+        RequireRange(options.StaffCall.MinIntervalSeconds, 1, 3600, "Agent:StaffCall:MinIntervalSeconds", failures);
+        foreach (var step in options.Cleanup.Steps)
+        {
+            if (!CleanupStepNames.Known.Contains(step))
+            {
+                failures.Add($"Agent:Cleanup:Steps contiene un passo sconosciuto: {step}.");
+            }
+        }
+
+        if (options.Cleanup.Steps.Distinct(StringComparer.Ordinal).Count() != options.Cleanup.Steps.Count)
+        {
+            failures.Add("Agent:Cleanup:Steps contiene passi ripetuti.");
+        }
+
+        if (options.Reconnect.DelaysSeconds.Count == 0 || options.Reconnect.DelaysSeconds.Any(d => d is < 1 or > 3600))
+        {
+            failures.Add("Agent:Reconnect:DelaysSeconds deve contenere almeno un valore tra 1 e 3600.");
+        }
+
+        ValidateServer(options, isDevelopment, failures);
+        return failures;
+    }
+
+    /// <summary>Vero se <paramref name="url"/> e' un indirizzo HTTPS assoluto senza credenziali, query o frammento.</summary>
+    public static bool IsValidServerUrl(string? url, out Uri? uri)
+    {
+        uri = null;
+        if (string.IsNullOrWhiteSpace(url)
+            || !Uri.TryCreate(url.Trim(), UriKind.Absolute, out var parsed)
+            || parsed.Scheme != Uri.UriSchemeHttps
+            || !string.IsNullOrEmpty(parsed.UserInfo)
+            || !string.IsNullOrEmpty(parsed.Query)
+            || !string.IsNullOrEmpty(parsed.Fragment)
+            || parsed.AbsolutePath != "/")
+        {
+            return false;
+        }
+
+        uri = parsed;
+        return true;
+    }
+
+    /// <summary>Vero per <c>localhost</c>, <c>127.0.0.1</c> e <c>::1</c> (e ogni indirizzo di loopback).</summary>
+    public static bool IsLoopbackHost(Uri uri)
+    {
+        ArgumentNullException.ThrowIfNull(uri);
+        if (string.Equals(uri.IdnHost, "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return IPAddress.TryParse(uri.IdnHost, out var address) && IPAddress.IsLoopback(address);
+    }
+
+    /// <summary>Normalizza l'impronta SHA-256: maiuscole, senza separatori; <see langword="null"/> se non valida.</summary>
+    public static string? NormalizeSha256(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var hex = value.Trim().Replace(":", string.Empty, StringComparison.Ordinal).Replace(" ", string.Empty, StringComparison.Ordinal);
+        return hex.Length == 64 && hex.All(Uri.IsHexDigit) ? hex.ToUpperInvariant() : null;
+    }
+
+    private static void ValidateServer(AgentOptions options, bool isDevelopment, List<string> failures)
+    {
+        var server = options.Server;
+        var trustDev = options.Tls.TrustDevelopmentCertificate;
+
+        if (trustDev && !isDevelopment)
+        {
+            failures.Add("Agent:Tls:TrustDevelopmentCertificate e' ammesso solo nell'ambiente Development.");
+        }
+
+        if (!options.IsEnrolled)
+        {
+            // Non registrata: nessun altro campo del server deve esserci (configurazione a meta').
+            if (!string.IsNullOrWhiteSpace(server.CaCertificateFile) || !string.IsNullOrWhiteSpace(server.CaSha256))
+            {
+                failures.Add("Agent:Server:Url mancante ma CA configurata: ripetere enroll.");
+            }
+
+            return;
+        }
+
+        if (!IsValidServerUrl(server.Url, out var uri))
+        {
+            failures.Add("Agent:Server:Url deve essere un indirizzo https:// assoluto senza percorso, query o credenziali.");
+            return;
+        }
+
+        if (trustDev && !IsLoopbackHost(uri!))
+        {
+            failures.Add("Agent:Tls:TrustDevelopmentCertificate e' ammesso solo verso localhost, 127.0.0.1 o ::1.");
+        }
+
+        var hasCaFile = !string.IsNullOrWhiteSpace(server.CaCertificateFile);
+        var hasCaSha = !string.IsNullOrWhiteSpace(server.CaSha256);
+        if (!hasCaFile && !hasCaSha && trustDev)
+        {
+            return;
+        }
+
+        if (!hasCaFile || !Path.IsPathFullyQualified(server.ExpandedCaCertificateFile))
+        {
+            failures.Add("Agent:Server:CaCertificateFile deve essere un percorso assoluto.");
+        }
+
+        if (NormalizeSha256(server.CaSha256) is null)
+        {
+            failures.Add("Agent:Server:CaSha256 deve essere un'impronta SHA-256 di 64 cifre esadecimali.");
+        }
+    }
+
+    private static void RequireRootedDirectory(string expanded, string key, List<string> failures)
+    {
+        if (string.IsNullOrWhiteSpace(expanded) || !Path.IsPathFullyQualified(expanded) || expanded.Contains('%', StringComparison.Ordinal))
+        {
+            failures.Add($"{key} deve essere un percorso assoluto.");
+        }
+    }
+
+    private static void RequireRange(int value, int min, int max, string key, List<string> failures)
+    {
+        if (value < min || value > max)
+        {
+            failures.Add(string.Create(CultureInfo.InvariantCulture, $"{key} deve essere tra {min} e {max}."));
+        }
+    }
+}

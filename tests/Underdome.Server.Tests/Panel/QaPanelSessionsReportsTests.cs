@@ -177,7 +177,7 @@ public sealed class QaPanelSessionsReportsTests
             4,
             AgentEventType.FirstGameStarted,
             clock.GetUtcNow(),
-            new GamePayload(sessionId, null, "game.exe")));
+            new GamePayload(sessionId, CatalogSeed.DefaultGameId, "game.exe")));
         clock.Advance(TimeSpan.FromMinutes(30));
 
         using (var endRes = await http.SendAsync(
@@ -260,7 +260,7 @@ public sealed class QaPanelSessionsReportsTests
             4,
             AgentEventType.FirstGameStarted,
             gameStart,
-            new GamePayload(sessionId, null, "cs2.exe")));
+            new GamePayload(sessionId, CatalogSeed.DefaultGameId, "cs2.exe")));
         clock.Advance(TimeSpan.FromMinutes(60));
 
         using (var endRes = await http.SendAsync(
@@ -388,7 +388,7 @@ public sealed class QaPanelSessionsReportsTests
             4,
             AgentEventType.FirstGameStarted,
             gameStart,
-            new GamePayload(sessionA, null, "valorant.exe")));
+            new GamePayload(sessionA, CatalogSeed.DefaultGameId, "valorant.exe")));
 
         // Due buchi da 10 minuti ciascuno su sessione A (totale 60 min: senza buchi = 40 min = 200 c).
         clock.Advance(TimeSpan.FromMinutes(20));

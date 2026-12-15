@@ -145,4 +145,14 @@ internal static partial class SessionsLog
         Guid gapEventId,
         bool billable,
         int unresolvedGaps);
+
+    [LoggerMessage(EventId = 1268, EventName = "SessionGameStartedNotBillable", Level = LogLevel.Warning,
+        Message = "Sessione {SessionId} (postazione {StationId}): avvio di {ProcessName} (voce {CatalogItemId}) non fatturabile, motivo {Reason}: il tempo non parte (TR-03).")]
+    public static partial void SessionGameStartedNotBillable(
+        ILogger logger,
+        Guid sessionId,
+        Guid stationId,
+        string processName,
+        Guid? catalogItemId,
+        string reason);
 }

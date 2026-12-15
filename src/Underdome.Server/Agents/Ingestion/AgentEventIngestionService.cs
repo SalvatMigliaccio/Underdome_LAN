@@ -708,13 +708,20 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
 
         SessionEventType eventType;
         string auditAction;
+        string? notBillableReason = null;
         if (isStart)
         {
-            var hasFirstGame = await _db.SessionEvents.AsNoTracking()
+            // Piano 035, par. 5.1 e 8: anche gli eventi tardivi si classificano con il catalogo attuale (TR-03).
+            notBillableReason = await GameBillability
+                .GetNotBillableReasonAsync(_db, session.StationId, payload.CatalogItemId, cancellationToken)
+                .ConfigureAwait(false);
+            var hasFirstGame = notBillableReason is not null || await _db.SessionEvents.AsNoTracking()
                 .AnyAsync(e => e.SessionId == session.Id && e.Type == SessionEventType.FirstGameStarted, cancellationToken)
                 .ConfigureAwait(false);
             eventType = hasFirstGame ? SessionEventType.GameStarted : SessionEventType.FirstGameStarted;
-            auditAction = hasFirstGame ? AuditActions.SessionGameStarted : AuditActions.SessionFirstGameStarted;
+            auditAction = notBillableReason is not null
+                ? AuditActions.SessionGameStartedNotBillable
+                : hasFirstGame ? AuditActions.SessionGameStarted : AuditActions.SessionFirstGameStarted;
         }
         else
         {
@@ -752,6 +759,7 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
                 processName = payload.ProcessName,
                 occurredAt = ev.OccurredAt,
                 lateEvent = true,
+                reason = notBillableReason,
             });
 
         await RecalculateClosedSessionAsync(session, stationNumber, ev, closedAt, now, cancellationToken).ConfigureAwait(false);

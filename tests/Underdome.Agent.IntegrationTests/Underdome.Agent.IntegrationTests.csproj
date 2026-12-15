@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Piano 037, par. 5.9: agente vero contro il server in memoria (TestServer) e contro Kestrel HTTPS reale.
+       Solo test: l'agente non referenzia mai il server (D-03). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Underdome.Agent.IntegrationTests</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <!-- CA1707: la convenzione dei test (skill build-and-test) impone nomi Metodo_Scenario_Atteso con underscore. -->
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Underdome.Agent\Underdome.Agent.csproj" />
+    <ProjectReference Include="..\..\src\Underdome.Server\Underdome.Server.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Supporto dei test del server riusato come file collegati (nessun riferimento al progetto di test). -->
+    <Compile Include="..\Underdome.Server.Tests\Support\UnderdomeServerFactory.cs" Link="Support\Server\UnderdomeServerFactory.cs" />
+    <Compile Include="..\Underdome.Server.Tests\Support\TimerTimeProvider.cs" Link="Support\Server\TimerTimeProvider.cs" />
+    <Compile Include="..\Underdome.Server.Tests\Support\AgentTestHost.cs" Link="Support\Server\AgentTestHost.cs" />
+  </ItemGroup>
+</Project>

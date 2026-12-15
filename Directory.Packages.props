@@ -11,6 +11,8 @@
          in .config/dotnet-tools.json ha la stessa versione. -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
+    <!-- Journal locale dell'agente (piano 036, par. 5.3; docs/04 par. 3): SQLite senza EF Core (NF-03). -->
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <!-- Segreti del server (piano 008, M2 Q01): DPAPI LocalMachine tramite ISecretProtector (MN-03). -->
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
     <!-- Piano 010: client SignalR per FakeAgent dei test e per lo strumento di sviluppo tools/Underdome.FakeAgent

@@ -66,7 +66,8 @@ public sealed class PanelStationsApiTests
             Assert.True(openResult.IsOk);
             session1Id = openResult.SessionId!.Value;
 
-            var catalogItemId = Guid.CreateVersion7(clock.GetUtcNow());
+            // Piano 035 (TR-03): il tempo parte solo per una voce Game assegnata alla postazione.
+            var catalogItemId = await CatalogSeed.AddItemAsync(db, Guid.CreateVersion7(clock.GetUtcNow()), CatalogItemKind.Game, [station1Id]);
             var gameStart = await sessions.RecordGameStartedAsync(
                 session1Id,
                 Guid.CreateVersion7(clock.GetUtcNow()),

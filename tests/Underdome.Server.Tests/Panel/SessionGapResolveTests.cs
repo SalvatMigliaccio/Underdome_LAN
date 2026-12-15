@@ -57,7 +57,7 @@ public sealed class SessionGapResolveTests
             4,
             AgentEventType.FirstGameStarted,
             gameStart,
-            new GamePayload(sessionId, null, "valorant.exe")));
+            new GamePayload(sessionId, CatalogSeed.DefaultGameId, "valorant.exe")));
         Assert.Equal(4, ackGame.LastSequence);
 
         var gapFrom = gameStart.AddMinutes(15);

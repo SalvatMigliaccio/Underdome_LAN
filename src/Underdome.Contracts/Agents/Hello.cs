@@ -15,14 +15,17 @@ public sealed record AgentHello(
     long CatalogVersion,
     DateTimeOffset BootedAt);
 
-/// <summary>Risposta a <see cref="AgentHello"/>: ora e configurazione del server, comandi pendenti.</summary>
+/// <summary>Risposta a <see cref="AgentHello"/>: ora e configurazione del server, comandi pendenti, stato autorevole
+/// della postazione e sessione aperta (Q72, piano 034 par. 5.2; campi aggiunti in coda).</summary>
 // Req: AG-02, AG-03, TR-07
 public sealed record HelloResponse(
     DateTimeOffset ServerTime,
     StationConfig Config,
     long CatalogVersion,
     long ServerLastSequence,
-    IReadOnlyList<CommandEnvelope> PendingCommands);
+    IReadOnlyList<CommandEnvelope> PendingCommands,
+    StationState ServerState,
+    SessionView? OpenSession);
 
 /// <summary>Configurazione della postazione inviata dal server (tariffa e minimo servono solo alla stima, TR-07).</summary>
 // Req: TR-01, TR-07, FE-07, NF-09

@@ -17,7 +17,6 @@ namespace Underdome.Tools.FakeAgent;
 // Req: CV-01, CV-02, CV-03, AG-02, AG-03, AG-04, FE-09, FE-10, TR-03, TR-04, TR-06, SC-10, SC-13
 internal sealed class SimulatedStation : IAsyncDisposable
 {
-    private const string DefaultGameName = "Fortnite";
     private const string DefaultGameProcess = "FortniteClient-Win64-Shipping.exe";
 
     private readonly HubConnection _connection;
@@ -249,8 +248,21 @@ internal sealed class SimulatedStation : IAsyncDisposable
         return ack;
     }
 
-    /// <summary>Comando console <c>game [nome o indice]</c>: invia <c>FirstGameStarted</c> o <c>GameStarted</c>.</summary>
-    public async Task<EventAck?> StartGameAsync(string? query = null, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Comando console <c>game [nome o indice]</c>: avvia solo voci <c>Game</c> del catalogo e invia
+    /// <c>FirstGameStarted</c> o <c>GameStarted</c> (piano 035, par. 5.5; TR-03).
+    /// </summary>
+    public Task<EventAck?> StartGameAsync(string? query = null, CancellationToken cancellationToken = default)
+        => StartCatalogItemAsync(isGame: true, query, cancellationToken);
+
+    /// <summary>
+    /// Comando console <c>app [nome o indice]</c>: avvia una voce <c>Launcher</c>/<c>App</c> e invia <c>GameStarted</c>,
+    /// che il server salva senza far partire il tempo (piano 035, par. 5.5; TR-03, Q74).
+    /// </summary>
+    public Task<EventAck?> StartAppAsync(string? query = null, CancellationToken cancellationToken = default)
+        => StartCatalogItemAsync(isGame: false, query, cancellationToken);
+
+    private async Task<EventAck?> StartCatalogItemAsync(bool isGame, string? query, CancellationToken cancellationToken)
     {
         Guid? sessionId;
         bool isFirstGame;
@@ -270,13 +282,35 @@ internal sealed class SimulatedStation : IAsyncDisposable
 
         if (sessionId is null)
         {
-            WriteLine("Nessuna sessione aperta: impossibile avviare un gioco.");
+            WriteLine(isGame
+                ? "Nessuna sessione aperta: impossibile avviare un gioco."
+                : "Nessuna sessione aperta: impossibile avviare un'app.");
             return null;
         }
 
-        var (itemId, displayName, processName) = ResolveGameSelection(catalog, query);
-        var eventType = isFirstGame ? AgentEventType.FirstGameStarted : AgentEventType.GameStarted;
-        var payload = new GamePayload(sessionId.Value, itemId, processName);
+        var pool = catalog
+            .Where(i => isGame ? i.Kind == CatalogItemKind.Game : i.Kind != CatalogItemKind.Game)
+            .ToList();
+        if (pool.Count == 0)
+        {
+            WriteLine(isGame
+                ? "Nessun gioco nel catalogo: aggiungine uno dal pannello."
+                : "Nessun launcher o app nel catalogo: aggiungine uno dal pannello.");
+            return null;
+        }
+
+        var item = ResolveCatalogSelection(pool, query);
+        if (item is null)
+        {
+            WriteLine(isGame
+                ? $"Gioco non trovato nel catalogo: '{query}'. Usa 'catalog' per l'elenco."
+                : $"Launcher o app non trovato nel catalogo: '{query}'. Usa 'catalog' per l'elenco.");
+            return null;
+        }
+
+        var processName = ResolveProcessName(item);
+        var eventType = isGame && isFirstGame ? AgentEventType.FirstGameStarted : AgentEventType.GameStarted;
+        var payload = new GamePayload(sessionId.Value, item.Id, processName);
 
         var ack = await SendSingleEventAsync(eventType, payload, cancellationToken).ConfigureAwait(false);
         if (ack.Rejected.Count == 0)
@@ -284,14 +318,17 @@ internal sealed class SimulatedStation : IAsyncDisposable
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                _hasStartedGameInSession = true;
-                _foregroundApp = displayName;
+                _foregroundApp = item.Name;
                 _runningProcessName = processName;
-                _runningCatalogItemId = itemId;
-                if (_state == StationState.SessionOpen)
+                _runningCatalogItemId = item.Id;
+                if (isGame)
                 {
-                    var transition = StationStateMachine.Apply(_state, StationTrigger.FirstGameStarted);
-                    _state = transition.IsSuccess ? transition.State : StationState.InGame;
+                    _hasStartedGameInSession = true;
+                    if (_state == StationState.SessionOpen)
+                    {
+                        var transition = StationStateMachine.Apply(_state, StationTrigger.FirstGameStarted);
+                        _state = transition.IsSuccess ? transition.State : StationState.InGame;
+                    }
                 }
             }
             finally
@@ -299,7 +336,9 @@ internal sealed class SimulatedStation : IAsyncDisposable
                 _gate.Release();
             }
 
-            WriteLine($"Gioco avviato: {displayName} ({eventType}, processo: {processName}, stato: {_state}).");
+            WriteLine(isGame
+                ? $"Gioco avviato: {item.Name} ({eventType}, processo: {processName}, stato: {_state})."
+                : $"App avviata: {item.Name} ({item.Kind}, {eventType}, processo: {processName}, stato: {_state}; il tempo non parte).");
             await SendHeartbeatAsync(cancellationToken).ConfigureAwait(false);
         }
         else
@@ -1101,22 +1140,12 @@ internal sealed class SimulatedStation : IAsyncDisposable
         _backgroundTasks[id] = task;
     }
 
-    private static (Guid? ItemId, string DisplayName, string ProcessName) ResolveGameSelection(
-        IReadOnlyList<AgentCatalogItem> catalog,
-        string? query)
+    /// <summary>Senza argomento la prima voce; altrimenti per indice (da 1) o per parte del nome; null se non trovata.</summary>
+    private static AgentCatalogItem? ResolveCatalogSelection(List<AgentCatalogItem> pool, string? query)
     {
-        var games = catalog.Where(i => i.Kind == CatalogItemKind.Game).ToList();
-        var pool = games.Count > 0 ? games : catalog;
-
         if (string.IsNullOrWhiteSpace(query))
         {
-            if (pool.Count > 0)
-            {
-                var first = pool[0];
-                return (first.Id, first.Name, ResolveProcessName(first));
-            }
-
-            return (null, DefaultGameName, DefaultGameProcess);
+            return pool[0];
         }
 
         var trimmed = query.Trim();
@@ -1124,24 +1153,24 @@ internal sealed class SimulatedStation : IAsyncDisposable
             && index >= 1
             && index <= pool.Count)
         {
-            var byIndex = pool[index - 1];
-            return (byIndex.Id, byIndex.Name, ResolveProcessName(byIndex));
+            return pool[index - 1];
         }
 
-        var match = pool.FirstOrDefault(i => i.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
-            ?? catalog.FirstOrDefault(i => i.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase));
-        if (match is not null)
-        {
-            return (match.Id, match.Name, ResolveProcessName(match));
-        }
-
-        return (null, trimmed, trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? trimmed : trimmed + ".exe");
+        return pool.FirstOrDefault(i => i.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>Nome del processo simulato: dal primo matcher (nome del file o percorso completo), altrimenti dal nome della voce.</summary>
     private static string ResolveProcessName(AgentCatalogItem item)
-        => item.ExecutableMatchers.Count > 0 && !string.IsNullOrWhiteSpace(item.ExecutableMatchers[0])
-            ? item.ExecutableMatchers[0]
-            : item.Name + ".exe";
+    {
+        var first = item.ExecutableMatchers.Count > 0 ? item.ExecutableMatchers[0] : null;
+        if (string.IsNullOrWhiteSpace(first) || first.EndsWith('\\'))
+        {
+            return item.Name + ".exe";
+        }
+
+        var lastSeparator = first.LastIndexOf('\\');
+        return lastSeparator >= 0 ? first[(lastSeparator + 1)..] : first;
+    }
 
     private static string FormatEuro(long cents)
         => string.Create(CultureInfo.InvariantCulture, $"{cents / 100m:0.00} EUR");

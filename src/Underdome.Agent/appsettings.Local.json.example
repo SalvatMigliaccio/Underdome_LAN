@@ -1,3 +1,17 @@
 {
-  "_comment": "Copia questo file in appsettings.Local.json (ignorato da git) per impostazioni locali non versionate. Mai segreti in chiaro nel repository."
+  "_comment": "Copia questo file in appsettings.Local.json (ignorato da git) per impostazioni locali non versionate. Mai segreti in chiaro nel repository. Indirizzo del server, CA e impronta NON vanno qui: li scrive 'Underdome.Agent.exe enroll' in <DataDirectory>\\agent.settings.json.",
+  "Agent": {
+    "_comment_ClientUserName": "Utente Windows del cliente (obbligatorio con SessionMode = Wts, es. Cliente).",
+    "ClientUserName": "",
+    "_comment_MacAddressOverride": "Facoltativo: MAC da dichiarare al server se il PC ha piu' schede di rete (AA-BB-CC-DD-EE-FF).",
+    "MacAddressOverride": "",
+    "Cleanup": {
+      "_comment": "Q69 (piano 038): finche' mancano i passi di pulizia di M6 (profilo usa-e-getta, launcher), la pulizia porta a Pronta solo con true. SOLO sul PC di sviluppo o sul PC pilota con account di prova; mai su una postazione vera.",
+      "PartialCleanupAcknowledged": false
+    },
+    "Tls": {
+      "_comment": "Solo Development e solo verso localhost/127.0.0.1/::1: accetta il certificato di sviluppo di ASP.NET (dotnet dev-certs).",
+      "TrustDevelopmentCertificate": false
+    }
+  }
 }

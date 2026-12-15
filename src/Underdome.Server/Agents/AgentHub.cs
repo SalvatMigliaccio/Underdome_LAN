@@ -11,6 +11,7 @@ using Underdome.Server.Commands;
 using Underdome.Server.Panel.Hubs;
 using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
+using Underdome.Server.Sessions;
 using Underdome.Server.Wake;
 
 namespace Underdome.Server.Agents;
@@ -43,6 +44,7 @@ public sealed class AgentHub : Hub<IAgentClient>
     private readonly TimeProvider _time;
     private readonly ILogger<AgentHub> _logger;
     private readonly IPanelNotifier _panelNotifier;
+    private readonly ISessionService _sessions;
 
     public AgentHub(
         UnderdomeDbContext db,
@@ -57,6 +59,7 @@ public sealed class AgentHub : Hub<IAgentClient>
         IAgentAlertIngestionService alertIngestion,
         ICatalogService catalog,
         IStationConfigBuilder configBuilder,
+        ISessionService sessions,
         IOptions<AgentOptions> options,
         TimeProvider time,
         ILogger<AgentHub> logger,
@@ -75,6 +78,7 @@ public sealed class AgentHub : Hub<IAgentClient>
         _alertIngestion = alertIngestion;
         _catalog = catalog;
         _configBuilder = configBuilder;
+        _sessions = sessions;
         _options = options.Value;
         _time = time;
         _logger = logger;
@@ -257,10 +261,20 @@ public sealed class AgentHub : Hub<IAgentClient>
             await _commands.MarkDeliveredAsync(pendingCommands.Select(c => c.CommandId).ToList()).ConfigureAwait(false);
         }
 
+        // Piano 035, par. 5.2 (Q72): stato autorevole e sessione aperta, con il conto calcolato ora dal server.
+        var openSession = await _sessions.GetOpenSessionAsync(stationId).ConfigureAwait(false);
+
         AgentsLog.HelloAccepted(_logger, station.Number, hello.AgentVersion, hello.LocalState, mac);
         await _panelNotifier.NotifyStationChangedAsync(stationId).ConfigureAwait(false);
 
-        return new HelloResponse(now, config, catalogVersion, station.LastAgentSequence, pendingCommands);
+        return new HelloResponse(
+            now,
+            config,
+            catalogVersion,
+            station.LastAgentSequence,
+            pendingCommands,
+            ServerState: station.CurrentState,
+            OpenSession: openSession);
     }
 
     /// <summary>Stato periodico: aggiorna la presenza e, al piu' una volta per intervallo, <c>LastSeenAt</c>.</summary>

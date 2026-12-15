@@ -54,7 +54,7 @@ public sealed class SessionAdjustTests
             4,
             AgentEventType.FirstGameStarted,
             clock.GetUtcNow(),
-            new GamePayload(sessionId, null, "cs2.exe")));
+            new GamePayload(sessionId, CatalogSeed.DefaultGameId, "cs2.exe")));
         clock.Advance(TimeSpan.FromMinutes(60));
 
         using (var endRes = await http.SendAsync(

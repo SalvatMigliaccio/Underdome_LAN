@@ -19,4 +19,8 @@ internal static partial class CatalogLog
     [LoggerMessage(EventId = 1503, Level = LogLevel.Warning,
         Message = "Upload media rifiutato: {Reason}")]
     public static partial void MediaRejected(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 1504, EventName = "CatalogInvalidMatchersAtStartup", Level = LogLevel.Warning,
+        Message = "Catalogo: {Count} voci abilitate hanno executableMatchers non validi; l'agente li ignora finche' non vengono corretti dal pannello (AG-09, Q65)")]
+    public static partial void InvalidMatchersAtStartup(ILogger logger, int count);
 }

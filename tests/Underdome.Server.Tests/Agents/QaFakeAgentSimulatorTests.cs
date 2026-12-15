@@ -501,6 +501,8 @@ public sealed class QaFakeAgentSimulatorTests
         var ct = TestContext.Current.CancellationToken;
 
         var enrolled = await FakeAgent.EnrollAsync(factory, 8);
+        // Piano 035: 'game' sceglie solo voci Game del catalogo assegnate alla postazione (TR-03).
+        await CatalogSeed.AddGameAsync(factory, enrolled.StationId);
         await using var harness = CreateStationHarness(factory, enrolled.Token, time, autoCleanup: false);
         await harness.Station.StartAsync(ct);
         Assert.Equal(StationState.Cleaning, harness.Station.State);

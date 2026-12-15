@@ -48,7 +48,8 @@ internal static class SessionTestHelpers
         return (enrolled.StationId, agent);
     }
 
-    /// <summary>Porta una postazione da <c>Off</c> a <c>Ready</c> tramite <see cref="IStationStateService"/> (Off -> Booting -> Cleaning -> Ready).</summary>
+    /// <summary>Porta una postazione da <c>Off</c> a <c>Ready</c> tramite <see cref="IStationStateService"/> (Off -> Booting -> Cleaning -> Ready).
+    /// Assegna anche la voce <see cref="CatalogSeed.DefaultGameId"/>, così <see cref="Game"/> fa partire il tempo (piano 035, TR-03).</summary>
     public static async Task BringStationToReadyAsync(
         UnderdomeServerFactory factory,
         Guid stationId,
@@ -61,6 +62,7 @@ internal static class SessionTestHelpers
         Assert.True((await states.ApplyAsync(stationId, StationTrigger.AgentStarted, agent, "test", ct)).IsSuccess);
         Assert.True((await states.ApplyAsync(stationId, StationTrigger.BootCompletedNoSession, agent, "test", ct)).IsSuccess);
         Assert.True((await states.ApplyAsync(stationId, StationTrigger.CleanupSucceeded, agent, "test", ct)).IsSuccess);
+        await CatalogSeed.AddGameAsync(factory, stationId);
     }
 
     public static async Task<T> WithSessionsAsync<T>(
@@ -72,6 +74,8 @@ internal static class SessionTestHelpers
         return await action(sessions);
     }
 
+    /// <summary>Payload di gioco; per default la voce <see cref="CatalogSeed.DefaultGameId"/>, che fa partire il tempo
+    /// solo se assegnata alla postazione con <see cref="CatalogSeed.AddGameAsync"/> (piano 035, TR-03).</summary>
     public static GamePayload Game(Guid sessionId, string processName = "valorant.exe", Guid? catalogItemId = null) =>
-        new(sessionId, catalogItemId ?? Guid.CreateVersion7(T0), processName);
+        new(sessionId, catalogItemId ?? CatalogSeed.DefaultGameId, processName);
 }

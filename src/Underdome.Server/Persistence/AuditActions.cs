@@ -73,6 +73,10 @@ public static class AuditActions
     /// <summary>Gioco chiuso nella sessione (piano 012, TR-03).</summary>
     public const string SessionGameStopped = "SessionGameStopped";
 
+    /// <summary>Avvio dichiarato dall'agente per una voce che non fa partire il tempo: launcher, app, voce nulla,
+    /// sconosciuta, disabilitata o non assegnata (piano 035, TR-03, Q74). Salvato come <c>GameStarted</c>.</summary>
+    public const string SessionGameStartedNotBillable = "SessionGameStartedNotBillable";
+
     /// <summary>Sessione messa in pausa dal gestore (piano 012, TR-05).</summary>
     public const string SessionPaused = "SessionPaused";
 

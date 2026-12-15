@@ -186,3 +186,16 @@ Le risposte vanno scritte qui prima dell'implementazione.
 ## 11. Stato
 
 `approvato` (2026-12-15). L'utente ha approvato in blocco tutte le proposte consigliate delle domande aperte Q61–Q77.
+
+`implementato` (2026-12-15, `server-engineer`). `dotnet build Underdome.sln -c Debug`: 0 avvisi, 0 errori; `dotnet test Underdome.sln`: Domain 731, Agent 2, Server 1109, tutti verdi.
+
+Note:
+- Test di dominio scritti prima del codice (`ExecutableMatcherTests`, `SessionEstimatorTests`, quest'ultimo confronta anche la stima con `BillingCalculator` sulla stessa sessione aperta).
+- `ExecutableMatcher`: `Value` è il testo accettato così com'è (niente normalizzazione del matcher); `/` nel matcher è rifiutato (solo `\`). Il percorso del processo invece si normalizza (`/` → `\`, prefisso `\\?\` tolto, `\` doppi compressi) e un percorso del processo con segmenti `.`/`..` non corrisponde mai. Nomi con spazio iniziale/finale o punto finale sono rifiutati. La cartella radice (`D:\`) è ammessa (il piano non la esclude). I messaggi d'errore di `TryParse` sono tecnici in inglese: il server li traduce (piano 035).
+- `SessionEstimator`: secondi noti negativi portati a 0; tariffa o minimo negativi → `ArgumentOutOfRangeException`.
+- Fixture d'oro in `tests/fixtures/shell-protocol/<type>.json` (22 file, JSON compatto senza a capo); si rigenerano solo di proposito con `UNDERDOME_UPDATE_FIXTURES=1`.
+- `HelloResponse`/`SessionView`: valori provvisori `// TODO 035` in `AgentHub.Hello` e `SessionService.BuildSessionView`; nessun altro punto di costruzione esisteva (FakeAgent e test ricevono solo i tipi).
+
+File toccati:
+- Creati: `src/Underdome.Contracts/Shell/ShellProtocol.cs`, `ShellMessages.cs` (con `ShellMessageTypes`), `ShellViews.cs`, `ShellMessageRouting.cs`; `src/Underdome.Domain/Catalog/ExecutableMatcher.cs`; `src/Underdome.Domain/Billing/SessionEstimator.cs`, `BillingMath.cs`; `tests/Underdome.Domain.Tests/Catalog/ExecutableMatcherTests.cs`, `tests/Underdome.Domain.Tests/Billing/SessionEstimatorTests.cs`; `tests/Underdome.Server.Tests/Agents/ShellContractsSerializationTests.cs`; `tests/fixtures/shell-protocol/*.json`.
+- Modificati: `src/Underdome.Contracts/Agents/Hello.cs`, `SessionView.cs`; `src/Underdome.Domain/Billing/BillingCalculator.cs` (solo `BillingMath`); `src/Underdome.Server/Agents/AgentHub.cs`, `src/Underdome.Server/Sessions/SessionService.cs` (valori provvisori); `docs/04-progettazione-tecnica.md` §4 e §5.

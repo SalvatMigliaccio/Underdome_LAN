@@ -164,3 +164,18 @@ Aggiungere `Microsoft.Data.Sqlite` (versione 10.0.x allineata, in `Directory.Pac
 ## 11. Stato
 
 `approvato` (2026-12-15). L'utente ha approvato in blocco tutte le proposte consigliate delle domande aperte Q61–Q77.
+
+`implementato` (2026-12-15, `windows-agent-engineer`). `dotnet build Underdome.sln -c Debug`: 0 avvisi, 0 errori; `dotnet test Underdome.sln`: Domain 731, Agent 35 (prima 2), Server 1130, tutti verdi.
+
+Note e scostamenti:
+- **Postazione non registrata** (nessun `Agent:Server:Url`): in esecuzione normale l'agente parte lo stesso con l'avviso `AgentNotEnrolled` (EventId 1008) e senza collegamento, invece di uscire con codice 3; serve al collaudo manuale del criterio 1 (`dotnet run` in `Development` prima di `enroll`) e a non far ripartire in ciclo il servizio appena installato. Configurazione del server **a metà** (CA senza URL, URL non HTTPS o con percorso, impronta assente o diversa dal file) resta codice 3.
+- **Certificato di sviluppo in `enroll`**: in `Development`, con `--Agent:Tls:TrustDevelopmentCertificate=true` e server su loopback, `--ca-file`/`--ca-sha256` si possono omettere (il server di sviluppo usa il certificato di `dotnet dev-certs`, piano 028); in ogni altro caso sono obbligatori (codice 2).
+- Sottocomandi: le opzioni di `enroll` (`--server`, `--ca-file`, `--ca-sha256`, `--code`) non arrivano mai alla configurazione dell'host; le impostazioni per l'host si passano come `--Agent:Chiave=valore`. Configurazione: le variabili d'ambiente generiche sono tolte dalle fonti (restano solo le `DOTNET_` dell'host).
+- EventId dedicati: 1001 configurazione non valida, 1002 `SessionMode = CurrentUser` fuori da `Development`, 1003 ACL larga, 1004 impronta CA diversa, 1005 journal non valido, 1010 CA non leggibile.
+- ACL in `Wts`: oltre alla cartella si controllano anche `agent.db`, `agent.settings.json` e `server-ca.cer` se esistono. Il validatore TLS verifica anche il nome (`MatchesHostname`) oltre a `SslPolicyErrors` (difesa in profondità).
+- Journal: `AcknowledgeAsync` oltre la numerazione locale sposta anche `NextSequence` dopo l'ultima confermata (il server non deve mai rivedere una sequenza già usata). `ResetForEnrollmentAsync` riceve anche il token protetto, così token e azzeramento stanno nella stessa transazione.
+- Pacchetto aggiunto: `Microsoft.Data.Sqlite` 10.0.16 (`Directory.Packages.props`); lock file aggiornati.
+
+File toccati:
+- Creati: `src/Underdome.Agent/Configuration/{AgentOptions,AgentOptionsValidator,MacAddressFormat}.cs`, `Hosting/{AgentExitCodes,AgentLog,AgentHostRunner,AgentHostBuilder,AgentCommandLine,AgentStartupChecks}.cs`, `Storage/{AclInspector,DataDirectories,AgentJournal,IAgentJournal,JournalSchema,LocalStationState,AgentJson}.cs`, `Security/TokenStore.cs`, `Enrollment/{EnrollCommand,EnrollmentSupport,StatusCommand}.cs`, `Tls/{ServerCertificateValidator,ServerTrust}.cs`, `Interop/README.md`, `appsettings.Development.json`; test: `tests/Underdome.Agent.Tests/NativeApiAllowlist.cs`, `Support/AgentTestSupport.cs`, `Configuration/AgentOptionsTests.cs`, `Storage/AgentJournalTests.cs`, `Enrollment/EnrollCommandTests.cs`, `Tls/ServerCertificateValidatorTests.cs`.
+- Modificati: `src/Underdome.Agent/Program.cs`, `Underdome.Agent.csproj`, `appsettings.json`, `appsettings.Local.json.example`, `packages.lock.json`; `Directory.Packages.props`; `tests/Underdome.Agent.Tests/ArchitectureTests.cs` (segnaposto sostituito da `AgentAssembly_NativeImports_AreInAllowlist` e `AgentAssembly_NativeImports_AreOnlyInInteropNamespace`), `Underdome.Agent.Tests.csproj`, `packages.lock.json`.

@@ -364,11 +364,11 @@ public sealed class QaEventIngestionTests
             new(Guid.CreateVersion7(T0), 4, AgentEventType.AccessCancelled, T0, sessionRef),
             new(Guid.CreateVersion7(T0), 5, AgentEventType.FirstGameStarted, T0, null),
             new(Guid.CreateVersion7(T0), 6, AgentEventType.FirstGameStarted, T0, sessionRef),
-            new(Guid.CreateVersion7(T0), 7, AgentEventType.FirstGameStarted, T0, new GamePayload(Guid.Empty, null, "game.exe")),
+            new(Guid.CreateVersion7(T0), 7, AgentEventType.FirstGameStarted, T0, new GamePayload(Guid.Empty, CatalogSeed.DefaultGameId, "game.exe")),
             new(Guid.CreateVersion7(T0), 8, AgentEventType.GameStarted, T0, sessionRef),
             new(Guid.CreateVersion7(T0), 9, AgentEventType.GameStopped, T0, null),
             new(Guid.CreateVersion7(T0), 10, AgentEventType.GameStopped, T0, sessionRef),
-            new(Guid.CreateVersion7(T0), 11, AgentEventType.GameStopped, T0, new GamePayload(Guid.Empty, null, "game.exe")),
+            new(Guid.CreateVersion7(T0), 11, AgentEventType.GameStopped, T0, new GamePayload(Guid.Empty, CatalogSeed.DefaultGameId, "game.exe")),
             new(Guid.CreateVersion7(T0), 12, AgentEventType.CloseRequested, T0, null),
             new(Guid.CreateVersion7(T0), 13, AgentEventType.CloseRequested, T0, gamePayload),
             new(Guid.CreateVersion7(T0), 14, AgentEventType.CloseRequested, T0, new SessionRefPayload(Guid.Empty)),
@@ -412,13 +412,13 @@ public sealed class QaEventIngestionTests
         var open = await SessionTestHelpers.WithSessionsAsync(factory, s => s.OpenSessionAsync(stationId, Operator, ct));
         var sessionId = open.SessionId!.Value;
 
-        var bad1 = new AgentEvent(Guid.CreateVersion7(T0), 1, AgentEventType.FirstGameStarted, T0, new GamePayload(sessionId, null, ""));
-        var bad2 = new AgentEvent(Guid.CreateVersion7(T0), 2, AgentEventType.FirstGameStarted, T0, new GamePayload(sessionId, null, "   "));
-        var bad3 = new AgentEvent(Guid.CreateVersion7(T0), 3, AgentEventType.GameStarted, T0, new GamePayload(sessionId, null, "game\u0000.exe"));
-        var bad4 = new AgentEvent(Guid.CreateVersion7(T0), 4, AgentEventType.GameStopped, T0, new GamePayload(sessionId, null, "game\n.exe"));
-        var bad5 = new AgentEvent(Guid.CreateVersion7(T0), 5, AgentEventType.GameStopped, T0, new GamePayload(sessionId, null, "game\t.exe"));
-        var bad6 = new AgentEvent(Guid.CreateVersion7(T0), 6, AgentEventType.FirstGameStarted, T0, new GamePayload(sessionId, null, new string('a', 261)));
-        var good = new AgentEvent(Guid.CreateVersion7(T0), 7, AgentEventType.FirstGameStarted, T0, new GamePayload(sessionId, null, " valorant.exe "));
+        var bad1 = new AgentEvent(Guid.CreateVersion7(T0), 1, AgentEventType.FirstGameStarted, T0, new GamePayload(sessionId, CatalogSeed.DefaultGameId, ""));
+        var bad2 = new AgentEvent(Guid.CreateVersion7(T0), 2, AgentEventType.FirstGameStarted, T0, new GamePayload(sessionId, CatalogSeed.DefaultGameId, "   "));
+        var bad3 = new AgentEvent(Guid.CreateVersion7(T0), 3, AgentEventType.GameStarted, T0, new GamePayload(sessionId, CatalogSeed.DefaultGameId, "game\u0000.exe"));
+        var bad4 = new AgentEvent(Guid.CreateVersion7(T0), 4, AgentEventType.GameStopped, T0, new GamePayload(sessionId, CatalogSeed.DefaultGameId, "game\n.exe"));
+        var bad5 = new AgentEvent(Guid.CreateVersion7(T0), 5, AgentEventType.GameStopped, T0, new GamePayload(sessionId, CatalogSeed.DefaultGameId, "game\t.exe"));
+        var bad6 = new AgentEvent(Guid.CreateVersion7(T0), 6, AgentEventType.FirstGameStarted, T0, new GamePayload(sessionId, CatalogSeed.DefaultGameId, new string('a', 261)));
+        var good = new AgentEvent(Guid.CreateVersion7(T0), 7, AgentEventType.FirstGameStarted, T0, new GamePayload(sessionId, CatalogSeed.DefaultGameId, " valorant.exe "));
 
         var ack = await agent.ReportEventsAsync(bad1, bad2, bad3, bad4, bad5, bad6, good);
         Assert.Equal(7L, ack.LastSequence);

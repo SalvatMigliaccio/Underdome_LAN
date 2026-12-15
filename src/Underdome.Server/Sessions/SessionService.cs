@@ -983,7 +983,13 @@ public sealed class SessionService : ISessionService
                 return SessionOperationResult.Ok(sessionId: session.Id);
             }
 
-            var hasFirstGame = await HasFirstGameEventAsync(session.Id, cancellationToken).ConfigureAwait(false);
+            // Piano 035, par. 5.1 (TR-03, Q29, Q74): solo una voce Game abilitata e assegnata fa partire il tempo;
+            // le altre si salvano come GameStarted (statistiche), senza trigger di stato e senza rifiuto.
+            var notBillableReason = await GameBillability
+                .GetNotBillableReasonAsync(_db, stationId, payload.CatalogItemId, cancellationToken)
+                .ConfigureAwait(false);
+            var billable = notBillableReason is null;
+            var hasFirstGame = !billable || await HasFirstGameEventAsync(session.Id, cancellationToken).ConfigureAwait(false);
             var agentActor = Actor.Agent(stationId);
             var eventType = hasFirstGame ? SessionEventType.GameStarted : SessionEventType.FirstGameStarted;
 
@@ -1015,20 +1021,41 @@ public sealed class SessionService : ISessionService
             };
             _db.SessionEvents.Add(gameEvent);
 
-            AddAuditEntry(
-                now,
-                agentActor,
-                hasFirstGame ? AuditActions.SessionGameStarted : AuditActions.SessionFirstGameStarted,
-                "Session",
-                session.Id.ToString(),
-                new
-                {
-                    stationId,
-                    eventId,
-                    catalogItemId = payload.CatalogItemId,
-                    processName = payload.ProcessName,
-                    occurredAt,
-                });
+            if (billable)
+            {
+                AddAuditEntry(
+                    now,
+                    agentActor,
+                    hasFirstGame ? AuditActions.SessionGameStarted : AuditActions.SessionFirstGameStarted,
+                    "Session",
+                    session.Id.ToString(),
+                    new
+                    {
+                        stationId,
+                        eventId,
+                        catalogItemId = payload.CatalogItemId,
+                        processName = payload.ProcessName,
+                        occurredAt,
+                    });
+            }
+            else
+            {
+                AddAuditEntry(
+                    now,
+                    agentActor,
+                    AuditActions.SessionGameStartedNotBillable,
+                    "Session",
+                    session.Id.ToString(),
+                    new
+                    {
+                        stationId,
+                        eventId,
+                        catalogItemId = payload.CatalogItemId,
+                        processName = payload.ProcessName,
+                        occurredAt,
+                        reason = notBillableReason,
+                    });
+            }
 
             var (billingResult, isPaused) = await _billing.CalculateWithStateAsync(session, cancellationToken).ConfigureAwait(false);
             postCommitView = BuildSessionView(session, billingResult, isPaused, now);
@@ -1041,6 +1068,10 @@ public sealed class SessionService : ISessionService
             if (!hasFirstGame)
             {
                 SessionsLog.SessionFirstGameStarted(_logger, session.Id, stationId, occurredAt);
+            }
+            else if (notBillableReason is not null)
+            {
+                SessionsLog.SessionGameStartedNotBillable(_logger, session.Id, stationId, payload.ProcessName, payload.CatalogItemId, notBillableReason);
             }
         }
 
@@ -2310,7 +2341,9 @@ public sealed class SessionService : ISessionService
             EffectiveSeconds: billing.EffectiveSeconds,
             AmountCents: billing.AmountCents,
             PaymentStatus: session.PaymentStatus == PaymentStatus.Paid ? PaymentStatusView.Paid : PaymentStatusView.Unpaid,
-            ServerTime: serverTime);
+            ServerTime: serverTime,
+            RateCentsPerHourSnapshot: session.RateCentsPerHourSnapshot,
+            MinimumMinutesSnapshot: session.MinimumMinutesSnapshot);
 
     private static async Task<SessionOperationResult> AbortAsync(
         IDbContextTransaction? tx,

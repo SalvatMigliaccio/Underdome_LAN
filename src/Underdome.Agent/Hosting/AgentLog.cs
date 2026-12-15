@@ -1,0 +1,262 @@
+using Microsoft.Extensions.Logging;
+using Underdome.Agent.Configuration;
+using Underdome.Contracts.Agents;
+using Underdome.Contracts.Stations;
+using Underdome.Domain.Stations;
+
+namespace Underdome.Agent.Hosting;
+
+/// <summary>Eventi di log dell'agente con EventId stabili (piani 036, 037). Mai token, codici di registrazione o
+/// altri segreti nei parametri (CLAUDE.md regola 5).</summary>
+// Req: AG-01, AG-02, AG-04, SC-13, NF-09
+internal static partial class AgentLog
+{
+    // 1000-1099: avvio e configurazione (piano 036).
+    [LoggerMessage(EventId = 1001, EventName = "InvalidConfiguration", Level = LogLevel.Critical,
+        Message = "Configurazione dell'agente non valida: {Failures} L'agente non parte (codice 3).")]
+    public static partial void InvalidConfiguration(ILogger logger, IEnumerable<string> failures);
+
+    [LoggerMessage(EventId = 1002, EventName = "SessionModeNotAllowed", Level = LogLevel.Critical,
+        Message = "SessionMode = CurrentUser e' ammesso solo nell'ambiente Development (ambiente attuale: {Environment}). L'agente non parte (codice 3).")]
+    public static partial void SessionModeNotAllowed(ILogger logger, string environment);
+
+    [LoggerMessage(EventId = 1003, EventName = "DataDirectoryAclTooBroad", Level = LogLevel.Critical,
+        Message = "La cartella dei dati {Path} e' accessibile a gruppi ampi (Users, Authenticated Users, Everyone o INTERACTIVE). L'agente non parte (codice 3).")]
+    public static partial void DataDirectoryAclTooBroad(ILogger logger, string path);
+
+    [LoggerMessage(EventId = 1004, EventName = "CaFingerprintMismatch", Level = LogLevel.Critical,
+        Message = "L'impronta SHA-256 della CA {Path} non coincide con Agent:Server:CaSha256. L'agente non parte (codice 3).")]
+    public static partial void CaFingerprintMismatch(ILogger logger, string path);
+
+    [LoggerMessage(EventId = 1005, EventName = "JournalUnavailable", Level = LogLevel.Critical,
+        Message = "Journal locale {Path} non apribile o non valido. L'agente non parte (codice 3).")]
+    public static partial void JournalUnavailable(ILogger logger, string path, Exception exception);
+
+    [LoggerMessage(EventId = 1006, EventName = "StartupAborted", Level = LogLevel.Error,
+        Message = "Avvio dell'agente interrotto con codice di uscita {ExitCode}.")]
+    public static partial void StartupAborted(ILogger logger, int exitCode);
+
+    [LoggerMessage(EventId = 1007, EventName = "AgentCrashed", Level = LogLevel.Critical,
+        Message = "Errore non gestito: l'agente si ferma (codice 1).")]
+    public static partial void AgentCrashed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 1008, EventName = "AgentNotEnrolled", Level = LogLevel.Warning,
+        Message = "Postazione non registrata: nessun collegamento al server. Eseguire 'Underdome.Agent.exe enroll' da un prompt elevato.")]
+    public static partial void AgentNotEnrolled(ILogger logger);
+
+    [LoggerMessage(EventId = 1009, EventName = "DataDirectoryReady", Level = LogLevel.Information,
+        Message = "Cartella dei dati pronta: {Path} (modalita' {Mode}).")]
+    public static partial void DataDirectoryReady(ILogger logger, string path, AgentSessionMode mode);
+
+    [LoggerMessage(EventId = 1010, EventName = "CaCertificateUnreadable", Level = LogLevel.Critical,
+        Message = "CA della sala {Path} non leggibile. L'agente non parte (codice 3).")]
+    public static partial void CaCertificateUnreadable(ILogger logger, string path);
+
+    [LoggerMessage(EventId = 1011, EventName = "DevelopmentCertificateTrusted", Level = LogLevel.Warning,
+        Message = "Certificato di sviluppo accettato verso {Host} (solo Development e loopback, mai sulle postazioni).")]
+    public static partial void DevelopmentCertificateTrusted(ILogger logger, string host);
+
+    [LoggerMessage(EventId = 1012, EventName = "AgentStarted", Level = LogLevel.Information,
+        Message = "Agente avviato: modalita' {Mode}, ambiente {Environment}, versione {Version}.")]
+    public static partial void AgentStarting(ILogger logger, AgentSessionMode mode, string environment, string version);
+
+    // 1100-1199: registrazione (piano 036, par. 5.5).
+    [LoggerMessage(EventId = 1101, EventName = "EnrollSucceeded", Level = LogLevel.Information,
+        Message = "Postazione {StationNumber} registrata presso {Server} (MAC {MacAddress}).")]
+    public static partial void EnrollSucceeded(ILogger logger, int stationNumber, string server, string macAddress);
+
+    [LoggerMessage(EventId = 1102, EventName = "EnrollRejected", Level = LogLevel.Warning,
+        Message = "Registrazione rifiutata dal server {Server}: HTTP {StatusCode}.")]
+    public static partial void EnrollRejected(ILogger logger, string server, int statusCode);
+
+    [LoggerMessage(EventId = 1103, EventName = "EnrollUnreachable", Level = LogLevel.Warning,
+        Message = "Server {Server} non raggiungibile durante la registrazione ({ErrorType}).")]
+    public static partial void EnrollUnreachable(ILogger logger, string server, string errorType);
+
+    // 1200-1299: collegamento al server (piano 037).
+    [LoggerMessage(EventId = 1201, EventName = "ServerConnected", Level = LogLevel.Information,
+        Message = "Collegato al server {Server}.")]
+    public static partial void ServerConnected(ILogger logger, string server);
+
+    [LoggerMessage(EventId = 1202, EventName = "ServerDisconnected", Level = LogLevel.Warning,
+        Message = "Collegamento al server perso ({ErrorType}): nuovo tentativo tra {DelaySeconds} s.")]
+    public static partial void ServerDisconnected(ILogger logger, string errorType, int delaySeconds);
+
+    [LoggerMessage(EventId = 1203, EventName = "ServerConnectFailed", Level = LogLevel.Warning,
+        Message = "Collegamento al server non riuscito ({ErrorType}): nuovo tentativo tra {DelaySeconds} s.")]
+    public static partial void ServerConnectFailed(ILogger logger, string errorType, int delaySeconds);
+
+    [LoggerMessage(EventId = 1204, EventName = "TokenRejected", Level = LogLevel.Error,
+        Message = "Il server ha rifiutato il token della postazione (revocato o non valido): ripetere 'enroll'. Nuovo tentativo tra {DelaySeconds} s.")]
+    public static partial void TokenRejected(ILogger logger, int delaySeconds);
+
+    [LoggerMessage(EventId = 1205, EventName = "UnsupportedProtocol", Level = LogLevel.Error,
+        Message = "Il server non accetta la versione del protocollo {ProtocolVersion}: aggiornare l'agente. Nuovo tentativo tra {DelaySeconds} s.")]
+    public static partial void UnsupportedProtocol(ILogger logger, int protocolVersion, int delaySeconds);
+
+    [LoggerMessage(EventId = 1206, EventName = "HelloCompleted", Level = LogLevel.Information,
+        Message = "Hello completato: postazione {StationNumber}, stato del server {ServerState}, ultima sequenza del server {ServerLastSequence}, comandi in attesa {PendingCommands}, scarto orologio {ClockOffsetMs} ms.")]
+    public static partial void HelloCompleted(ILogger logger, int stationNumber, StationState serverState, long serverLastSequence, int pendingCommands, long clockOffsetMs);
+
+    [LoggerMessage(EventId = 1207, EventName = "ServerCertificateRejected", Level = LogLevel.Error,
+        Message = "Certificato del server {Host} rifiutato: non firmato dalla CA fissata o nome non corrispondente.")]
+    public static partial void ServerCertificateRejected(ILogger logger, string host);
+
+    [LoggerMessage(EventId = 1208, EventName = "ClockSkewDetected", Level = LogLevel.Warning,
+        Message = "Orologio locale scostato di {OffsetSeconds} s dal server (soglia {ThresholdSeconds} s): gli eventi usano l'ora del server.")]
+    public static partial void ClockSkewDetected(ILogger logger, long offsetSeconds, int thresholdSeconds);
+
+    [LoggerMessage(EventId = 1209, EventName = "ServerSequenceBehind", Level = LogLevel.Warning,
+        Message = "Il server ha confermato fino a {ServerLastSequence}, il journal fino a {LocalLastAcked}: si rimanda da {ServerLastSequence} + 1.")]
+    public static partial void ServerSequenceBehind(ILogger logger, long serverLastSequence, long localLastAcked);
+
+    // 1300-1399: coda degli eventi, heartbeat e avvisi (piano 037).
+    [LoggerMessage(EventId = 1301, EventName = "EventsAcknowledged", Level = LogLevel.Debug,
+        Message = "Eventi confermati fino a {LastSequence} ({Count} inviati).")]
+    public static partial void EventsAcknowledged(ILogger logger, long lastSequence, int count);
+
+    [LoggerMessage(EventId = 1302, EventName = "EventRejected", Level = LogLevel.Warning,
+        Message = "Evento {Sequence} di tipo {EventType} rifiutato dal server: {Reason}.")]
+    public static partial void EventRejected(ILogger logger, long sequence, AgentEventType eventType, EventRejectionReason reason);
+
+    [LoggerMessage(EventId = 1303, EventName = "BatchTooLarge", Level = LogLevel.Warning,
+        Message = "Lotto di eventi troppo grande per il server: si riduce a {BatchSize}.")]
+    public static partial void BatchTooLarge(ILogger logger, int batchSize);
+
+    [LoggerMessage(EventId = 1304, EventName = "OutboxSendFailed", Level = LogLevel.Warning,
+        Message = "Invio degli eventi non riuscito ({ErrorType}): nuovo tentativo al prossimo collegamento o tra {RetrySeconds} s.")]
+    public static partial void OutboxSendFailed(ILogger logger, string errorType, int retrySeconds);
+
+    [LoggerMessage(EventId = 1305, EventName = "HeartbeatFailed", Level = LogLevel.Debug,
+        Message = "Heartbeat non inviato ({ErrorType}).")]
+    public static partial void HeartbeatFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(EventId = 1306, EventName = "AlertDropped", Level = LogLevel.Warning,
+        Message = "Coda degli avvisi offline piena ({Capacity}): scartato l'avviso piu' vecchio di tipo {AlertType}.")]
+    public static partial void AlertDropped(ILogger logger, int capacity, AgentAlertType alertType);
+
+    [LoggerMessage(EventId = 1307, EventName = "AlertSendFailed", Level = LogLevel.Warning,
+        Message = "Invio dell'avviso {AlertType} non riuscito ({ErrorType}): resta in coda.")]
+    public static partial void AlertSendFailed(ILogger logger, AgentAlertType alertType, string errorType);
+
+    [LoggerMessage(EventId = 1309, EventName = "ServerMessageIgnored", Level = LogLevel.Warning,
+        Message = "Messaggio {Method} del server non valido: ignorato.")]
+    public static partial void ServerMessageIgnored(ILogger logger, string method);
+
+    // 1400-1499: stato locale e sequenza di avvio (piano 037).
+    [LoggerMessage(EventId = 1401, EventName = "LocalTransitionRejected", Level = LogLevel.Warning,
+        Message = "Transizione locale rifiutata: {State} + {Trigger} ({Error}).")]
+    public static partial void LocalTransitionRejected(ILogger logger, StationState state, StationTrigger trigger, TransitionError? error);
+
+    [LoggerMessage(EventId = 1402, EventName = "LocalStateChanged", Level = LogLevel.Information,
+        Message = "Stato locale: {From} -> {To} ({Trigger}).")]
+    public static partial void LocalStateChanged(ILogger logger, StationState from, StationState to, StationTrigger trigger);
+
+    [LoggerMessage(EventId = 1403, EventName = "ServerStateAdopted", Level = LogLevel.Information,
+        Message = "Stato locale allineato al server: {From} -> {To}, sessione {SessionId}.")]
+    public static partial void ServerStateAdopted(ILogger logger, StationState from, StationState to, Guid? sessionId);
+
+    [LoggerMessage(EventId = 1404, EventName = "BootTrigger", Level = LogLevel.Information,
+        Message = "Avvio dell'agente: {Trigger} (spegnimento ordinato precedente: {CleanShutdown}).")]
+    public static partial void BootTrigger(ILogger logger, AgentStateTrigger trigger, bool cleanShutdown);
+
+    [LoggerMessage(EventId = 1405, EventName = "SessionGapDetected", Level = LogLevel.Warning,
+        Message = "Buco nella sessione {SessionId}: agente fermo da {From:O} a {To:O}.")]
+    public static partial void SessionGapDetected(ILogger logger, Guid sessionId, DateTimeOffset from, DateTimeOffset to);
+
+    [LoggerMessage(EventId = 1406, EventName = "BootCompleted", Level = LogLevel.Information,
+        Message = "Fine avvio: {Trigger} (server raggiunto: {ServerReached}).")]
+    public static partial void BootCompleted(ILogger logger, AgentStateTrigger trigger, bool serverReached);
+
+    [LoggerMessage(EventId = 1407, EventName = "BootTriggerRetried", Level = LogLevel.Warning,
+        Message = "Il server ha rifiutato {Rejected}: si riprova una volta con {Retry}.")]
+    public static partial void BootTriggerRetried(ILogger logger, AgentStateTrigger rejected, AgentStateTrigger retry);
+
+    [LoggerMessage(EventId = 1409, EventName = "CommandStateForced", Level = LogLevel.Warning,
+        Message = "Stato locale allineato al server con un trigger non ammesso localmente: {From} + {Trigger} -> {To}.")]
+    public static partial void CommandStateForced(ILogger logger, StationState from, StationTrigger trigger, StationState to);
+
+    // 1500-1599: comandi del server (piano 038).
+    [LoggerMessage(EventId = 1501, EventName = "CommandProcessed", Level = LogLevel.Information,
+        Message = "Comando {CommandType} ({CommandId}): {Outcome} {ErrorCode}.")]
+    public static partial void CommandProcessed(ILogger logger, CommandType commandType, Guid commandId, CommandOutcome outcome, string? errorCode);
+
+    [LoggerMessage(EventId = 1502, EventName = "CommandRepeated", Level = LogLevel.Information,
+        Message = "Comando {CommandType} ({CommandId}) gia' eseguito: si rimanda l'esito {Outcome} senza rieseguirlo.")]
+    public static partial void CommandRepeated(ILogger logger, CommandType commandType, Guid commandId, CommandOutcome outcome);
+
+    [LoggerMessage(EventId = 1503, EventName = "CommandFailed", Level = LogLevel.Error,
+        Message = "Comando {CommandType} ({CommandId}) fallito per un errore imprevisto dell'agente (agent-error).")]
+    public static partial void CommandFailed(ILogger logger, CommandType commandType, Guid commandId, Exception exception);
+
+    [LoggerMessage(EventId = 1504, EventName = "CommandAligned", Level = LogLevel.Warning,
+        Message = "Comando {CommandType} ({CommandId}) gia' applicato dal server: stato locale {From} allineato a {To}.")]
+    public static partial void CommandAligned(ILogger logger, CommandType commandType, Guid commandId, StationState from, StationState to);
+
+    [LoggerMessage(EventId = 1505, EventName = "CommandSessionAdopted", Level = LogLevel.Warning,
+        Message = "Sessione del comando diversa da quella locale ({LocalSessionId}): si adotta {SessionId} del server.")]
+    public static partial void CommandSessionAdopted(ILogger logger, Guid? localSessionId, Guid sessionId);
+
+    [LoggerMessage(EventId = 1506, EventName = "CommandNotAllowedInState", Level = LogLevel.Information,
+        Message = "Comando {CommandType} ({CommandId}) non ammesso nello stato {State}: not-allowed-in-state.")]
+    public static partial void CommandNotAllowedInState(ILogger logger, CommandType commandType, Guid commandId, StationState state);
+
+    [LoggerMessage(EventId = 1507, EventName = "MessageForwarded", Level = LogLevel.Information,
+        Message = "Messaggio del gestore ({CommandId}, {Length} caratteri): consegnato alla shell {Delivered}.")]
+    public static partial void MessageForwarded(ILogger logger, Guid commandId, int length, bool delivered);
+
+    // 1600-1649: pulizia (piano 038).
+    [LoggerMessage(EventId = 1601, EventName = "CleanupStarted", Level = LogLevel.Information,
+        Message = "Pulizia avviata: {Steps} passi, consenso alla pulizia incompleta {PartialAcknowledged}.")]
+    public static partial void CleanupStarted(ILogger logger, int steps, bool partialAcknowledged);
+
+    [LoggerMessage(EventId = 1602, EventName = "CleanupStepSucceeded", Level = LogLevel.Information,
+        Message = "Passo di pulizia {Step} riuscito.")]
+    public static partial void CleanupStepSucceeded(ILogger logger, string step);
+
+    [LoggerMessage(EventId = 1603, EventName = "CleanupStepFailed", Level = LogLevel.Warning,
+        Message = "Passo di pulizia {Step} fallito: {ErrorCode}.")]
+    public static partial void CleanupStepFailed(ILogger logger, string step, string errorCode);
+
+    [LoggerMessage(EventId = 1604, EventName = "CleanupStepError", Level = LogLevel.Error,
+        Message = "Passo di pulizia {Step}: errore imprevisto.")]
+    public static partial void CleanupStepError(ILogger logger, string step, Exception exception);
+
+    [LoggerMessage(EventId = 1605, EventName = "CleanupFailed", Level = LogLevel.Warning,
+        Message = "Pulizia non riuscita ({ErrorCode}): postazione Bloccata, avviso al gestore (SC-10).")]
+    public static partial void CleanupFailed(ILogger logger, string errorCode);
+
+    [LoggerMessage(EventId = 1606, EventName = "CleanupSucceeded", Level = LogLevel.Information,
+        Message = "Pulizia riuscita: postazione Pronta.")]
+    public static partial void CleanupSucceeded(ILogger logger);
+
+    [LoggerMessage(EventId = 1607, EventName = "CleanupSkipped", Level = LogLevel.Information,
+        Message = "Pulizia non avviata: stato locale {State} (serve Pulizia).")]
+    public static partial void CleanupSkipped(ILogger logger, StationState state);
+
+    [LoggerMessage(EventId = 1608, EventName = "PartialCleanupAcknowledged", Level = LogLevel.Warning,
+        Message = "Agent:Cleanup:PartialCleanupAcknowledged = true: la pulizia porta a Pronta senza i passi di M6 (profilo, launcher). Ammesso solo sul PC di sviluppo o sul PC pilota con account di prova (Q69).")]
+    public static partial void PartialCleanupAcknowledged(ILogger logger);
+
+    // 1650-1699: azioni del cliente (piano 038).
+    [LoggerMessage(EventId = 1651, EventName = "ClientActionAccepted", Level = LogLevel.Information,
+        Message = "Azione del cliente {Action} accettata.")]
+    public static partial void ClientActionAccepted(ILogger logger, string action);
+
+    [LoggerMessage(EventId = 1652, EventName = "ClientActionRejected", Level = LogLevel.Information,
+        Message = "Azione del cliente {Action} rifiutata: {ErrorCode}.")]
+    public static partial void ClientActionRejected(ILogger logger, string action, string errorCode);
+
+    [LoggerMessage(EventId = 1653, EventName = "ClientAppsCloseNotImplemented", Level = LogLevel.Information,
+        Message = "Chiusura delle applicazioni del cliente non ancora disponibile (piano 045): nessuna applicazione chiusa.")]
+    public static partial void ClientAppsCloseNotImplemented(ILogger logger);
+
+    // 1700-1749: shell e lavori in background (piani 038, 040).
+    [LoggerMessage(EventId = 1701, EventName = "ShellNotificationDropped", Level = LogLevel.Debug,
+        Message = "Notifica {Type} per la shell scartata: nessuna shell collegata.")]
+    public static partial void ShellNotificationDropped(ILogger logger, string type);
+
+    [LoggerMessage(EventId = 1702, EventName = "BackgroundWorkFailed", Level = LogLevel.Error,
+        Message = "Lavoro in background {Name} terminato con un errore.")]
+    public static partial void BackgroundWorkFailed(ILogger logger, string name, Exception exception);
+}

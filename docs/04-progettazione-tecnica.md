@@ -201,7 +201,7 @@ stateDiagram-v2
 | RichiestaAccesso | `AccessRejected` / `AccessExpired` / `AccessCancelled` | Pronta | Gestore / Sistema / Cliente | La postazione mostra l'esito (CV-03) |
 | RichiestaAccesso | `AccessAccepted` | SessioneAperta | Gestore | Crea `Session` con snapshot di tariffa e minimo |
 | Pronta | `SessionOpened` | SessioneAperta | Gestore | Come sopra, `OpenedVia = Panel` |
-| SessioneAperta | `FirstGameStarted` | InGioco | Agente | Solo voci `Kind = Game` (TR-03) |
+| SessioneAperta | `FirstGameStarted` | InGioco | Agente | Solo voci `Kind = Game` abilitate e assegnate alla postazione, verificate dal server all'ingestione (TR-03, Q29, Q63; piano 035). Le altre (launcher, app, voce nulla, sconosciuta, disabilitata, non assegnata) si salvano come `GameStarted` senza trigger né rifiuto, con voce di registro `SessionGameStartedNotBillable` e motivo (Q74) |
 | SessioneAperta / InGioco | `Paused` / `Resumed` | invariato | Gestore | Pausa come attributo della sessione, non come stato (TR-05) |
 | SessioneAperta / InGioco | `SessionEnded` | Chiusura | Cliente / Gestore | Calcolo del conto sul server (PN-06) |
 | Chiusura | `BillSettled` | Pulizia | Gestore / Sistema | Vedi domanda D1 |
@@ -253,7 +253,7 @@ Contratti in `Underdome.Contracts.Agents` (`AgentProtocol.Version = 1`). Prima d
 
 | Metodo | Contenuto | Risposta |
 | --- | --- | --- |
-| `Hello(AgentHello)` | `ProtocolVersion`, `AgentVersion`, `MacAddress`, `LocalState`, `OpenSessionId?`, `LastAckedSequence`, `LastExecutedCommandId`, `CatalogVersion`, `BootedAt` | `HelloResponse`: `ServerTime`, `StationConfig` (`StationNumber`, `DisplayName`, `ProfileName`, `OverlayCombo`, `RateCentsPerHour`, `MinimumMinutes`, `HeartbeatIntervalSeconds`), `CatalogVersion`, `ServerLastSequence`, `PendingCommands` |
+| `Hello(AgentHello)` | `ProtocolVersion`, `AgentVersion`, `MacAddress`, `LocalState`, `OpenSessionId?`, `LastAckedSequence`, `LastExecutedCommandId`, `CatalogVersion`, `BootedAt` | `HelloResponse`: `ServerTime`, `StationConfig` (`StationNumber`, `DisplayName`, `ProfileName`, `OverlayCombo`, `RateCentsPerHour`, `MinimumMinutes`, `HeartbeatIntervalSeconds`), `CatalogVersion`, `ServerLastSequence`, `PendingCommands`, `ServerState` (stato autorevole della postazione), `OpenSession` (`SessionView?` della sessione aperta) — ultimi due aggiunti in coda (piano 034, Q72) |
 | `ReportEvents(EventBatch)` | Eventi `AgentEvent` (`EventId`, `Sequence`, `Type`, `OccurredAt`, `AgentEventPayload?`) | `EventAck(LastSequence, Rejected)` con `RejectedEvent(EventId, Sequence, Reason)` |
 | `CommandResult(CommandResultMessage)` | `CommandId`, `Outcome` (`Succeeded`/`Failed`/`Rejected`/`Expired`), `ErrorCode` | — |
 | `Heartbeat(StationStatus)` | Stato, app in primo piano, voce del catalogo in esecuzione, uso CPU/RAM dell'agente | — (ogni 10 s, configurabile; senza messaggi per `Agents:OfflineAfterSeconds` = 30 s la postazione passa a `Offline` con avviso `StationOffline` se non era `Off`, Q25) |
@@ -276,7 +276,9 @@ Payload polimorfici degli eventi (`AgentEventPayload`, elenco chiuso con discrim
 | `ExecuteCommand(CommandEnvelope)` | `CommandId`, `Type`, `Payload` (`CommandPayload?`), `IssuedAt`, `ExpiresAt` |
 | `CatalogChanged(version)` | L'agente scarica `GET /agent/catalog` e le immagini mancanti da `GET /agent/media/{sha256}` |
 | `ConfigChanged(StationConfig)` | Tariffa, profilo, combinazione overlay |
-| `SessionUpdated(SessionView)` | Stato della sessione, inizio del tempo, pausa, importo calcolato dal server (per TR-07) |
+| `SessionUpdated(SessionView)` | Stato della sessione, inizio del tempo, pausa, importo calcolato dal server (per TR-07); in coda `RateCentsPerHourSnapshot` e `MinimumMinutesSnapshot`, tariffa e minimo congelati della sessione, usati dall'agente solo per la stima tra un aggiornamento e l'altro (TR-01, D-23; piano 034, Q72) |
+
+Le aggiunte di Q72 sono in coda ai record posizionali, senza cambio di `AgentProtocol.Version` (nessun agente era installato). Gli enum dell'hub (`StationState`, `CatalogItemKind`, `CatalogLauncher`, …) viaggiano **come numeri**: il formato a stringhe della pipe (§5) si applica sulle proprietà dei contratti della shell, mai sui tipi.
 
 Tipi di comando (`CommandType`, elenco chiuso, AG-03, più `BeginCleanup` secondo D-27): `GrantAccess`, `DenyAccess`, `OpenSession`, `EndSession`, `PauseSession`, `ResumeSession`, `Lock`, `ShowMessage`, `CloseApp`, `Shutdown`, `Restart`, `EnterMaintenance`, `ExitMaintenance`, `RetryCleanup`, `BeginCleanup`.
 
@@ -297,29 +299,48 @@ Payload polimorfici dei comandi (`CommandPayload`, elenco chiuso con discriminat
 
 ## 5. Protocollo shell ↔ agente
 
-- **Trasporto**: named pipe `\\.\pipe\Underdome.Shell` creata dall'agente (SYSTEM).
+Contratti in `Underdome.Contracts.Shell` (piano 034): `ShellProtocol` (`Version = 1`, `MaxMessageBytes = 65536`, codici d'errore), `ShellMessages`, `ShellViews`, `ShellMessageRouting`. Fixture d'oro di ogni messaggio in `tests/fixtures/shell-protocol/<type>.json`, usate da agente, shell e frontend.
+
+- **Trasporto**: named pipe creata dall'agente (SYSTEM); il nome (proposto `Underdome.Shell`) è configurazione (NF-09), non sta nei contratti.
 - **Sicurezza della pipe**: ACL esplicita con SYSTEM (controllo completo) e il **SID dell'utente cliente** (lettura/scrittura); accesso negato a `NT AUTHORITY\NETWORK`; nessun altro gruppo. L'agente controlla anche il processo chiamante (`GetNamedPipeClientProcessId`): deve essere l'eseguibile della shell, dal percorso di installazione, nella sessione del cliente. Una sola connessione alla volta.
-- **Formato**: messaggi JSON UTF-8 con prefisso di lunghezza a 4 byte, dimensione massima 64 KB, campo `type` da un elenco chiuso; tutto il resto viene rifiutato e registrato.
+- **Formato**: messaggi JSON UTF-8 (`System.Text.Json`, `JsonSerializerDefaults.Web`, camelCase) con prefisso di lunghezza a 4 byte, dimensione massima 64 KB, campo discriminatore `type` da un elenco chiuso: un `type` sconosciuto o assente è un errore di deserializzazione, il messaggio viene rifiutato e registrato.
+- **Enum come stringhe** sulla pipe (`"outcome":"Rejected"`, `"state":"InGame"`): gli enum nuovi della pipe hanno `JsonStringEnumConverter` sul tipo; quelli condivisi con l'hub (`StationState`, `CatalogItemKind`, `CatalogLauncher`) lo hanno **sulla proprietà** dei record della shell, così sull'hub agente restano numerici (§4).
+- **Nessun comando o percorso** dalla shell (AG-07): `LaunchItem` e `CloseItem` portano solo l'id del catalogo; `ShellCatalogItem` non ha comando, argomenti né matcher, e le immagini sono nomi `<sha256>.<ext>` da comporre con `ShellInfo.MediaBaseUrl` (FE-11).
 
-| Shell → agente (richieste) | Effetto |
-| --- | --- |
-| `GetSnapshot` | Stato, sessione, configurazione postazione, catalogo filtrato per installati (FE-09, FE-10) |
-| `RequestAccess` / `CancelAccessRequest` | Evento verso il server (CV-03, D-08) |
-| `LaunchItem(catalogItemId)` | L'agente cerca il comando nel **proprio** catalogo e lo avvia nella sessione del cliente con `CreateProcessAsUser`. La shell non passa mai comandi o percorsi (AG-07) |
-| `CloseItem(catalogItemId)` | Chiusura dell'applicazione (AG-10) |
-| `EndSession` | Il cliente termina la sessione |
-| `CallStaff` | Avviso al pannello (PN-05) |
+| `type` | Messaggio | Direzione | Inoltrato tra frontend e agente |
+| --- | --- | --- | --- |
+| `shellHello` | `ShellHello(RequestId, ProtocolVersion, ShellVersion)` | shell → agente | no (solo shell) |
+| `getSnapshot` | `GetSnapshot(RequestId)`: stato, sessione, configurazione, catalogo filtrato per installati (FE-09, FE-10) | shell → agente | sì |
+| `requestAccess` | `RequestAccess(RequestId)`: evento verso il server (CV-03, D-08) | shell → agente | sì |
+| `cancelAccessRequest` | `CancelAccessRequest(RequestId)` | shell → agente | sì |
+| `launchItem` | `LaunchItem(RequestId, CatalogItemId)`: l'agente cerca il comando nel **proprio** catalogo e lo avvia nella sessione del cliente con `CreateProcessAsUser` (AG-07) | shell → agente | sì |
+| `closeItem` | `CloseItem(RequestId, CatalogItemId)`: chiusura dell'applicazione (AG-10) | shell → agente | sì |
+| `endSession` | `EndSession(RequestId)`: il cliente termina la sessione | shell → agente | sì |
+| `callStaff` | `CallStaff(RequestId)`: avviso al pannello (PN-05) | shell → agente | sì |
+| `foregroundReport` | `ForegroundReport(ProcessId?)`: processo della finestra in primo piano, letto dalla shell (Q61) | shell → agente | no (solo shell) |
+| `closeWindowsDone` | `CloseWindowsDone(OperationId, WindowsSignalled)` (Q73) | shell → agente | no (solo shell) |
+| `result` | `RequestResult(RequestId, Outcome, ErrorCode?)`: `Accepted`/`Rejected`/`Failed`, codici in `ShellProtocol.ErrorCodes` (CV-03) | agente → shell | sì |
+| `snapshot` | `SnapshotResult(RequestId, StationSnapshot)` | agente → shell | sì |
+| `stateChanged` | `StateChanged(State, SessionId?)`: cambio di schermata (Blocco, Home, Avvio, Fine sessione, Manutenzione) | agente → shell | sì |
+| `sessionTick` | `SessionTickNotification(SessionTick)`: tempo e importo stimato, solo visualizzazione (TR-07) | agente → shell | sì |
+| `catalogChanged` | `CatalogChangedNotification(CatalogVersion)`: ricarica del catalogo, immagini da disco locale (FE-11) | agente → shell | sì |
+| `launchProgress` | `LaunchProgress(CatalogItemId, Step, ErrorCode?)`: passaggi della schermata Avvio | agente → shell | sì |
+| `foregroundChanged` | `ForegroundChanged(ShellInForeground, GameInForeground, CatalogItemId?)`: il frontend sospende animazioni e polling (FE-04, NF-03) | agente → shell | sì |
+| `showMessage` | `ShowMessage(Text, ReceivedAt)`: messaggio del gestore | agente → shell | sì |
+| `accessRequestChanged` | `AccessRequestChanged(Status)`: `None`/`Pending`/`Rejected`/`Expired`/`Cancelled`/`Accepted` (CV-03) | agente → shell | sì |
+| `connectivityChanged` | `ConnectivityChanged(ServerOnline)` | agente → shell | sì |
+| `closeWindows` | `CloseWindows(OperationId, ProcessIds)`: chiusura ordinata (Q73) | agente → shell | no (solo shell) |
+| `shellInfo` | `ShellInfo(MediaBaseUrl, ProtocolVersion)` | shell → frontend | solo shell → frontend |
 
-| Agente → shell (notifiche) | Uso |
-| --- | --- |
-| `StateChanged` | Cambio di schermata (Blocco, Home, Avvio, Fine sessione, Manutenzione) |
-| `SessionTick` | Tempo e importo stimato ogni secondo, solo come visualizzazione (TR-07) |
-| `CatalogChanged` | Ricarica del catalogo, immagini servite da disco locale (FE-11) |
-| `LaunchProgress` | Passaggi della schermata Avvio |
-| `ForegroundChanged` | Gioco in primo piano: il frontend sospende animazioni e polling (FE-04, NF-03) |
-| `ShowMessage` | Messaggio del gestore |
+Tipi di supporto: `StationSnapshot(StationNumber, DisplayName, State, ServerOnline, Session?, RateCentsPerHour, MinimumMinutes, AccessRequest, CatalogVersion, Catalog, PendingMessage?)`, `SessionTick(SessionId, TimeStarted, IsPaused, EffectiveSeconds, EstimatedAmountCents, IsEstimate, AsOf)`, `ShellCatalogItem(Id, Name, Kind, Launcher, Description, CoverFileName?, LogoFileName?, Row, SortOrder)`, `LaunchStep` (`Requested`, `ProcessStarted`, `LauncherDetected`, `GameDetected`, `Failed`, `TimedOut`). La stima di `SessionTick` usa `Underdome.Domain.Billing.SessionEstimator` con tariffa e minimo congelati di `SessionView` (TR-07, D-23).
 
-**Shell ↔ frontend**: `window.chrome.webview.postMessage` con lo stesso elenco chiuso; la shell inoltra all'agente solo i tipi ammessi. Il frontend si carica da file locali (nessuna navigazione esterna; `NavigationStarting` bloccato fuori dalla cartella dell'app; DevTools e menu contestuale disattivati).
+**Primo piano (Q61, AG-04, FE-04).** L'agente nella sessione 0 non può leggere la finestra in primo piano del cliente: la legge la **shell** (`GetForegroundWindow` + `GetWindowThreadProcessId`, API standard, ogni secondo, inviata solo quando cambia) e la manda con `foregroundReport`; l'agente associa il processo al catalogo, lo mette nell'heartbeat e rimanda `foregroundChanged` al frontend. Il conteggio del tempo (TR-03) non dipende mai dal primo piano.
+
+**Chiusura ordinata (Q73, AG-10, WL-05).** L'agente manda `closeWindows(processIds)`; la shell invia `WM_CLOSE` alle finestre di quei processi e risponde `closeWindowsDone`; dopo `Agent:Close:GraceSeconds` (10 s) l'agente termina quelli ancora aperti.
+
+**Riconoscimento dei processi (Q65, AG-09, TR-03).** I matcher del catalogo hanno tre forme, senza caratteri jolly, confrontate senza distinzione di maiuscole da `Underdome.Domain.Catalog.ExecutableMatcher`: nome del file (`gioco.exe`), percorso completo assoluto locale (`D:\Games\…\gioco.exe`) e cartella terminata da `\` (qualunque `.exe` sotto, con confine di segmento). Massimo 260 caratteri.
+
+**Shell ↔ frontend**: `window.chrome.webview.postMessage` con lo stesso elenco chiuso; la shell inoltra all'agente solo `ShellMessageRouting.FrontendToAgentTypes` e al frontend solo `AgentToFrontendTypes`; `ShellOnlyTypes` non attraversano mai il ponte (tranne `shellInfo`, generato dalla shell). Il frontend si carica da file locali (nessuna navigazione esterna; `NavigationStarting` bloccato fuori dalla cartella dell'app; DevTools e menu contestuale disattivati).
 
 **Overlay** (FE-08, AG-11): il frontend legge Select+Start con la Gamepad API mentre la shell è in secondo piano solo se WebView2 lo consente; altrimenti l'agente legge lo stato del controller con XInput in polling (API standard, nessun hook) e porta la shell in primo piano. Da verificare sul PC pilota (Fase 2).
 

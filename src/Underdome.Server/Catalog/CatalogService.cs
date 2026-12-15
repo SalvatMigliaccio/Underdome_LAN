@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Underdome.Contracts.Agents;
+using Underdome.Domain.Catalog;
 using Underdome.Domain.Stations;
 using Underdome.Server.Agents;
 using Underdome.Server.Panel.Hubs;
@@ -102,7 +103,12 @@ public sealed class CatalogService : ICatalogService
     public const int MaxDescriptionLength = 200;
     public const int MaxRowLength = 32;
     public const int MaxMatchersCount = 10;
-    public const int MaxMatcherLength = 260;
+    public const int MaxMatcherLength = ExecutableMatcher.MaxLength;
+
+    /// <summary>Errore dei matcher fuori dalle tre forme ammesse (piano 035, par. 5.4; Q65).</summary>
+    public const string InvalidMatcherMessage =
+        "executableMatcher non valido. Forme ammesse, senza caratteri jolly: nome del file (es. 'gioco.exe'), "
+        + "percorso completo locale (es. 'D:\\Giochi\\Gioco\\gioco.exe') oppure cartella terminata da '\\' (es. 'D:\\Giochi\\Gioco\\').";
     public const int MaxReportedInstalledItems = 500;
 
     private static readonly string[] AllowedProtocolPrefixes =
@@ -799,6 +805,12 @@ public sealed class CatalogService : ICatalogService
             if (matcher.Length == 0 || matcher.Length > MaxMatcherLength || ContainsControlCharacters(matcher))
             {
                 return ValidationResult.Fail($"Ogni executableMatcher deve avere tra 1 e {MaxMatcherLength} caratteri e nessun carattere di controllo.");
+            }
+
+            // Piano 035, par. 5.4 (Q65): solo le tre forme di ExecutableMatcher, senza caratteri jolly.
+            if (!ExecutableMatcher.TryParse(matcher, out _, out _))
+            {
+                return ValidationResult.Fail(InvalidMatcherMessage);
             }
 
             if (seenMatchers.Add(matcher))

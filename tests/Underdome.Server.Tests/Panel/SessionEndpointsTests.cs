@@ -65,7 +65,7 @@ public sealed class SessionEndpointsTests
             4,
             AgentEventType.FirstGameStarted,
             clock.GetUtcNow(),
-            new GamePayload(sessionId, null, "valorant.exe")));
+            new GamePayload(sessionId, CatalogSeed.DefaultGameId, "valorant.exe")));
 
         // 30 minuti di gioco, poi 15 minuti di pausa via REST, poi 15 minuti di gioco -> 45 min effettivi = 2,25 € (225 c).
         clock.Advance(TimeSpan.FromMinutes(30));
@@ -217,7 +217,7 @@ public sealed class SessionEndpointsTests
                 4,
                 AgentEventType.FirstGameStarted,
                 clock.GetUtcNow(),
-                new GamePayload(sessionId, null, "game.exe")));
+                new GamePayload(sessionId, CatalogSeed.DefaultGameId, "game.exe")));
             clock.Advance(TimeSpan.FromMinutes(playMinutes));
         }
         else
@@ -285,6 +285,7 @@ public sealed class SessionEndpointsTests
         TimerTimeProvider clock)
     {
         var enrolled = await FakeAgent.EnrollAsync(factory, stationNumber);
+        await CatalogSeed.AddGameAsync(factory, enrolled.StationId); // piano 035: voce Game assegnata (TR-03)
         var agent = await FakeAgent.ConnectAsync(factory, enrolled.Token);
         await agent.HelloAsync();
         await agent.ReportEventsAsync(

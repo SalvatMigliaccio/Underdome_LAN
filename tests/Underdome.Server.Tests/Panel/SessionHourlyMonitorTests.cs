@@ -59,6 +59,7 @@ public sealed class SessionHourlyMonitorTests
                 .ExecuteUpdateAsync(set => set.SetProperty(s => s.Value, "true"), Ct);
 
             stationId = (await db.Stations.SingleAsync(s => s.Number == 1, Ct)).Id;
+            await CatalogSeed.AddItemAsync(db, CatalogSeed.DefaultGameId, CatalogItemKind.Game, [stationId]); // piano 035 (TR-03)
             presence.MarkOnline(stationId, clock.GetUtcNow());
             await stateService.ApplyAsync(stationId, StationTrigger.AgentStarted, Actor.Agent(stationId), cancellationToken: Ct);
             await stateService.ApplyAsync(stationId, StationTrigger.BootCompletedNoSession, Actor.Agent(stationId), cancellationToken: Ct);
@@ -84,7 +85,7 @@ public sealed class SessionHourlyMonitorTests
                 Guid.CreateVersion7(clock.GetUtcNow()),
                 clock.GetUtcNow(),
                 1,
-                new GamePayload(sessionId, null, "dota2.exe"),
+                new GamePayload(sessionId, CatalogSeed.DefaultGameId, "dota2.exe"),
                 Ct);
             Assert.True(started.IsOk);
         }

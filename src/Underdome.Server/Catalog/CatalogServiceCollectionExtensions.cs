@@ -18,6 +18,7 @@ public static class CatalogServiceCollectionExtensions
 
         services.AddScoped<IMediaStorageService, MediaStorageService>();
         services.AddScoped<ICatalogService, CatalogService>();
+        services.AddHostedService<CatalogMatcherStartupCheck>();
 
         return services;
     }

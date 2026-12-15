@@ -8,9 +8,6 @@ namespace Underdome.Domain.Billing;
 /// </summary>
 public static class BillingCalculator
 {
-    private const long SecondsPerMinute = 60;
-    private const decimal SecondsPerHour = 3600m;
-
     /// <summary>Calcola il conto di una sessione.</summary>
     /// <param name="events">Eventi salvati, in qualunque ordine, eventualmente duplicati (stesso Id).</param>
     /// <param name="policy">Tariffa e minimo congelati all'apertura (D-23).</param>
@@ -63,15 +60,12 @@ public static class BillingCalculator
         }
 
         // 9. Minimo (TR-02).
-        var minimumSeconds = policy.MinimumMinutes * SecondsPerMinute;
+        var minimumSeconds = policy.MinimumMinutes * BillingMath.SecondsPerMinute;
         var minimumApplied = effectiveSeconds < minimumSeconds;
         var billedSeconds = minimumApplied ? minimumSeconds : effectiveSeconds;
 
         // 10. Importo in decimal, arrotondato a metà verso l'alto sul centesimo (D-06).
-        var amountCents = (long)Math.Round(
-            policy.RateCentsPerHour * (decimal)billedSeconds / SecondsPerHour,
-            0,
-            MidpointRounding.AwayFromZero);
+        var amountCents = BillingMath.AmountCents(policy.RateCentsPerHour, billedSeconds);
 
         // 11. Importo imposto solo dall'ultima correzione (PN-09, Q05).
         var overrideCents = adjustments.Count > 0 ? adjustments[^1].AmountOverrideCents : null;

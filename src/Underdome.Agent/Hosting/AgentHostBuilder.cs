@@ -1,0 +1,157 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using Underdome.Agent.Cleanup;
+using Underdome.Agent.Commands;
+using Underdome.Agent.Configuration;
+using Underdome.Agent.Connection;
+using Underdome.Agent.Enrollment;
+using Underdome.Agent.Lifecycle;
+using Underdome.Agent.Security;
+using Underdome.Agent.Session;
+using Underdome.Agent.Shell;
+using Underdome.Agent.Storage;
+using Underdome.Agent.Tls;
+
+namespace Underdome.Agent.Hosting;
+
+/// <summary>
+/// Costruzione dell'host (piano 036, par. 5.1). Fonti di configurazione in ordine: <c>appsettings.json</c>,
+/// <c>appsettings.{Environment}.json</c>, <c>appsettings.Local.json</c> (non versionato), <c>&lt;DataDirectory&gt;\agent.settings.json</c>
+/// (scritto da <c>enroll</c>), riga di comando. Nessuna variabile d'ambiente oltre a quelle <c>DOTNET_</c> dell'host.
+/// </summary>
+// Req: NF-09, AG-01, SC-13
+internal static class AgentHostBuilder
+{
+    public static HostApplicationBuilder Create(AgentCommandLine commandLine)
+    {
+        ArgumentNullException.ThrowIfNull(commandLine);
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            Args = commandLine.HostArgs,
+
+            // Come servizio la cartella corrente e' System32: la configurazione sta accanto all'eseguibile.
+            ContentRootPath = AppContext.BaseDirectory,
+        });
+
+        ConfigureSources(builder.Configuration, commandLine.HostArgs);
+        AddAgentCore(builder.Services, builder.Configuration);
+
+        if (commandLine.Command == AgentCommand.Run)
+        {
+            // Il nome del servizio viene solo dalla configurazione (NF-09); innocuo da console.
+            builder.Services.AddWindowsService(options => options.ServiceName = builder.Configuration["Agent:ServiceName"] ?? string.Empty);
+            AddAgentRuntime(builder.Services);
+        }
+
+        return builder;
+    }
+
+    /// <summary>Aggiunge le impostazioni locali e quelle di registrazione e rimette la riga di comando in cima.</summary>
+    internal static void ConfigureSources(IConfigurationManager configuration, string[] hostArgs)
+    {
+        // Solo le variabili DOTNET_ dell'host: niente segreti o impostazioni da variabili d'ambiente generiche.
+        var sources = configuration.Sources;
+        for (var i = sources.Count - 1; i >= 0; i--)
+        {
+            if (sources[i] is EnvironmentVariablesConfigurationSource { Prefix: null or "" })
+            {
+                sources.RemoveAt(i);
+            }
+        }
+
+        configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false);
+        var dataDirectory = configuration["Agent:DataDirectory"];
+        if (!string.IsNullOrWhiteSpace(dataDirectory))
+        {
+            var expanded = Environment.ExpandEnvironmentVariables(dataDirectory.Trim());
+            if (Path.IsPathFullyQualified(expanded))
+            {
+                configuration.AddJsonFile(DataDirectories.SettingsPathFor(expanded), optional: true, reloadOnChange: false);
+            }
+        }
+
+        configuration.AddCommandLine(hostArgs);
+    }
+
+    /// <summary>Servizi comuni a esecuzione e sottocomandi.</summary>
+    internal static void AddAgentCore(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<AgentOptions>().Bind(configuration.GetSection(AgentOptions.SectionName)).ValidateOnStart();
+        services.AddSingleton<IValidateOptions<AgentOptions>, AgentOptionsValidator>();
+        services.AddSingleton(TimeProvider.System);
+
+        services.AddSingleton<IAclInspector, WindowsAclInspector>();
+        services.AddSingleton<DataDirectories>();
+        services.AddSingleton<IJournalFaultInjector>(NoJournalFaults.Instance);
+        services.AddSingleton<IAgentJournal>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<AgentOptions>>().Value;
+            return new AgentJournal(
+                sp.GetRequiredService<DataDirectories>().JournalPath,
+                options.Journal.ExecutedCommandsRetention,
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<IJournalFaultInjector>());
+        });
+        services.AddSingleton<ISecretProtector>(sp => DpapiSecretProtector.ForMode(sp.GetRequiredService<IOptions<AgentOptions>>().Value.SessionMode));
+        services.AddSingleton<TokenStore>();
+        services.AddSingleton<ITokenStore>(sp => sp.GetRequiredService<TokenStore>());
+        services.AddSingleton<ServerTrust>();
+
+        services.AddSingleton<IElevationCheck, WindowsElevationCheck>();
+        services.AddSingleton<IAgentConsole, SystemAgentConsole>();
+        services.AddSingleton<IMacAddressResolver>(sp => new MacAddressResolver(sp.GetRequiredService<IOptions<AgentOptions>>().Value.MacAddressOverride));
+        services.AddSingleton<IAgentHttpHandlerFactory, AgentHttpHandlerFactory>();
+        services.AddTransient<EnrollCommand>();
+        services.AddTransient<StatusCommand>();
+    }
+
+    /// <summary>Servizi dell'esecuzione normale. I controlli di avvio sono il primo servizio: niente parte prima.</summary>
+    internal static void AddAgentRuntime(IServiceCollection services)
+    {
+        services.AddHostedService<AgentStartupChecks>();
+
+        // Piano 037: stato locale, collegamento al server, coda degli eventi, heartbeat, avvisi, sequenza di avvio.
+        services.AddSingleton<IAgentClock, AgentClock>();
+        services.AddSingleton<ILocalStateStore, LocalStateStore>();
+        services.AddSingleton<ServerDataStore>();
+        services.AddSingleton<AlertQueue>();
+        services.AddSingleton<IAlertReporter>(sp => sp.GetRequiredService<AlertQueue>());
+        services.AddSingleton<EventDeliveryTracker>();
+        services.AddSingleton<IEventDelivery>(sp => sp.GetRequiredService<EventDeliveryTracker>());
+        services.AddSingleton<ReconnectPolicy>();
+        services.AddSingleton<IHubConnectionFactory, HubConnectionFactory>();
+        services.AddSingleton<HelloReconciler>();
+        services.AddSingleton<ServerLink>();
+        services.AddSingleton<IServerLink>(sp => sp.GetRequiredService<ServerLink>());
+        services.AddSingleton<AgentHttpClient>();
+        services.AddSingleton<IRuntimeStatusProvider, NullRuntimeStatusProvider>();
+        services.AddSingleton<IProcessMetrics, CurrentProcessMetrics>();
+
+        // Piano 038: comandi, azioni del cliente, pulizia, notifiche alla shell (pipe nel 041, chiusura app nel 045).
+        services.AddSingleton<BackgroundWork>();
+        services.AddSingleton<IBackgroundWork>(sp => sp.GetRequiredService<BackgroundWork>());
+        services.AddSingleton<IShellNotifier, NullShellNotifier>();
+        services.AddSingleton<PendingMessageStore>();
+        services.AddSingleton<IClientAppCloser, ProvisionalClientAppCloser>();
+        services.AddSingleton<ICleanupRunner, CleanupRunner>();
+        services.AddSingleton<ICommandHandler, SessionCommandHandler>();
+        services.AddSingleton<ICommandHandler, StationCommandHandler>();
+        services.AddSingleton<ICommandProcessor, CommandProcessor>();
+        services.AddSingleton<IClientActions, ClientActions>();
+        services.AddHostedService<ShellStateBridge>();
+        services.AddSingleton<BootState>();
+        services.AddSingleton<IBootState>(sp => sp.GetRequiredService<BootState>());
+        services.AddSingleton<BootSequence>();
+
+        // Ordine di avvio: i consumatori si iscrivono agli eventi del collegamento prima che parta.
+        services.AddHostedService<OutboxSender>();
+        services.AddHostedService<AlertSender>();
+        services.AddHostedService<CommandDispatcher>();
+        services.AddHostedService<HeartbeatSender>();
+        services.AddHostedService(sp => sp.GetRequiredService<ServerLink>());
+        services.AddHostedService<BootService>();
+    }
+}

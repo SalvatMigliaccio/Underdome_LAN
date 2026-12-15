@@ -266,6 +266,7 @@ public sealed class QaPanelStationsHubTests
             var sessions = scope.ServiceProvider.GetRequiredService<ISessionService>();
 
             stationId = (await db.Stations.SingleAsync(s => s.Number == 1, Ct)).Id;
+            await CatalogSeed.AddItemAsync(db, CatalogSeed.DefaultGameId, CatalogItemKind.Game, [stationId]); // piano 035 (TR-03)
             presence.MarkOnline(stationId, clock.GetUtcNow());
             await stateService.ApplyAsync(stationId, StationTrigger.AgentStarted, Actor.Agent(stationId), cancellationToken: Ct);
             await stateService.ApplyAsync(stationId, StationTrigger.BootCompletedNoSession, Actor.Agent(stationId), cancellationToken: Ct);
@@ -294,7 +295,7 @@ public sealed class QaPanelStationsHubTests
                 Guid.CreateVersion7(clock.GetUtcNow()),
                 clock.GetUtcNow(),
                 1,
-                new GamePayload(sessionId, null, "cs2.exe"),
+                new GamePayload(sessionId, CatalogSeed.DefaultGameId, "cs2.exe"),
                 Ct);
             Assert.True(started.IsOk);
         }
@@ -353,6 +354,7 @@ public sealed class QaPanelStationsHubTests
             var stateService = scope.ServiceProvider.GetRequiredService<IStationStateService>();
 
             stationId = (await db.Stations.SingleAsync(s => s.Number == 1, Ct)).Id;
+            await CatalogSeed.AddItemAsync(db, CatalogSeed.DefaultGameId, CatalogItemKind.Game, [stationId]); // piano 035 (TR-03)
             presence.MarkOnline(stationId, clock.GetUtcNow());
             await stateService.ApplyAsync(stationId, StationTrigger.AgentStarted, Actor.Agent(stationId), cancellationToken: Ct);
             await stateService.ApplyAsync(stationId, StationTrigger.BootCompletedNoSession, Actor.Agent(stationId), cancellationToken: Ct);
@@ -690,6 +692,7 @@ public sealed class QaPanelStationsHubTests
                 .ExecuteUpdateAsync(set => set.SetProperty(s => s.Value, "true"), Ct);
 
             var stationId = (await db.Stations.SingleAsync(s => s.Number == 1, Ct)).Id;
+            await CatalogSeed.AddItemAsync(db, CatalogSeed.DefaultGameId, CatalogItemKind.Game, [stationId]); // piano 035 (TR-03)
             presence.MarkOnline(stationId, clock.GetUtcNow());
             await stateService.ApplyAsync(stationId, StationTrigger.AgentStarted, Actor.Agent(stationId), cancellationToken: Ct);
             await stateService.ApplyAsync(stationId, StationTrigger.BootCompletedNoSession, Actor.Agent(stationId), cancellationToken: Ct);
@@ -703,7 +706,7 @@ public sealed class QaPanelStationsHubTests
                 Guid.CreateVersion7(clock.GetUtcNow()),
                 clock.GetUtcNow(),
                 1,
-                new GamePayload(sessionId, null, "cs2.exe"),
+                new GamePayload(sessionId, CatalogSeed.DefaultGameId, "cs2.exe"),
                 Ct);
         }
 

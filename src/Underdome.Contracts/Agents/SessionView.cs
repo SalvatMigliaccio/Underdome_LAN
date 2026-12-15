@@ -14,8 +14,9 @@ public enum PaymentStatusView
     Paid = 1,
 }
 
-/// <summary>Sessione con l'importo calcolato dal server (TR-07: l'agente mostra, non calcola il conto).</summary>
-// Req: TR-07, TR-02
+/// <summary>Sessione con l'importo calcolato dal server (TR-07: l'agente mostra, non calcola il conto).
+/// Tariffa e minimo congelati all'apertura servono solo alla stima tra un aggiornamento e l'altro (TR-01, D-23, Q72).</summary>
+// Req: TR-07, TR-02, TR-01
 public sealed record SessionView(
     Guid SessionId,
     SessionStatusView Status,
@@ -25,4 +26,6 @@ public sealed record SessionView(
     long EffectiveSeconds,
     long AmountCents,
     PaymentStatusView PaymentStatus,
-    DateTimeOffset ServerTime);
+    DateTimeOffset ServerTime,
+    long RateCentsPerHourSnapshot,
+    int MinimumMinutesSnapshot);

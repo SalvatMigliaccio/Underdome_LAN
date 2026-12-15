@@ -9,7 +9,9 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Underdome.Contracts.Agents;
 using Underdome.Contracts.Stations;
+using Underdome.Domain.Sessions;
 using Underdome.Server.Panel.Auth;
+using Underdome.Server.Persistence;
 using Underdome.Server.Persistence.Entities;
 using Underdome.Server.Tests.Panel;
 using Underdome.Server.Tests.Support;
@@ -196,11 +198,14 @@ public sealed class FakeAgentSimulatorTests
         var ct = TestContext.Current.CancellationToken;
 
         var enrolled = await FakeAgent.EnrollAsync(factory, 1);
+        // Piano 035: il tempo parte solo per una voce Game assegnata alla postazione.
+        await CatalogSeed.AddItemAsync(factory, CatalogSeed.DefaultGameId, CatalogItemKind.Game, [enrolled.StationId], matchers: FortniteMatchers);
         await using var harness = CreateStationHarness(factory, enrolled.Token, time, autoCleanup: true);
 
         await harness.Station.StartAsync(ct);
         Assert.Equal(StationState.Ready, harness.Station.State);
         Assert.Equal(StationState.Ready, await GetDbStationStateAsync(factory, enrolled.StationId, ct));
+        Assert.Contains(harness.Station.Catalog, i => i.Id == CatalogSeed.DefaultGameId);
 
         // 1. req -> AccessRequested
         var reqAck = await harness.Station.RequestAccessAsync(ct);
@@ -229,7 +234,8 @@ public sealed class FakeAgentSimulatorTests
         Assert.NotNull(gameAck);
         Assert.Empty(gameAck.Rejected);
         Assert.Equal(StationState.InGame, harness.Station.State);
-        Assert.Equal("Fortnite", harness.Station.ForegroundApp);
+        Assert.StartsWith("Valorant", harness.Station.ForegroundApp, StringComparison.Ordinal);
+        Assert.Equal(StationState.InGame, await GetDbStationStateAsync(factory, enrolled.StationId, ct));
 
         // 4. gap 10 -> GapDetected + Alert SessionGap (11 min < 15 min idle timeout pannello, >= 10 min per gap 10)
         time.Advance(TimeSpan.FromMinutes(11));
@@ -379,6 +385,59 @@ public sealed class FakeAgentSimulatorTests
         var isRestart = await harness.Station.ShutdownRequested.WaitAsync(TimeSpan.FromSeconds(5), ct);
         Assert.False(isRestart);
         Assert.Equal(StationState.Off, harness.Station.State);
+    }
+
+    // Piano 035, criterio 7: 'game' sceglie solo voci Game; 'app' manda un GameStarted non fatturabile.
+    [Fact]
+    [Trait("Req", "TR-03")]
+    public async Task SimulatedStation_LauncherOnlyCatalog_GameSendsNothing_AppDoesNotStartTime()
+    {
+        var time = new TimerTimeProvider(TestData.T0);
+        await using var factory = CreateHost(time);
+        var admin = await PanelAuthTestHost.SeedOperatorAsync(factory, "Max", "123456", OperatorRole.Admin);
+        var (panelHttp, csrf, _) = await FakePanelClient.LoginAsync(factory, admin.Id, "123456");
+        using var _panelHttp = panelHttp;
+        var ct = TestContext.Current.CancellationToken;
+
+        var enrolled = await FakeAgent.EnrollAsync(factory, 1);
+        var launcherId = await CatalogSeed.AddItemAsync(
+            factory, Guid.CreateVersion7(TestData.T0), CatalogItemKind.Launcher, [enrolled.StationId], matchers: ["steam.exe"]);
+        await using var harness = CreateStationHarness(factory, enrolled.Token, time, autoCleanup: true);
+        await harness.Station.StartAsync(ct);
+        Assert.Single(harness.Station.Catalog);
+
+        Guid sessionId;
+        using (var openRes = await SendPanelPostAsync(panelHttp, csrf, $"/api/stations/{enrolled.StationId:D}/sessions", null, ct))
+        {
+            Assert.Equal(HttpStatusCode.Created, openRes.StatusCode);
+            using var doc = JsonDocument.Parse(await openRes.Content.ReadAsStringAsync(ct));
+            sessionId = doc.RootElement.GetProperty("sessionId").GetGuid();
+        }
+
+        await WaitUntilAsync(() => harness.Station.State == StationState.SessionOpen && harness.Station.OpenSessionId == sessionId, ct);
+
+        // game: nessun gioco nel catalogo -> nessun evento.
+        time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Null(await harness.Station.StartGameAsync(null, ct));
+        Assert.Contains("Nessun gioco nel catalogo: aggiungine uno dal pannello", harness.Output.ToString(), StringComparison.Ordinal);
+        Assert.False(await factory.WithDbAsync(db => db.SessionEvents.AsNoTracking()
+            .AnyAsync(e => e.SessionId == sessionId && (e.Type == SessionEventType.GameStarted || e.Type == SessionEventType.FirstGameStarted), ct)));
+
+        // app 1 (via console): GameStarted salvato, tempo non partito, stato SessionOpen.
+        using var scriptInput = new StringReader("app 1\nquit\n");
+        using var scriptOutput = new StringWriter();
+        await ConsoleCommandLoop.RunAsync(harness.Station, scriptInput, scriptOutput, ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+
+        Assert.Contains("il tempo non parte", harness.Output.ToString(), StringComparison.Ordinal);
+        Assert.Equal(StationState.SessionOpen, harness.Station.State);
+        Assert.Equal(StationState.SessionOpen, await GetDbStationStateAsync(factory, enrolled.StationId, ct));
+        var saved = await factory.WithDbAsync(db => db.SessionEvents.AsNoTracking()
+            .Where(e => e.SessionId == sessionId && (e.Type == SessionEventType.GameStarted || e.Type == SessionEventType.FirstGameStarted))
+            .ToListAsync(ct));
+        Assert.Equal(SessionEventType.GameStarted, Assert.Single(saved).Type);
+        Assert.Contains(launcherId.ToString(), saved[0].PayloadJson!, StringComparison.OrdinalIgnoreCase);
+        Assert.True(await factory.WithDbAsync(db => db.AuditEntries.AsNoTracking()
+            .AnyAsync(a => a.Action == AuditActions.SessionGameStartedNotBillable && a.TargetId == sessionId.ToString(), ct)));
     }
 
     [Fact]
