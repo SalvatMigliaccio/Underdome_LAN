@@ -60,6 +60,10 @@ public sealed class AgentOptions
 
     public AgentStaffCallOptions StaffCall { get; set; } = new();
 
+    public AgentShellOptions Shell { get; set; } = new();
+
+    public AgentSessionOptions Session { get; set; } = new();
+
     /// <summary>Cartella dei dati con le variabili d'ambiente espanse.</summary>
     public string ExpandedDataDirectory => Expand(DataDirectory);
 
@@ -184,4 +188,39 @@ public sealed class AgentStaffCallOptions
 {
     /// <summary>Intervallo minimo tra due chiamate dello staff (30 s).</summary>
     public int MinIntervalSeconds { get; set; }
+}
+
+/// <summary>Sotto-sezione <c>Agent:Shell</c> (piano 040, par. 5.4; AG-08, Q67).</summary>
+// Req: AG-08, NF-09
+public sealed class AgentShellOptions
+{
+    /// <summary>Eseguibile della shell da tenere in vita nella sessione del cliente; vuoto = supervisione disattivata
+    /// (con un avviso nel log). Variabili d'ambiente espanse.</summary>
+    public string ExecutablePath { get; set; } = string.Empty;
+
+    /// <summary>Attesa tra l'uscita della shell e il nuovo avvio (500 ms; al massimo 2500, AG-08 entro 3 s).</summary>
+    public int RestartDelayMilliseconds { get; set; }
+
+    /// <summary>Uscite oltre le quali, nella finestra, si parla di ciclo di crash (5).</summary>
+    public int CrashLoopThreshold { get; set; }
+
+    /// <summary>Finestra del ciclo di crash (60 s): al massimo un avviso per finestra.</summary>
+    public int CrashLoopWindowSeconds { get; set; }
+
+    /// <summary>Attesa prima del riavvio durante un ciclo di crash (2000 ms; al massimo 2500, sempre sotto i 3 s).</summary>
+    public int CrashLoopDelayMilliseconds { get; set; }
+
+    /// <summary>Nuovo tentativo dopo un avvio fallito (2000 ms).</summary>
+    public int StartRetryDelayMilliseconds { get; set; }
+
+    /// <summary>Percorso con le variabili d'ambiente espanse.</summary>
+    public string ExpandedExecutablePath =>
+        string.IsNullOrWhiteSpace(ExecutablePath) ? string.Empty : Environment.ExpandEnvironmentVariables(ExecutablePath.Trim());
+}
+
+/// <summary>Sotto-sezione <c>Agent:Session</c> (piano 040, par. 5.1).</summary>
+public sealed class AgentSessionOptions
+{
+    /// <summary>Ogni quanto si rilegge la sessione della console in modalita' <c>Wts</c> (1000 ms).</summary>
+    public int PollIntervalMilliseconds { get; set; }
 }

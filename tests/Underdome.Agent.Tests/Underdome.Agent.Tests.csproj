@@ -3,6 +3,8 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>Underdome.Agent.Tests</RootNamespace>
     <OutputType>Exe</OutputType>
+    <!-- Piano 040: CommandLineToArgvW (LibraryImport) per verificare la riga di comando. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- CA1707: la convenzione dei test (skill build-and-test) impone nomi Metodo_Scenario_Atteso con underscore. -->
     <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>

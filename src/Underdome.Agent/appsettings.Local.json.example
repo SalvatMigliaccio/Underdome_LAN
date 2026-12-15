@@ -5,6 +5,10 @@
     "ClientUserName": "",
     "_comment_MacAddressOverride": "Facoltativo: MAC da dichiarare al server se il PC ha piu' schede di rete (AA-BB-CC-DD-EE-FF).",
     "MacAddressOverride": "",
+    "Shell": {
+      "_comment": "Piano 040: eseguibile della shell da tenere in vita nella sessione del cliente (vuoto = nessuna supervisione). Sul PC di sviluppo (CurrentUser) parte con il tuo utente.",
+      "ExecutablePath": ""
+    },
     "Cleanup": {
       "_comment": "Q69 (piano 038): finche' mancano i passi di pulizia di M6 (profilo usa-e-getta, launcher), la pulizia porta a Pronta solo con true. SOLO sul PC di sviluppo o sul PC pilota con account di prova; mai su una postazione vera.",
       "PartialCleanupAcknowledged": false

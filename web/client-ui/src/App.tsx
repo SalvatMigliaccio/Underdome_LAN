@@ -1,11 +1,11 @@
-import './App.css';
-import { it } from './i18n/it';
+import type { ShellBridge } from './bridge/shellBridge';
+import { DiagnosticsScreen } from './dev/DiagnosticsScreen';
 
-export function App() {
-  return (
-    <main className="app">
-      <h1 className="app__title">{it.appTitle}</h1>
-      <p className="app__subtitle">{it.placeholder}</p>
-    </main>
-  );
+export interface AppProps {
+  bridge: ShellBridge;
+}
+
+// M4: schermata provvisoria di diagnostica al posto del segnaposto (piano 043, Q76); M5 la sostituisce.
+export function App({ bridge }: AppProps) {
+  return <DiagnosticsScreen bridge={bridge} />;
 }

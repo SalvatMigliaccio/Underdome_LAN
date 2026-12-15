@@ -20,6 +20,7 @@ internal sealed class BackgroundWork : IBackgroundWork, IAsyncDisposable
     private readonly CancellationTokenSource _stopping = new();
     private readonly Lock _lock = new();
     private readonly HashSet<Task> _running = [];
+    private int _disposed;
 
     public BackgroundWork(ILogger<BackgroundWork> logger)
     {
@@ -65,6 +66,12 @@ internal sealed class BackgroundWork : IBackgroundWork, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // Registrato con due servizi: il contenitore puo' chiamarlo due volte.
+        if (Interlocked.Exchange(ref _disposed, 1) == 1)
+        {
+            return;
+        }
+
         await _stopping.CancelAsync().ConfigureAwait(false);
         Task[] running;
         lock (_lock)

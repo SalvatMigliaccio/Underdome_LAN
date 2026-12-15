@@ -8,5 +8,21 @@ namespace Underdome.Agent.Tests;
 /// </summary>
 internal static class NativeApiAllowlist
 {
-    public static IReadOnlySet<(string Dll, string EntryPoint)> Entries { get; } = new HashSet<(string, string)>();
+    public static IReadOnlySet<(string Dll, string EntryPoint)> Entries { get; } = new HashSet<(string, string)>
+    {
+        // Piano 040, par. 5.5: sessione del cliente, avvio come utente, percorso dell'immagine (solo le voci usate;
+        // ProcessIdToSessionId e OpenProcessToken, ammessi dal piano, non servono e restano fuori).
+        ("kernel32.dll", "WTSGetActiveConsoleSessionId"),
+        ("kernel32.dll", "OpenProcess"),
+        ("kernel32.dll", "QueryFullProcessImageNameW"),
+        ("kernel32.dll", "CloseHandle"),
+        ("wtsapi32.dll", "WTSQueryUserToken"),
+        ("wtsapi32.dll", "WTSQuerySessionInformationW"),
+        ("wtsapi32.dll", "WTSFreeMemory"),
+        ("advapi32.dll", "DuplicateTokenEx"),
+        ("advapi32.dll", "CreateProcessAsUserW"),
+        ("advapi32.dll", "GetTokenInformation"),
+        ("userenv.dll", "CreateEnvironmentBlock"),
+        ("userenv.dll", "DestroyEnvironmentBlock"),
+    };
 }

@@ -149,6 +149,61 @@ public sealed class AgentOptionsTests
         Assert.Equal(["--Agent:Tls:TrustDevelopmentCertificate=true"], parsed.HostArgs);
     }
 
+    [Fact]
+    [Trait("Req", "NF-09")]
+    [Trait("Req", "SC-10")]
+    public void Validator_UnknownCleanupStep_Fails()
+    {
+        // Piano 038, par. 5.4: nome di passo sconosciuto = configurazione non valida (codice 3).
+        using var temp = new TempDirectory("agent-options-cleanup");
+        var settings = AgentTestHost.BaseSettings(temp.Path, "CurrentUser");
+        settings["Agent:Cleanup:Steps:0"] = "DeleteEverything";
+        using var host = AgentTestHost.Build(settings, Environments.Development, new FakeLogCollector(), runtime: false);
+
+        Assert.False(AgentHostRunner.TryValidateOptions(host.Services, NullLoggerFor(host)));
+    }
+
+    [Fact]
+    [Trait("Req", "SC-10")]
+    public void AppSettings_PartialCleanupNotAcknowledgedInVersionedFiles()
+    {
+        // Q69: il consenso alla pulizia incompleta non sta mai nei file versionati.
+        foreach (var file in Directory.GetFiles(AppContext.BaseDirectory, "appsettings*.json"))
+        {
+            Assert.DoesNotContain("\"PartialCleanupAcknowledged\": true", File.ReadAllText(file), StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Theory]
+    [Trait("Req", "NF-09")]
+    [Trait("Req", "AG-08")]
+    [InlineData("Agent:Shell:RestartDelayMilliseconds", "4000")]
+    [InlineData("Agent:Shell:CrashLoopDelayMilliseconds", "3000")]
+    [InlineData("Agent:Shell:ExecutablePath", "shell.exe")]
+    [InlineData("Agent:Shell:ExecutablePath", @"C:\Underdome\shell.bat")]
+    public void Validator_ShellSettingsBeyondLimits_Fail(string key, string value)
+    {
+        // Piano 040, criterio 8: oltre il limite di AG-08 (3 s) o percorso non valido = codice 3.
+        using var temp = new TempDirectory("agent-options-shell");
+        var settings = AgentTestHost.BaseSettings(temp.Path, "CurrentUser");
+        settings[key] = value;
+        using var host = AgentTestHost.Build(settings, Environments.Development, new FakeLogCollector(), runtime: false);
+
+        Assert.False(AgentHostRunner.TryValidateOptions(host.Services, NullLoggerFor(host)));
+    }
+
+    [Fact]
+    [Trait("Req", "NF-09")]
+    public void Validator_ShellAbsoluteExe_Passes()
+    {
+        using var temp = new TempDirectory("agent-options-shell-ok");
+        var settings = AgentTestHost.BaseSettings(temp.Path, "CurrentUser");
+        settings["Agent:Shell:ExecutablePath"] = @"%ProgramFiles%\Underdome\Shell\Underdome.Shell.exe";
+        using var host = AgentTestHost.Build(settings, Environments.Development, new FakeLogCollector(), runtime: false);
+
+        Assert.True(AgentHostRunner.TryValidateOptions(host.Services, NullLoggerFor(host)));
+    }
+
     private static Microsoft.Extensions.Logging.ILogger NullLoggerFor(IHost host) =>
         host.Services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("test");
 }

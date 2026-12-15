@@ -8,7 +8,9 @@ using Underdome.Agent.Commands;
 using Underdome.Agent.Configuration;
 using Underdome.Agent.Connection;
 using Underdome.Agent.Enrollment;
+using Underdome.Agent.Launching;
 using Underdome.Agent.Lifecycle;
+using Underdome.Agent.Processes;
 using Underdome.Agent.Security;
 using Underdome.Agent.Session;
 using Underdome.Agent.Shell;
@@ -142,6 +144,19 @@ internal static class AgentHostBuilder
         services.AddSingleton<ICommandProcessor, CommandProcessor>();
         services.AddSingleton<IClientActions, ClientActions>();
         services.AddHostedService<ShellStateBridge>();
+
+        // Piano 040: sessione del cliente, avvio come utente, elenco dei processi, supervisione della shell.
+        services.AddSingleton<IWtsApi, WindowsWtsApi>();
+        services.AddSingleton<ClientSessionTracker>();
+        services.AddSingleton<IClientSessionTracker>(sp => sp.GetRequiredService<ClientSessionTracker>());
+        services.AddSingleton<IUserProcessLauncher>(sp =>
+            sp.GetRequiredService<IOptions<AgentOptions>>().Value.SessionMode == AgentSessionMode.CurrentUser
+                ? new CurrentUserProcessLauncher(sp.GetRequiredService<TimeProvider>())
+                : new WtsUserProcessLauncher(sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IProcessSnapshot, ProcessSnapshot>();
+        services.AddSingleton<IProcessExitWaiter, ProcessExitWaiter>();
+        services.AddHostedService(sp => sp.GetRequiredService<ClientSessionTracker>());
+        services.AddHostedService<ShellSupervisor>();
         services.AddSingleton<BootState>();
         services.AddSingleton<IBootState>(sp => sp.GetRequiredService<BootState>());
         services.AddSingleton<BootSequence>();

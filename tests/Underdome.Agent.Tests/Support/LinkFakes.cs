@@ -117,6 +117,8 @@ internal static class AgentUnit
             Cleanup = { StepTimeoutSeconds = 60, PartialCleanupAcknowledged = false },
             Messages = { PendingTtlMinutes = 5 },
             StaffCall = { MinIntervalSeconds = 30 },
+            Shell = { RestartDelayMilliseconds = 500, CrashLoopThreshold = 5, CrashLoopWindowSeconds = 60, CrashLoopDelayMilliseconds = 2000, StartRetryDelayMilliseconds = 2000 },
+            Session = { PollIntervalMilliseconds = 1000 },
         };
         foreach (var delay in new[] { 1, 2, 5, 10, 30 })
         {

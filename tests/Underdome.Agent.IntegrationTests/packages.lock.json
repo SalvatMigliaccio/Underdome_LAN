@@ -687,6 +687,9 @@
           "Underdome.Domain": "[1.0.0, )"
         }
       },
+      "underdome.agent.testapp": {
+        "type": "Project"
+      },
       "underdome.contracts": {
         "type": "Project"
       },

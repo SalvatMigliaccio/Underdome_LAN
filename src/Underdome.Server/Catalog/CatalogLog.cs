@@ -1,6 +1,6 @@
 namespace Underdome.Server.Catalog;
 
-/// <summary>Eventi di log strutturati del modulo catalogo e media (EventId 1500..1519; piano 019).</summary>
+/// <summary>Eventi di log strutturati del modulo catalogo e media (EventId 1500..1519; piani 019 e 048).</summary>
 // Req: PN-10, FE-09, FE-10, FE-11, NF-06
 internal static partial class CatalogLog
 {
@@ -23,4 +23,24 @@ internal static partial class CatalogLog
     [LoggerMessage(EventId = 1504, EventName = "CatalogInvalidMatchersAtStartup", Level = LogLevel.Warning,
         Message = "Catalogo: {Count} voci abilitate hanno executableMatchers non validi; l'agente li ignora finche' non vengono corretti dal pannello (AG-09, Q65)")]
     public static partial void InvalidMatchersAtStartup(ILogger logger, int count);
+
+    [LoggerMessage(EventId = 1505, EventName = "RemoteMediaFetched", Level = LogLevel.Information,
+        Message = "Immagine importata da internet: host={Host}, sha256={Sha256}, bytes={SizeBytes}, redirect={RedirectCount} (D-35)")]
+    public static partial void RemoteMediaFetched(ILogger logger, string host, string sha256, long sizeBytes, int redirectCount);
+
+    [LoggerMessage(EventId = 1506, EventName = "RemoteMediaRejected", Level = LogLevel.Warning,
+        Message = "Importazione immagine rifiutata: host={Host}, codice={Code} (D-35)")]
+    public static partial void RemoteMediaRejected(ILogger logger, string host, string code);
+
+    [LoggerMessage(EventId = 1507, EventName = "RemoteMediaBlockedAddress", Level = LogLevel.Warning,
+        Message = "Importazione immagine bloccata: host={Host} porta a un indirizzo vietato {Address} (salto {Hop}; D-35, SC-13)")]
+    public static partial void RemoteMediaBlockedAddress(ILogger logger, string host, string address, int hop);
+
+    [LoggerMessage(EventId = 1508, EventName = "RemoteMediaUpstreamError", Level = LogLevel.Warning,
+        Message = "Importazione immagine fallita: host={Host}, codice={Code}, stato HTTP={HttpStatus} (D-35)")]
+    public static partial void RemoteMediaUpstreamError(ILogger logger, string host, string code, int? httpStatus);
+
+    [LoggerMessage(EventId = 1509, EventName = "RemoteFetchBusy", Level = LogLevel.Information,
+        Message = "Importazione immagine rifiutata: troppe importazioni contemporanee (D-35)")]
+    public static partial void RemoteFetchBusy(ILogger logger);
 }

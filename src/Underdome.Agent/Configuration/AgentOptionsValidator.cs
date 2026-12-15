@@ -16,6 +16,9 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
     /// <summary>Prefisso del messaggio quando <c>CurrentUser</c> e' usato fuori da <c>Development</c> (EventId dedicato).</summary>
     public const string SessionModeFailure = "Agent:SessionMode";
 
+    /// <summary>Attesa massima prima del riavvio della shell: lascia margine per creare il processo entro i 3 s di AG-08.</summary>
+    public const int MaxShellRestartDelayMilliseconds = 2500;
+
     private readonly IHostEnvironment _environment;
 
     public AgentOptionsValidator(IHostEnvironment environment)
@@ -88,6 +91,22 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
         if (options.Cleanup.Steps.Distinct(StringComparer.Ordinal).Count() != options.Cleanup.Steps.Count)
         {
             failures.Add("Agent:Cleanup:Steps contiene passi ripetuti.");
+        }
+
+        // Piano 040: supervisione della shell (AG-08: nuovo processo entro 3 s, Q67) e sessione del cliente.
+        RequireRange(options.Shell.RestartDelayMilliseconds, 0, MaxShellRestartDelayMilliseconds, "Agent:Shell:RestartDelayMilliseconds", failures);
+        RequireRange(options.Shell.CrashLoopDelayMilliseconds, 0, MaxShellRestartDelayMilliseconds, "Agent:Shell:CrashLoopDelayMilliseconds", failures);
+        RequireRange(options.Shell.CrashLoopThreshold, 1, 1000, "Agent:Shell:CrashLoopThreshold", failures);
+        RequireRange(options.Shell.CrashLoopWindowSeconds, 1, 3600, "Agent:Shell:CrashLoopWindowSeconds", failures);
+        RequireRange(options.Shell.StartRetryDelayMilliseconds, 100, 60_000, "Agent:Shell:StartRetryDelayMilliseconds", failures);
+        RequireRange(options.Session.PollIntervalMilliseconds, 100, 60_000, "Agent:Session:PollIntervalMilliseconds", failures);
+        var shellPath = options.Shell.ExpandedExecutablePath;
+        if (shellPath.Length > 0
+            && (!Path.IsPathFullyQualified(shellPath)
+                || shellPath.Contains('%', StringComparison.Ordinal)
+                || !shellPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+        {
+            failures.Add("Agent:Shell:ExecutablePath deve essere il percorso assoluto di un file .exe (o vuoto).");
         }
 
         if (options.Reconnect.DelaysSeconds.Count == 0 || options.Reconnect.DelaysSeconds.Any(d => d is < 1 or > 3600))

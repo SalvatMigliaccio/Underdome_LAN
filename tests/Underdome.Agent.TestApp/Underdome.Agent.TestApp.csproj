@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Piano 040, par. 5.6: eseguibile di prova per la supervisione della shell e l'avvio in modalita' CurrentUser.
+       Non distribuito: solo test. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Underdome.Agent.TestApp</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

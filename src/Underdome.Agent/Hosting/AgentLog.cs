@@ -256,6 +256,43 @@ internal static partial class AgentLog
         Message = "Notifica {Type} per la shell scartata: nessuna shell collegata.")]
     public static partial void ShellNotificationDropped(ILogger logger, string type);
 
+    // 1750-1799: sessione del cliente e supervisione della shell (piano 040).
+    [LoggerMessage(EventId = 1751, EventName = "ClientSessionChanged", Level = LogLevel.Information,
+        Message = "Sessione del cliente: {SessionId} (utente {UserName}).")]
+    public static partial void ClientSessionChanged(ILogger logger, int? sessionId, string? userName);
+
+    [LoggerMessage(EventId = 1752, EventName = "ShellSupervisionDisabled", Level = LogLevel.Warning,
+        Message = "Agent:Shell:ExecutablePath vuoto: nessuna supervisione della shell.")]
+    public static partial void ShellSupervisionDisabled(ILogger logger);
+
+    [LoggerMessage(EventId = 1753, EventName = "ShellStarted", Level = LogLevel.Information,
+        Message = "Shell avviata: processo {ProcessId} nella sessione {SessionId}.")]
+    public static partial void ShellStarted(ILogger logger, int processId, int sessionId);
+
+    [LoggerMessage(EventId = 1754, EventName = "ShellRestarted", Level = LogLevel.Information,
+        Message = "Shell riavviata: processo {ProcessId} nella sessione {SessionId}, {ElapsedMs} ms dopo l'uscita (AG-08: <= 3000).")]
+    public static partial void ShellRestarted(ILogger logger, int processId, int sessionId, long elapsedMs);
+
+    [LoggerMessage(EventId = 1755, EventName = "ShellAdopted", Level = LogLevel.Information,
+        Message = "Shell gia' in esecuzione adottata: processo {ProcessId} nella sessione {SessionId}.")]
+    public static partial void ShellAdopted(ILogger logger, int processId, int sessionId);
+
+    [LoggerMessage(EventId = 1756, EventName = "ShellExited", Level = LogLevel.Warning,
+        Message = "Shell uscita (processo {ProcessId}); uscite nella finestra: {RecentExits}.")]
+    public static partial void ShellExited(ILogger logger, int processId, int recentExits);
+
+    [LoggerMessage(EventId = 1757, EventName = "ShellCrashLoop", Level = LogLevel.Error,
+        Message = "Ciclo di crash della shell: {RecentExits} uscite in {WindowSeconds} s. Avviso shell-crash-loop.")]
+    public static partial void ShellCrashLoop(ILogger logger, int recentExits, int windowSeconds);
+
+    [LoggerMessage(EventId = 1758, EventName = "ShellStartFailed", Level = LogLevel.Error,
+        Message = "Avvio della shell non riuscito (Win32 {Win32Error}): nuovo tentativo.")]
+    public static partial void ShellStartFailed(ILogger logger, int win32Error, Exception exception);
+
+    [LoggerMessage(EventId = 1759, EventName = "ShellSessionEnded", Level = LogLevel.Information,
+        Message = "Sessione {SessionId} chiusa o cambiata: la shell {ProcessId} non si riavvia in quella sessione.")]
+    public static partial void ShellSessionEnded(ILogger logger, int processId, int sessionId);
+
     [LoggerMessage(EventId = 1702, EventName = "BackgroundWorkFailed", Level = LogLevel.Error,
         Message = "Lavoro in background {Name} terminato con un errore.")]
     public static partial void BackgroundWorkFailed(ILogger logger, string name, Exception exception);

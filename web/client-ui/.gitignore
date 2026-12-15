@@ -1,0 +1,2 @@
+# Il .env del frontend della postazione contiene solo l'origine pubblica delle immagini (nessun segreto) ed è versionato (piano 043, par. 5.5).
+!.env

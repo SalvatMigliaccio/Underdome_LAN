@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 using Underdome.Contracts.Agents;
 using Underdome.Server.Agents.Ingestion;
+using Underdome.Server.Catalog;
+using Underdome.Server.Catalog.Remote;
 using Underdome.Server.Panel.Auth;
 
 namespace Underdome.Server.Agents;
@@ -43,13 +45,13 @@ public static class AgentsServiceCollectionExtensions
                 .RequireAuthenticatedUser()
                 .RequireClaim(AgentAuthentication.StationIdClaim));
 
-        // Req: SC-13, SC-14, NF-04, Q22, Q43 - finestra fissa per IP remoto concatenata a una finestra globale multi-IP
+        // Req: SC-13, SC-14, NF-04, Q22, Q43, D-35 - finestra fissa per IP remoto concatenata a una finestra globale multi-IP
         // su POST /agent/enroll (piano 010) e POST /api/auth/login (piano 016): oltre il limite 429.
         // Il limiter per IP precede il globale cosi' un singolo IP rumoroso non esaurisce il budget globale.
         services.AddRateLimiter(limiter =>
         {
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            limiter.OnRejected = (context, _) =>
+            limiter.OnRejected = (context, cancellationToken) =>
             {
                 context.HttpContext.Response.Headers.CacheControl = "no-store";
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
@@ -58,10 +60,23 @@ public static class AgentsServiceCollectionExtensions
                     context.HttpContext.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
                 }
 
+                // Piano 048, par. 5.8: l'importazione da indirizzo risponde con il corpo { error, code } del pannello.
+                if (string.Equals(GetRateLimitPolicy(context.HttpContext), CatalogEndpoints.RemoteFetchRateLimitPolicy, StringComparison.Ordinal))
+                {
+                    return new ValueTask(context.HttpContext.Response.WriteAsJsonAsync(
+                        new
+                        {
+                            error = RemoteFetchErrors.Message(RemoteFetchError.RateLimited),
+                            code = RemoteFetchErrors.Code(RemoteFetchError.RateLimited),
+                        },
+                        cancellationToken));
+                }
+
                 return ValueTask.CompletedTask;
             };
             limiter.AddPolicy(EnrollmentEndpoints.RateLimitPolicy, _ => RateLimitPartition.GetNoLimiter("chained"));
             limiter.AddPolicy(AuthEndpoints.LoginRateLimitPolicy, _ => RateLimitPartition.GetNoLimiter("chained"));
+            limiter.AddPolicy(CatalogEndpoints.RemoteFetchRateLimitPolicy, _ => RateLimitPartition.GetNoLimiter("chained"));
             limiter.GlobalLimiter = PartitionedRateLimiter.CreateChained(
                 PartitionedRateLimiter.Create<HttpContext, string>(http =>
                 {
@@ -87,6 +102,24 @@ public static class AgentsServiceCollectionExtensions
                         var ip = NetworkFormats.NormalizeIp(http.Connection.RemoteIpAddress) ?? "unknown";
                         return RateLimitPartition.GetFixedWindowLimiter(
                             "panel-login:" + ip,
+                            _ => new FixedWindowRateLimiterOptions
+                            {
+                                PermitLimit = limit.PermitLimit,
+                                Window = TimeSpan.FromSeconds(limit.WindowSeconds),
+                                QueueLimit = 0,
+                                AutoReplenishment = true,
+                            });
+                    }
+
+                    // Req: D-35, NF-09 - piano 048: finestra fissa per operatore su POST /api/media/from-url.
+                    if (string.Equals(policy, CatalogEndpoints.RemoteFetchRateLimitPolicy, StringComparison.Ordinal))
+                    {
+                        var limit = http.RequestServices.GetRequiredService<IOptionsMonitor<RemoteFetchOptions>>().CurrentValue.RateLimit;
+                        var operatorKey = PanelAuthentication.TryGetOperatorId(http.User, out var operatorId)
+                            ? operatorId.ToString("N")
+                            : "unknown";
+                        return RateLimitPartition.GetFixedWindowLimiter(
+                            "remote-media:" + operatorKey,
                             _ => new FixedWindowRateLimiterOptions
                             {
                                 PermitLimit = limit.PermitLimit,

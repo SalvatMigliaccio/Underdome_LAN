@@ -100,6 +100,50 @@ public sealed class ArchitectureTests
         Assert.Empty(declared);
     }
 
+    [Fact]
+    [Trait("Req", "AG-11")]
+    [Trait("Req", "AG-12")]
+    public void AgentAssembly_NativeImports_ArePresentAndDetected()
+    {
+        // Il controllo dell'elenco chiuso deve vedere davvero gli import generati da LibraryImport (piano 040).
+        var imports = NativeImports().Select(i => (i.Dll, i.EntryPoint)).ToHashSet();
+        Assert.Contains(("kernel32.dll", "OpenProcess"), imports);
+        Assert.Contains(("advapi32.dll", "CreateProcessAsUserW"), imports);
+    }
+
+    [Fact]
+    [Trait("Req", "AG-11")]
+    public void OpenProcess_OnlyThroughWrapperWithClosedRights()
+    {
+        // Piano 040, par. 5.5: OpenProcess privato, raggiungibile solo dal wrapper con l'enum chiuso dei diritti.
+        var declared = AllMethods()
+            .Where(m => m.GetCustomAttribute<LibraryImportAttribute>() is { } a && (a.EntryPoint ?? m.Name) == "OpenProcess")
+            .ToList();
+        var method = Assert.Single(declared);
+        Assert.True(method.IsPrivate);
+
+        var rights = AgentAssembly.GetType("Underdome.Agent.Interop.ProcessAccessRight", throwOnError: true)!;
+        Assert.Equal(["QueryLimitedInformation", "Synchronize"], Enum.GetNames(rights).Order());
+
+        var wrapper = method.DeclaringType!.GetMethods(AllDeclaredMethods)
+            .Where(m => m.Name == "OpenProcess" && !m.IsPrivate)
+            .ToList();
+        var parameters = Assert.Single(wrapper).GetParameters();
+        Assert.Equal([typeof(int), rights], parameters.Select(p => p.ParameterType));
+    }
+
+    [Fact]
+    [Trait("Req", "AG-11")]
+    public void AgentAssembly_ForbiddenNativeApis_NeverImported()
+    {
+        string[] forbidden =
+        [
+            "SetWindowsHookExW", "SetWindowsHookExA", "SetWindowsHookEx", "ReadProcessMemory", "WriteProcessMemory",
+            "CreateRemoteThread", "CreateRemoteThreadEx", "VirtualAllocEx", "NtReadVirtualMemory", "NtWriteVirtualMemory",
+        ];
+        Assert.DoesNotContain(NativeImports(), i => forbidden.Contains(i.EntryPoint, StringComparer.OrdinalIgnoreCase));
+    }
+
     private static IEnumerable<MethodInfo> AllMethods() =>
         AgentAssembly.GetTypes().SelectMany(type => type.GetMethods(AllDeclaredMethods));
 

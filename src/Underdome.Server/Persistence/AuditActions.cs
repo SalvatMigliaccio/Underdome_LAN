@@ -168,6 +168,13 @@ public static class AuditActions
     /// <summary>Immagine copertina o logo caricata nello storage media (piano 019, PN-10, FE-11, NF-06).</summary>
     public const string MediaUploaded = "MediaUploaded";
 
+    /// <summary>Immagine importata dal server da un indirizzo https, anche se deduplicata (piano 048, D-35, NF-06):
+    /// host e percorso di origine, mai query o frammento.</summary>
+    public const string MediaFetchedFromUrl = "MediaFetchedFromUrl";
+
+    /// <summary>Importazione di un'immagine da indirizzo fallita, con il codice (piano 048, D-35, NF-06).</summary>
+    public const string MediaFetchFailed = "MediaFetchFailed";
+
     /// <summary>Nuova tariffa oraria registrata per una postazione (piano 020, PN-12, TR-01, NF-06).</summary>
     public const string StationRateUpdated = "StationRateUpdated";
 

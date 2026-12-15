@@ -4,14 +4,19 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Underdome.Contracts.Agents;
+using Underdome.Server.Catalog.Remote;
 using Underdome.Server.Panel.Auth;
+using Underdome.Server.Persistence.Entities;
 
 namespace Underdome.Server.Catalog;
 
 /// <summary>Endpoint REST del pannello per catalogo e media (<c>/api/catalog/*</c>, <c>/api/media/*</c>; piano 019, par. 5.5).</summary>
-// Req: PN-10, FE-11, SC-13, SC-14, NF-06
+// Req: PN-10, FE-11, SC-13, SC-14, NF-06, D-35
 public static class CatalogEndpoints
 {
+    /// <summary>Policy di rate limit per operatore di <c>POST /api/media/from-url</c> (piano 048, par. 5.8).</summary>
+    public const string RemoteFetchRateLimitPolicy = "remote-media-fetch";
+
     private const long MaxJsonRequestBytes = 64 * 1024;
     private const long MultipartOverheadBytes = 256 * 1024;
 
@@ -41,6 +46,9 @@ public static class CatalogEndpoints
         var media = apiGroup.MapGroup("/media");
         media.MapPost(string.Empty, UploadMediaAsync)
             .RequireAuthorization(PanelAuthentication.AdminPolicy);
+        media.MapPost("/from-url", ImportFromUrlAsync)
+            .RequireAuthorization(PanelAuthentication.AdminPolicy)
+            .RequireRateLimiting(RemoteFetchRateLimitPolicy);
         media.MapGet("/{sha256}", GetMediaAsync)
             .RequireAuthorization(PanelAuthentication.OperatorPolicy);
 
@@ -241,17 +249,7 @@ public static class CatalogEndpoints
 
         return result.Status switch
         {
-            MediaUploadStatus.Saved => Results.Created(
-                $"/api/media/{result.File!.Sha256}",
-                new
-                {
-                    id = result.File.Id,
-                    sha256 = result.File.Sha256,
-                    contentType = result.File.ContentType,
-                    width = result.File.Width,
-                    height = result.File.Height,
-                    url = $"/api/media/{result.File.Sha256}",
-                }),
+            MediaUploadStatus.Saved => MediaCreated(result.File!),
             MediaUploadStatus.PayloadTooLarge => Results.Json(
                 new { error = result.Error },
                 statusCode: StatusCodes.Status413PayloadTooLarge),
@@ -260,6 +258,52 @@ public static class CatalogEndpoints
                 statusCode: StatusCodes.Status400BadRequest),
         };
     }
+
+    // Req: D-35, PN-10, FE-11, PN-14, NF-06, NF-10 - piano 048, par. 5.8.
+    private static async Task<IResult> ImportFromUrlAsync(
+        HttpContext http,
+        IRemoteMediaImporter importer,
+        IOptions<CatalogOptions> catalogOptions,
+        CancellationToken cancellationToken)
+    {
+        var (request, readError) = await ReadJsonAsync<MediaFromUrlRequest>(http, cancellationToken).ConfigureAwait(false);
+        if (readError is IStatusCodeHttpResult { StatusCode: StatusCodes.Status413PayloadTooLarge })
+        {
+            return readError;
+        }
+
+        // Corpo assente, vuoto, malformato o senza 'url': l'importatore risponde invalid-url (con audit).
+        var operatorId = PanelAuthentication.GetOperatorId(http.User);
+        var result = await importer.ImportAsync(request?.Url, operatorId, cancellationToken).ConfigureAwait(false);
+        if (result.Succeeded)
+        {
+            return MediaCreated(result.File!);
+        }
+
+        var error = result.Error ?? RemoteFetchError.ConnectionFailed;
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.Json(
+            new
+            {
+                error = RemoteFetchErrors.Message(error, catalogOptions.Value.MaxMediaBytes, result.UpstreamStatus),
+                code = RemoteFetchErrors.Code(error),
+            },
+            statusCode: RemoteFetchErrors.HttpStatus(error));
+    }
+
+    /// <summary>Corpo identico per <c>POST /api/media</c> e <c>POST /api/media/from-url</c> (piano 048, par. 5.8).</summary>
+    private static IResult MediaCreated(MediaFile file)
+        => Results.Created(
+            $"/api/media/{file.Sha256}",
+            new
+            {
+                id = file.Id,
+                sha256 = file.Sha256,
+                contentType = file.ContentType,
+                width = file.Width,
+                height = file.Height,
+                url = $"/api/media/{file.Sha256}",
+            });
 
     private static async Task<IResult> GetMediaAsync(
         string sha256,
@@ -393,6 +437,8 @@ public static class CatalogEndpoints
         string? Row,
         int? SortOrder,
         IReadOnlyList<Guid>? StationIds);
+
+    private sealed record MediaFromUrlRequest(string? Url);
 
     private sealed record CatalogOrderRequest(IReadOnlyList<Guid>? OrderedIds);
 

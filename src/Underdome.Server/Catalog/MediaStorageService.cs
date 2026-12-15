@@ -63,6 +63,10 @@ public interface IMediaStorageService
 {
     Task<MediaUploadResult> SaveAsync(Stream content, long? declaredLength, Guid operatorId, CancellationToken cancellationToken = default);
 
+    /// <summary>Come il caricamento da file, ma con l'origine indicata (piano 048, par. 5.7): per
+    /// <see cref="RemoteMediaSource"/> l'audit di un file nuovo e' <c>MediaFetchedFromUrl</c> con la provenienza.</summary>
+    Task<MediaUploadResult> SaveAsync(Stream content, long? declaredLength, Guid operatorId, MediaSource source, CancellationToken cancellationToken = default);
+
     Task<MediaReadResult> TryOpenForPanelAsync(string sha256, CancellationToken cancellationToken = default);
 
     Task<MediaReadResult> TryOpenForAgentAsync(Guid stationId, string sha256, CancellationToken cancellationToken = default);
@@ -115,13 +119,23 @@ public sealed class MediaStorageService : IMediaStorageService
         return true;
     }
 
-    public async Task<MediaUploadResult> SaveAsync(
+    public Task<MediaUploadResult> SaveAsync(
         Stream content,
         long? declaredLength,
         Guid operatorId,
         CancellationToken cancellationToken = default)
+        => SaveAsync(content, declaredLength, operatorId, MediaSource.Upload, cancellationToken);
+
+    // Req: PN-10, FE-11, NF-06, D-35, NF-09
+    public async Task<MediaUploadResult> SaveAsync(
+        Stream content,
+        long? declaredLength,
+        Guid operatorId,
+        MediaSource source,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(source);
 
         if (declaredLength is > 0 && declaredLength.Value > _options.MaxMediaBytes)
         {
@@ -130,7 +144,7 @@ public sealed class MediaStorageService : IMediaStorageService
         }
 
         var maxRead = checked((int)_options.MaxMediaBytes + 1);
-        using var buffer = new MemoryStream(declaredLength is > 0 and <= 5 * 1024 * 1024 ? (int)declaredLength.Value : 0);
+        using var buffer = new MemoryStream(declaredLength is > 0 && declaredLength.Value <= _options.MaxMediaBytes ? (int)declaredLength.Value : 0);
         var chunk = new byte[81920];
         var totalRead = 0;
 
@@ -209,20 +223,33 @@ public sealed class MediaStorageService : IMediaStorageService
         _db.MediaFiles.Add(entity);
         try
         {
-            await _audit.WriteAsync(
-                Actor.Operator(operatorId),
-                AuditActions.MediaUploaded,
-                "MediaFile",
-                entity.Id.ToString(),
-                new
-                {
-                    sha256 = entity.Sha256,
-                    contentType = entity.ContentType,
-                    sizeBytes = entity.SizeBytes,
-                    width = entity.Width,
-                    height = entity.Height,
-                },
-                cancellationToken).ConfigureAwait(false);
+            if (source is RemoteMediaSource remote)
+            {
+                await _audit.WriteAsync(
+                    Actor.Operator(operatorId),
+                    AuditActions.MediaFetchedFromUrl,
+                    "MediaFile",
+                    entity.Id.ToString(),
+                    BuildRemoteAuditDetails(entity, remote.Provenance, deduplicated: false),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await _audit.WriteAsync(
+                    Actor.Operator(operatorId),
+                    AuditActions.MediaUploaded,
+                    "MediaFile",
+                    entity.Id.ToString(),
+                    new
+                    {
+                        sha256 = entity.Sha256,
+                        contentType = entity.ContentType,
+                        sizeBytes = entity.SizeBytes,
+                        width = entity.Width,
+                        height = entity.Height,
+                    },
+                    cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (DbUpdateException)
         {
@@ -242,6 +269,27 @@ public sealed class MediaStorageService : IMediaStorageService
 
         CatalogLog.MediaSaved(_logger, entity.Sha256, entity.ContentType, entity.SizeBytes, entity.Width, entity.Height);
         return MediaUploadResult.Saved(entity, deduplicated: false);
+    }
+
+    /// <summary>Dettagli dell'audit <c>MediaFetchedFromUrl</c> (piano 048, par. 5.7): mai query, frammento o corpo.</summary>
+    internal static object BuildRemoteAuditDetails(MediaFile file, RemoteMediaProvenance provenance, bool deduplicated)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentNullException.ThrowIfNull(provenance);
+        return new
+        {
+            sha256 = file.Sha256,
+            contentType = file.ContentType,
+            sizeBytes = file.SizeBytes,
+            width = file.Width,
+            height = file.Height,
+            sourceHost = provenance.SourceHost,
+            sourcePath = provenance.SourcePath,
+            finalHost = provenance.FinalHost,
+            redirectCount = provenance.RedirectCount,
+            remoteAddress = provenance.RemoteAddress,
+            deduplicated,
+        };
     }
 
     public async Task<MediaReadResult> TryOpenForPanelAsync(string sha256, CancellationToken cancellationToken = default)

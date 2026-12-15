@@ -207,6 +207,13 @@ internal static class AgentTestHost
         ["Agent:Cleanup:PartialCleanupAcknowledged"] = "false",
         ["Agent:Messages:PendingTtlMinutes"] = "5",
         ["Agent:StaffCall:MinIntervalSeconds"] = "30",
+        ["Agent:Shell:ExecutablePath"] = "",
+        ["Agent:Shell:RestartDelayMilliseconds"] = "500",
+        ["Agent:Shell:CrashLoopThreshold"] = "5",
+        ["Agent:Shell:CrashLoopWindowSeconds"] = "60",
+        ["Agent:Shell:CrashLoopDelayMilliseconds"] = "2000",
+        ["Agent:Shell:StartRetryDelayMilliseconds"] = "2000",
+        ["Agent:Session:PollIntervalMilliseconds"] = "1000",
     };
 
     /// <summary>Crea l'host con i servizi comuni; <paramref name="runtime"/> aggiunge quelli dell'esecuzione.</summary>
