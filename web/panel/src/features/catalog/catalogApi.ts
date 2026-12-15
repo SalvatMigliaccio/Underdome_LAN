@@ -1,8 +1,10 @@
-// Client REST tipizzato per catalogo applicazioni e upload media (piani 019, 026; PN-10, FE-11).
+// Client REST tipizzato per catalogo applicazioni, upload media e media da indirizzo (piani 019, 026, 049; PN-10, FE-11, D-35).
 
 import { apiClient } from '../../api/client';
 import type { ApiClient } from '../../api/client';
 import { CatalogItemKind, CatalogLauncher } from '../../api/types';
+import { it } from '../../i18n/it';
+import { ApiError } from '../../lib/errors';
 import type {
   CatalogItemKindName,
   CatalogItemMutationRequest,
@@ -121,4 +123,85 @@ export function validateMediaFile(
   }
 
   return null;
+}
+
+// --- Media da indirizzo web (piano 049; D-35, FE-11) ---
+
+/** Uguale al predefinito del server (RemoteFetch:MaxUrlLength, piano 048). */
+export const MAX_REMOTE_URL_LENGTH = 2048;
+
+export interface RemoteUrlMessages {
+  urlEmpty: string;
+  urlTooLong: string;
+  urlInvalid: string;
+  urlHttpsRequired: string;
+  urlCredentials: string;
+}
+
+/** Il server scarica l'immagine e la salva come POST /api/media; il browser non contatta mai il sito esterno (FE-11). */
+export function fetchMediaFromUrl(
+  url: string,
+  client: ApiClient = apiClient,
+): Promise<MediaUploadResponse> {
+  return client.post<MediaUploadResponse>('/api/media/from-url', { url });
+}
+
+/** Controllo preliminare sul client; la verifica vera (SSRF, formato) la fa il server. */
+export function validateRemoteUrl(raw: string, messages: RemoteUrlMessages): string | null {
+  const value = raw.trim();
+  if (value.length === 0) {
+    return messages.urlEmpty;
+  }
+  if (value.length > MAX_REMOTE_URL_LENGTH) {
+    return messages.urlTooLong;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return messages.urlInvalid;
+  }
+  if (parsed.protocol !== 'https:') {
+    return messages.urlHttpsRequired;
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    return messages.urlCredentials;
+  }
+  return null;
+}
+
+/** Codici il cui messaggio del server contiene dati variabili (stato HTTP, limite in MB). */
+const SERVER_MESSAGE_CODES = new Set(['http-error', 'too-large']);
+
+function serverMessage(err: ApiError): string | null {
+  return err.detail !== undefined && err.detail.length > 0 ? err.detail : null;
+}
+
+/** Converte l'errore di POST /api/media/from-url nel testo da mostrare (NF-10). */
+export function remoteFetchErrorMessage(err: unknown): string {
+  const media = it.catalog.media;
+  if (!(err instanceof ApiError)) {
+    return media.urlFetchFailed;
+  }
+  const code = err.code;
+  if (code !== undefined && !SERVER_MESSAGE_CODES.has(code)) {
+    const local = media.remoteErrors[code];
+    if (local !== undefined) {
+      return local;
+    }
+  }
+  return serverMessage(err) ?? media.urlFetchFailed;
+}
+
+/** Estrae un indirizzo da un trascinamento: prima riga utile di text/uri-list, poi text/plain. Mai text/html. */
+export function readDroppedUrl(data: Pick<DataTransfer, 'getData'>): string {
+  const uriList = data.getData('text/uri-list');
+  const fromList = uriList
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0 && !line.startsWith('#'));
+  if (fromList !== undefined) {
+    return fromList;
+  }
+  return data.getData('text/plain').trim();
 }

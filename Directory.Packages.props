@@ -7,6 +7,12 @@
   <ItemGroup>
     <!-- Hosting -->
     <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
+    <!-- Piano 042, par. 5.1: la shell usa host generico (configurazione, opzioni, log) e il registro eventi
+         (sorgente Underdome.Shell, registrata dall'installazione del 046). -->
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.EventLog" Version="10.0.16" />
+    <!-- Piano 042, par. 5.3 (Q75): controllo WebView2 della shell, runtime Evergreen gia' presente su Windows 11. -->
+    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
     <!-- Persistenza (piano 009, M2 Q01): EF Core 10.0.x su SQLite. Lo strumento locale dotnet-ef
          in .config/dotnet-tools.json ha la stessa versione. -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />

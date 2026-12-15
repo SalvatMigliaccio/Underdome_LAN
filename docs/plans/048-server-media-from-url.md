@@ -380,3 +380,15 @@ Da portare all'utente prima di approvare il piano. Le risposte vanno scritte qui
 ## 11. Stato
 
 `approvato` (2026-12-15). L'utente ha approvato tutte le proposte consigliate: Q78 = A (solo incolla un link), Q79 = A (salva subito, usata al salvataggio della voce), Q80 = A (rifiuto formati non supportati), Q81 = A (qualunque sito https pubblico con protezioni), Q82 = valori consigliati, Q83 = A (pulsante "Da indirizzo web" più trascinamento).
+
+`implementato` (2026-12-15, `server-engineer`). Note di implementazione:
+
+- Codice in `src/Underdome.Server/Catalog/Remote/` come da §5.9 (in più `RemoteFetchGate.cs`, il semaforo singleton, e `SystemSocketConnector` dentro `ISocketConnector.cs`), `Catalog/MediaSource.cs`; modificati `MediaStorageService.cs`, `CatalogEndpoints.cs`, `CatalogServiceCollectionExtensions.cs`, `CatalogLog.cs`, `Persistence/AuditActions.cs`, `Agents/AgentsServiceCollectionExtensions.cs`, `appsettings.json`, `src/Underdome.Server/README.md`; `docs/04-progettazione-tecnica.md` §6 (riga Catalogo e nota sull'unica connessione in uscita). Nessuna migrazione.
+- `RemoteUrlValidator.Validate` ha un sovraccarico con un quarto parametro `EgressAddressPolicy?` per controllare gli IP letterali anche contro le reti locali del server; la firma a tre parametri del piano resta.
+- Il client `RemoteMedia` usa `RemoveAllLoggers()`: i logger predefiniti di `IHttpClientFactory` scriverebbero l'indirizzo completo con la query.
+- `MediaStorageService`: due correzioni emerse dal test di concorrenza (criterio 7, due importazioni parallele della stessa immagine): lo spostamento atomico verso un file con lo stesso SHA-256 già presente non va più in errore 500 su Windows, e nel ramo di deduplica concorrente si scarta anche la voce di audit rimasta in sospeso.
+- `remoteAddress` nell'audit: per una connessione riusata dal pool si registra l'ultimo IP validato per lo stesso host e porta.
+- `rate-limited` (429) lo produce il middleware di rate limit prima dell'endpoint: non scrive `MediaFetchFailed` (gli altri fallimenti sì, compresi `busy` e `remote-fetch-disabled`).
+- Corpo assente, vuoto o JSON malformato: `400 invalid-url` con audit (l'importatore riceve un indirizzo nullo); solo una richiesta oltre 64 KB resta `413`.
+- `RealHandlerLoopbackTests` usa un `TcpListener` su `127.0.0.1` al posto di Kestrel HTTPS: prova che non si apre nemmeno la connessione TCP.
+- Test: `tests/Underdome.Server.Tests/Catalog/Remote/` (130 casi), tutti senza rete reale (DNS, connettore e gestore HTTP finti).

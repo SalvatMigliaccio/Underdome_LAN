@@ -2,7 +2,9 @@ using System.Globalization;
 using System.Net;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Underdome.Agent.Catalog;
 using Underdome.Agent.Cleanup;
+using Underdome.Contracts.Agents;
 
 namespace Underdome.Agent.Configuration;
 
@@ -100,6 +102,24 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
         RequireRange(options.Shell.CrashLoopWindowSeconds, 1, 3600, "Agent:Shell:CrashLoopWindowSeconds", failures);
         RequireRange(options.Shell.StartRetryDelayMilliseconds, 100, 60_000, "Agent:Shell:StartRetryDelayMilliseconds", failures);
         RequireRange(options.Session.PollIntervalMilliseconds, 100, 60_000, "Agent:Session:PollIntervalMilliseconds", failures);
+        // Piano 039: catalogo in cache, immagini, voci installate (NF-09). Al massimo 500 voci: limite di ReportInstalled.
+        RequireRange(options.Catalog.MaxItems, 1, 500, "Agent:Catalog:MaxItems", failures);
+        RequireRange(options.Media.MaxBytes, 1024, 52_428_800, "Agent:Media:MaxBytes", failures);
+        RequireRange(options.Installed.ScanIntervalMinutes, 1, 1440, "Agent:Installed:ScanIntervalMinutes", failures);
+
+        // Piano 041: named pipe della shell.
+        if (string.IsNullOrWhiteSpace(options.Pipe.Name)
+            || options.Pipe.Name.Length > 200
+            || options.Pipe.Name.Any(c => c is '\\' or '/' or ':' || char.IsControl(c)))
+        {
+            failures.Add("Agent:Pipe:Name e' obbligatorio (nome semplice, senza '\\', '/' o ':').");
+        }
+
+        RequireRange(options.Pipe.HelloTimeoutSeconds, 1, 60, "Agent:Pipe:HelloTimeoutSeconds", failures);
+        RequireRange(options.Pipe.MaxRequestsPerSecond, 1, 1000, "Agent:Pipe:MaxRequestsPerSecond", failures);
+
+        ValidateLaunch(options, failures);
+
         var shellPath = options.Shell.ExpandedExecutablePath;
         if (shellPath.Length > 0
             && (!Path.IsPathFullyQualified(shellPath)
@@ -210,6 +230,46 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
             failures.Add("Agent:Server:CaSha256 deve essere un'impronta SHA-256 di 64 cifre esadecimali.");
         }
     }
+
+    /// <summary>Piano 044: avvio delle voci e riconoscimento dei processi (NF-09, SC-03).</summary>
+    private static void ValidateLaunch(AgentOptions options, List<string> failures)
+    {
+        var launch = options.Launch;
+        RequireRange(launch.DebounceSeconds, 1, 600, "Agent:Launch:DebounceSeconds", failures);
+        RequireRange(launch.TimeoutSeconds, 10, 86_400, "Agent:Launch:TimeoutSeconds", failures);
+        RequireRange(options.Processes.ScanIntervalSeconds, 1, 60, "Agent:Processes:ScanIntervalSeconds", failures);
+
+        // Solo schemi dell'elenco chiuso di LaunchCommandShape: la configurazione puo' restringere, mai allargare.
+        if (launch.AllowedSchemes.Count == 0 || launch.AllowedSchemes.Any(s => LaunchCommandShape.AllowedSchemes.All(a => !string.Equals(a.Scheme, s, StringComparison.Ordinal))))
+        {
+            failures.Add("Agent:Launch:AllowedSchemes deve contenere solo schemi ammessi (steam, com.epicgames.launcher, battlenet, riotclient).");
+        }
+
+        if (launch.ForbiddenHandlerExecutables.Count == 0 || launch.ForbiddenHandlerExecutables.Any(n => !IsExeFileName(n)))
+        {
+            failures.Add("Agent:Launch:ForbiddenHandlerExecutables deve contenere nomi di file .exe.");
+        }
+
+        foreach (var (launcher, names) in launch.LauncherProcessNames)
+        {
+            if (!Enum.TryParse<CatalogLauncher>(launcher, ignoreCase: true, out var parsed)
+                || parsed == CatalogLauncher.None
+                || int.TryParse(launcher, out _))
+            {
+                failures.Add($"Agent:Launch:LauncherProcessNames contiene un launcher sconosciuto: {launcher}.");
+            }
+            else if (names.Count == 0 || names.Any(n => !IsExeFileName(n)))
+            {
+                failures.Add($"Agent:Launch:LauncherProcessNames:{launcher} deve contenere nomi di file .exe.");
+            }
+        }
+    }
+
+    private static bool IsExeFileName(string? name) =>
+        !string.IsNullOrWhiteSpace(name)
+        && name.Length is > 4 and <= 260
+        && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+        && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
 
     private static void RequireRootedDirectory(string expanded, string key, List<string> failures)
     {

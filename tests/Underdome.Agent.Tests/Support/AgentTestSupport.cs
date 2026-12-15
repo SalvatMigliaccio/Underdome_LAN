@@ -214,6 +214,12 @@ internal static class AgentTestHost
         ["Agent:Shell:CrashLoopDelayMilliseconds"] = "2000",
         ["Agent:Shell:StartRetryDelayMilliseconds"] = "2000",
         ["Agent:Session:PollIntervalMilliseconds"] = "1000",
+        ["Agent:Catalog:MaxItems"] = "500",
+        ["Agent:Media:MaxBytes"] = "5242880",
+        ["Agent:Installed:ScanIntervalMinutes"] = "10",
+        ["Agent:Pipe:Name"] = "Underdome.Shell.Test." + Guid.NewGuid().ToString("N"),
+        ["Agent:Pipe:HelloTimeoutSeconds"] = "5",
+        ["Agent:Pipe:MaxRequestsPerSecond"] = "20",
     };
 
     /// <summary>Crea l'host con i servizi comuni; <paramref name="runtime"/> aggiunge quelli dell'esecuzione.</summary>

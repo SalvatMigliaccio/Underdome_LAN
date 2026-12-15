@@ -15,7 +15,7 @@ import { isIncomingMessage } from './validators';
 
 /** Interfaccia minima di `window.chrome.webview` usata dal ponte. */
 export interface WebViewPort {
-  postMessage(message: unknown): void;
+  postMessage: (message: unknown) => void;
   addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
   removeEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
 }
@@ -38,16 +38,16 @@ export type SnapshotOutcome =
 export type ShellListener = (message: IncomingMessage) => void;
 
 export interface ShellBridge {
-  getSnapshot(): Promise<SnapshotOutcome>;
-  requestAccess(): Promise<RequestOutcome>;
-  cancelAccessRequest(): Promise<RequestOutcome>;
-  launchItem(catalogItemId: Guid): Promise<RequestOutcome>;
-  closeItem(catalogItemId: Guid): Promise<RequestOutcome>;
-  endSession(): Promise<RequestOutcome>;
-  callStaff(): Promise<RequestOutcome>;
+  getSnapshot: () => Promise<SnapshotOutcome>;
+  requestAccess: () => Promise<RequestOutcome>;
+  cancelAccessRequest: () => Promise<RequestOutcome>;
+  launchItem: (catalogItemId: Guid) => Promise<RequestOutcome>;
+  closeItem: (catalogItemId: Guid) => Promise<RequestOutcome>;
+  endSession: () => Promise<RequestOutcome>;
+  callStaff: () => Promise<RequestOutcome>;
   /** Notifiche valide in arrivo; l'ultimo `shellInfo` ricevuto viene riproposto subito al nuovo ascoltatore. */
-  subscribe(listener: ShellListener): () => void;
-  dispose(): void;
+  subscribe: (listener: ShellListener) => () => void;
+  dispose: () => void;
 }
 
 type Pending = (message: IncomingMessage | null) => void;
@@ -78,7 +78,9 @@ export function createUnavailableBridge(): ShellBridge {
   };
 }
 
-export function createShellBridge(webview: WebViewPort | undefined = window.chrome?.webview): ShellBridge {
+export function createShellBridge(
+  webview: WebViewPort | undefined = window.chrome?.webview,
+): ShellBridge {
   if (webview === undefined) {
     return createUnavailableBridge();
   }

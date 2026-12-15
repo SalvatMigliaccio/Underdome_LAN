@@ -33,12 +33,7 @@ export type ShellRequestOutcome = 'Accepted' | 'Rejected' | 'Failed';
 export const REQUEST_OUTCOMES: readonly ShellRequestOutcome[] = ['Accepted', 'Rejected', 'Failed'];
 
 export type LaunchStep =
-  | 'Requested'
-  | 'ProcessStarted'
-  | 'LauncherDetected'
-  | 'GameDetected'
-  | 'Failed'
-  | 'TimedOut';
+  'Requested' | 'ProcessStarted' | 'LauncherDetected' | 'GameDetected' | 'Failed' | 'TimedOut';
 export const LAUNCH_STEPS: readonly LaunchStep[] = [
   'Requested',
   'ProcessStarted',
@@ -49,12 +44,7 @@ export const LAUNCH_STEPS: readonly LaunchStep[] = [
 ];
 
 export type AccessRequestStatus =
-  | 'None'
-  | 'Pending'
-  | 'Rejected'
-  | 'Expired'
-  | 'Cancelled'
-  | 'Accepted';
+  'None' | 'Pending' | 'Rejected' | 'Expired' | 'Cancelled' | 'Accepted';
 export const ACCESS_REQUEST_STATUSES: readonly AccessRequestStatus[] = [
   'None',
   'Pending',

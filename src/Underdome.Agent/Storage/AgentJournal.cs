@@ -555,7 +555,11 @@ internal sealed class AgentJournal : IAgentJournal, IAsyncDisposable, IDisposabl
                 var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
                 await using (transaction.ConfigureAwait(false))
                 {
-                    await ExecuteAsync(connection, transaction, "DELETE FROM Outbox; DELETE FROM ExecutedCommands; DELETE FROM LocalSessionEvents;", cancellationToken)
+                    await ExecuteAsync(
+                        connection,
+                        transaction,
+                        "DELETE FROM Outbox; DELETE FROM ExecutedCommands; DELETE FROM LocalSessionEvents; DELETE FROM CatalogItems;",
+                        cancellationToken)
                         .ConfigureAwait(false);
                     await ExecuteAsync(
                         connection,
@@ -581,6 +585,141 @@ internal sealed class AgentJournal : IAgentJournal, IAsyncDisposable, IDisposabl
 
                     await WriteStateAsync(connection, transaction, LocalStationState.Initial(now), cancellationToken).ConfigureAwait(false);
                     _faults.BeforeCommit(nameof(ResetForEnrollmentAsync));
+                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task ReplaceCatalogAsync(long catalogVersion, IReadOnlyList<CatalogCacheRow> items, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using (connection.ConfigureAwait(false))
+            {
+                var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+                await using (transaction.ConfigureAwait(false))
+                {
+                    var keep = new HashSet<string>(items.Select(i => i.Id.ToString("D")), StringComparer.Ordinal);
+                    var existing = new List<string>();
+                    var select = connection.CreateCommand();
+                    await using (select.ConfigureAwait(false))
+                    {
+                        select.Transaction = transaction;
+                        select.CommandText = "SELECT Id FROM CatalogItems;";
+                        var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                        await using (reader.ConfigureAwait(false))
+                        {
+                            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                            {
+                                existing.Add(reader.GetString(0));
+                            }
+                        }
+                    }
+
+                    foreach (var id in existing.Where(id => !keep.Contains(id)))
+                    {
+                        await ExecuteAsync(connection, transaction, "DELETE FROM CatalogItems WHERE Id = $id;", cancellationToken, ("$id", id))
+                            .ConfigureAwait(false);
+                    }
+
+                    foreach (var item in items)
+                    {
+                        await ExecuteAsync(
+                            connection,
+                            transaction,
+                            """
+                            INSERT INTO CatalogItems (Id, Json, Row, SortOrder, IsInstalled, CheckedAt) VALUES ($id, $json, $row, $sort, NULL, NULL)
+                            ON CONFLICT(Id) DO UPDATE SET Json = excluded.Json, Row = excluded.Row, SortOrder = excluded.SortOrder;
+                            """,
+                            cancellationToken,
+                            ("$id", item.Id.ToString("D")),
+                            ("$json", item.Json),
+                            ("$row", item.Row),
+                            ("$sort", item.SortOrder)).ConfigureAwait(false);
+                    }
+
+                    await SetMetaCoreAsync(connection, transaction, JournalMetaKeys.CatalogVersion, catalogVersion.ToString(CultureInfo.InvariantCulture), cancellationToken)
+                        .ConfigureAwait(false);
+                    _faults.BeforeCommit(nameof(ReplaceCatalogAsync));
+                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<CatalogCacheSnapshot> GetCatalogAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using (connection.ConfigureAwait(false))
+            {
+                var version = await GetLongMetaAsync(connection, null, JournalMetaKeys.CatalogVersion, 0, cancellationToken).ConfigureAwait(false);
+                var command = connection.CreateCommand();
+                await using (command.ConfigureAwait(false))
+                {
+                    command.CommandText = "SELECT Id, Json, IsInstalled, CheckedAt FROM CatalogItems ORDER BY SortOrder, Id;";
+                    var items = new List<CatalogCacheRecord>();
+                    var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                    await using (reader.ConfigureAwait(false))
+                    {
+                        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                        {
+                            items.Add(new CatalogCacheRecord(
+                                Guid.Parse(reader.GetString(0)),
+                                reader.GetString(1),
+                                reader.IsDBNull(2) ? null : reader.GetInt64(2) != 0,
+                                reader.IsDBNull(3) ? null : Parse(reader.GetString(3))));
+                        }
+                    }
+
+                    return new CatalogCacheSnapshot(version, items);
+                }
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task SaveInstalledAsync(IReadOnlyList<InstalledItem> items, DateTimeOffset checkedAt, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using (connection.ConfigureAwait(false))
+            {
+                var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+                await using (transaction.ConfigureAwait(false))
+                {
+                    foreach (var item in items)
+                    {
+                        await ExecuteAsync(
+                            connection,
+                            transaction,
+                            "UPDATE CatalogItems SET IsInstalled = $installed, CheckedAt = $at WHERE Id = $id;",
+                            cancellationToken,
+                            ("$installed", item.IsInstalled ? 1 : 0),
+                            ("$at", Format(checkedAt)),
+                            ("$id", item.CatalogItemId.ToString("D"))).ConfigureAwait(false);
+                    }
+
                     await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
                 }
             }

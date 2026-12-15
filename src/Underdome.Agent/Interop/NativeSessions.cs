@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
 
 namespace Underdome.Agent.Interop;
 
@@ -44,28 +45,66 @@ internal static class NativeSessions
 
         using (token)
         {
-            AdvApi32.GetTokenInformation(token, AdvApi32.TokenUserClass, IntPtr.Zero, 0, out var length);
-            if (length == 0)
+            return ReadTokenUserSid(token);
+        }
+    }
+
+    /// <summary>Processo client della pipe (<c>GetNamedPipeClientProcessId</c>), o <see langword="null"/> (piano 041).</summary>
+    public static int? TryGetPipeClientProcessId(SafePipeHandle pipe) =>
+        Kernel32.GetNamedPipeClientProcessId(pipe, out var processId) && processId != 0 ? (int)processId : null;
+
+    /// <summary>Sessione di un processo (<c>ProcessIdToSessionId</c>), o <see langword="null"/> (piano 041).</summary>
+    public static int? TryGetProcessSessionId(int processId) =>
+        Kernel32.ProcessIdToSessionId((uint)processId, out var sessionId) ? (int)sessionId : null;
+
+    /// <summary>
+    /// SID dell'utente del token di un processo (piano 041, par. 5.2): <c>OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)</c>
+    /// → <c>OpenProcessToken(TOKEN_QUERY)</c> → <c>GetTokenInformation(TokenUser)</c>. Nessun accesso alla memoria; accesso
+    /// negato → <see langword="null"/>.
+    /// </summary>
+    public static string? TryGetProcessUserSid(int processId)
+    {
+        using var process = Kernel32.OpenProcess(processId, ProcessAccessRight.QueryLimitedInformation);
+        if (process.IsInvalid)
+        {
+            return null;
+        }
+
+        if (!AdvApi32.OpenProcessToken(process, AdvApi32.TokenQuery, out var token))
+        {
+            token.Dispose();
+            return null;
+        }
+
+        using (token)
+        {
+            return ReadTokenUserSid(token);
+        }
+    }
+
+    private static string? ReadTokenUserSid(SafeKernelHandle token)
+    {
+        AdvApi32.GetTokenInformation(token, AdvApi32.TokenUserClass, IntPtr.Zero, 0, out var length);
+        if (length == 0)
+        {
+            return null;
+        }
+
+        var buffer = Marshal.AllocHGlobal((int)length);
+        try
+        {
+            if (!AdvApi32.GetTokenInformation(token, AdvApi32.TokenUserClass, buffer, length, out _))
             {
                 return null;
             }
 
-            var buffer = Marshal.AllocHGlobal((int)length);
-            try
-            {
-                if (!AdvApi32.GetTokenInformation(token, AdvApi32.TokenUserClass, buffer, length, out _))
-                {
-                    return null;
-                }
-
-                // TOKEN_USER { SID_AND_ATTRIBUTES { PSID Sid; DWORD Attributes; } }
-                var sid = Marshal.ReadIntPtr(buffer);
-                return new SecurityIdentifier(sid).Value;
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(buffer);
-            }
+            // TOKEN_USER { SID_AND_ATTRIBUTES { PSID Sid; DWORD Attributes; } }
+            var sid = Marshal.ReadIntPtr(buffer);
+            return new SecurityIdentifier(sid).Value;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
         }
     }
 

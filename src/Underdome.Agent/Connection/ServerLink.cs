@@ -99,6 +99,9 @@ internal sealed class ServerLink : BackgroundService, IServerLink
     public Task SendCommandResultAsync(CommandResultMessage result, CancellationToken cancellationToken) =>
         Online().InvokeAsync(AgentProtocol.ServerMethods.CommandResult, result, cancellationToken);
 
+    public Task ReportInstalledAsync(InstalledItems items, CancellationToken cancellationToken) =>
+        Online().InvokeAsync(AgentProtocol.ServerMethods.ReportInstalled, items, cancellationToken);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (_trust.ServerUri is not { } server)

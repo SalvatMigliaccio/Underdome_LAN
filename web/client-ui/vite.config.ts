@@ -34,7 +34,9 @@ export function validateMediaOrigin(value: string | undefined): string {
     throw new Error(`VITE_MEDIA_ORIGIN non valida: "${value}".`);
   }
   if (url.protocol !== 'https:' || url.origin !== value.replace(/\/$/, '')) {
-    throw new Error(`VITE_MEDIA_ORIGIN deve essere un'origine https:// senza percorso: "${value}".`);
+    throw new Error(
+      `VITE_MEDIA_ORIGIN deve essere un'origine https:// senza percorso: "${value}".`,
+    );
   }
   return url.origin;
 }

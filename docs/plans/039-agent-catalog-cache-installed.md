@@ -102,3 +102,26 @@ Quando: dopo ogni sincronizzazione, all'avvio e ogni `Agent:Installed:ScanInterv
 ## 11. Stato
 
 `approvato` (2026-12-15). L'utente ha approvato in blocco tutte le proposte consigliate delle domande aperte Q61–Q77.
+
+`implementato` (2026-12-15, `windows-agent-engineer`). `dotnet build Underdome.sln -c Debug`: 0 avvisi, 0 errori; `dotnet test Underdome.sln`: Domain 731, Agent 158 (38 nuovi del 039), Agent.IntegrationTests 14 (2 nuovi), Server 1260, tutti verdi (vedi nota su `ShellSupervisorProcessTests`).
+
+Dove sono i criteri di accettazione:
+1. FE-09 – `Catalog/CatalogSync.cs` (servizio in background: avvio con cache vuota, `ServerDataStore.CatalogOutdated` da `Hello` con versione diversa e da `CatalogChanged`; richieste fuse in un canale da 1), `Catalog/CatalogStore.cs` (copia in memoria, evento `CatalogUpdated`), journal v2 `CatalogItems` + `Meta.CatalogVersion` in una transazione (`Storage/AgentJournal.ReplaceCatalogAsync`). Test: `CatalogSyncTests` (unitari e d'integrazione con riapertura del journal senza server), `CatalogJournalTests` (migrazione da v1).
+2. FE-11, SC-13 – `Catalog/MediaCache.cs`: solo `sha256` `^[0-9a-f]{64}$` (altrimenti nessuna richiesta), `Agent:Media:MaxBytes` controllato su `Content-Length` e durante la lettura, SHA-256 uguale (altrimenti avviso `media-hash-mismatch`), magic byte PNG/JPEG/WebP, `.tmp` + rinomina; `Prune` cancella i file non referenziati e quelli con nome diverso da `<sha256>.<ext>`. Test: `MediaCacheTests`.
+3. AG-07, AG-09 – `CatalogItemValidator` in `Catalog/CatalogSync.cs` e `Catalog/LaunchCommandShape.cs` (stesse regole del piano 019): voce non valida scartata con `invalid-catalog-item`, matcher non validi tolti con `invalid-matcher`, `Game` senza matcher validi visibile con `game-without-matcher`; avvisi una sola volta per voce, codice e versione. Test: `CatalogSyncTests.InvalidCommandAndInvalidMatcher_…`, `LaunchCommandShapeTests`.
+4. FE-10, AG-04 – `Catalog/InstalledDetector.cs` (regole 5.3 in ordine, `IFileProbe`, `IProtocolHandlerRegistry` su `HKLM` vista a 64 bit) e `Catalog/InstalledScanner.cs` (avvio, dopo ogni sincronizzazione, ogni `Agent:Installed:ScanIntervalMinutes`; `ReportInstalled` quando cambia, dopo ogni `Hello` e, se era offline, al primo controllo col server collegato); stato salvato in `CatalogItems.IsInstalled`/`CheckedAt`. `IServerLink.ReportInstalledAsync` aggiunto. Test: `InstalledDetectorTests`, `InstalledScannerTests`, integrazione `CatalogSyncTests.InstalledChangeAndNewHello_…`.
+5. FE-10, AG-07 – `Catalog/ShellCatalogBuilder.cs` (solo installate, `games` prima, poi righe in ordine alfabetico, `SortOrder`, nome; immagini solo se il file c'è). Test: `ShellCatalogBuilderTests`.
+6. SC-01, FE-11 – `MediaFolderAcl` in `Catalog/MediaCache.cs` (in `Wts`: ACL protetta, SYSTEM e Administrators controllo completo, SID del cliente `ReadAndExecute`), SID da `Identity/ClientAccountResolver.cs` (`NTAccount.Translate`); utente assente → avviso `client-user-missing`, cartella senza la voce del cliente. Test: `MediaFolderAclTests` (SID di prova `S-1-5-32-545`).
+7. NF-09 – `Agent:Catalog:MaxItems` (500), `Agent:Media:MaxBytes` (5242880), `Agent:Installed:ScanIntervalMinutes` (10) in `AgentOptions`, validati e in `appsettings.json`; in `src/Underdome.Agent/Catalog` nessun limite scritto nel codice tranne quelli di forma allineati al server (lunghezze di nome/descrizione/riga, 10 matcher, 512 caratteri del comando).
+
+Note e scostamenti:
+- **Avviso in più `invalid-catalog`**: risposta non leggibile, oltre `MaxItems` voci o oltre 16 KiB per voce ammessa → catalogo intero rifiutato, resta quello in cache (il piano diceva solo "al massimo 500 voci").
+- **Hash immagine non valido nella voce** (non minuscolo o non di 64 cifre) → voce scartata come `invalid-catalog-item`.
+- **Regola 3 di 5.3** applicata anche alle voci con URI e nessun matcher (es. un launcher): conta il gestore registrato dello schema.
+- **Comando nei log**: mai; gli avvisi riportano solo id della voce e motivo tecnico.
+- `IAgentHttpClient` estratto da `AgentHttpClient` per i test con server finto.
+- `ShellSupervisorProcessTests` (piano 040, cronometro reale 3 s) e' fallito una volta su tre nella suite completa, eseguita in parallelo con i test del server; da solo e nelle altre esecuzioni e' verde. Non dipende dal 039.
+
+File toccati:
+- Creati: `src/Underdome.Agent/Catalog/{LaunchCommandShape,CatalogStore,CatalogSync,MediaCache,InstalledDetector,InstalledScanner,ShellCatalogBuilder}.cs`, `src/Underdome.Agent/Identity/ClientAccountResolver.cs`; test: `tests/Underdome.Agent.Tests/Support/CatalogFakes.cs`, `tests/Underdome.Agent.Tests/Catalog/CatalogTests.cs`, `tests/Underdome.Agent.IntegrationTests/CatalogSyncTests.cs`.
+- Modificati: `src/Underdome.Agent/Configuration/{AgentOptions,AgentOptionsValidator}.cs` (sezioni `Catalog`, `Media`, `Installed`; anche `Pipe` per il 041), `appsettings.json`, `Storage/{JournalSchema,IAgentJournal,AgentJournal,DataDirectories}.cs`, `Connection/{AgentHttpClient,IServerLink,ServerLink}.cs`, `Hosting/{AgentHostBuilder,AgentLog}.cs`; test: `Support/{LinkFakes,AgentTestSupport}.cs`, `tests/Underdome.Agent.IntegrationTests/Support/AgentHarness.cs`.

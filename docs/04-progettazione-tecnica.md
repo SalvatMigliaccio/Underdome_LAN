@@ -367,7 +367,7 @@ Tipi di supporto: `StationSnapshot(StationNumber, DisplayName, State, ServerOnli
 | Richieste di accesso | `GET /api/access-requests?status=Pending` · `POST /api/access-requests/{id}/accept` · `POST /api/access-requests/{id}/reject` | PN-02 |
 | Sessioni | `POST /api/stations/{id}/sessions` · `POST /api/sessions/{id}/end` · `/pause` · `/resume` · `/pay` · `/adjust` (motivo obbligatorio) · `/gaps/{eventId}/resolve` · `GET /api/sessions/{id}` (conto) | PN-06, PN-09, TR-05, TR-06 |
 | Cassa e storico | `GET /api/reports/daily?date=` · `GET /api/sessions?from=&to=` · `GET /api/sessions/export.csv?from=&to=` | PN-07, PN-08 |
-| Catalogo | `GET/POST /api/catalog` · `PUT/DELETE /api/catalog/{id}` · `PUT /api/catalog/order` · `PUT /api/catalog/{id}/stations` · `POST /api/media` (immagini, tipo e dimensione verificati) | PN-10, FE-11 |
+| Catalogo | `GET/POST /api/catalog` · `PUT/DELETE /api/catalog/{id}` · `PUT /api/catalog/order` · `PUT /api/catalog/{id}/stations` · `POST /api/media` (immagini, tipo e dimensione verificati) · `POST /api/media/from-url` (immagine scaricata dal server da un indirizzo `https`, stesse verifiche; piano 048) | PN-10, FE-11, D-35 |
 | Configurazione | `GET/PUT /api/stations/{id}/rate` · `GET/PUT /api/settings` · `GET/PUT /api/profiles` · `GET/POST/PUT /api/wake-schedules` | PN-12, PN-13, WL-02 |
 | Operatori | `GET/POST/PUT /api/operators` (Admin) | PN-14 |
 | Agenti | `POST /api/stations/{id}/enrollment-code` · `POST /api/stations/{id}/revoke-token` (Admin) | SC-13 |
@@ -375,6 +375,8 @@ Tipi di supporto: `StationSnapshot(StationNumber, DisplayName, State, ServerOnli
 | Fase 2 | `/api/updates/*`, `/api/discovered-games/*` | MN-08..11, PN-11 |
 
 Endpoint per gli agenti (token di postazione, non cookie): `POST /agent/enroll`, `GET /agent/catalog`, `GET /agent/media/{sha256}`.
+
+Unica connessione in uscita del server: importazione di copertine e loghi da indirizzo internet (D-35, piano 048). Solo `https` sulle porte di `Catalog:RemoteFetch:AllowedPorts`, su richiesta di un `Admin`; il controllo degli IP avviene al momento della connessione (`ConnectCallback`: reti private, loopback, link-local, riservate, `BlockedNetworks` e sottoreti del server sempre vietate), redirect seguiti a mano e ricontrollati, solo IPv4 salvo `AllowIpv6`, niente proxy, cookie o decompressione. Il server resta raggiungibile solo dalla LAN (SV-04).
 
 ### Hub `/hubs/panel`
 

@@ -3,13 +3,16 @@ using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Underdome.Agent.Catalog;
 using Underdome.Agent.Cleanup;
 using Underdome.Agent.Commands;
 using Underdome.Agent.Configuration;
 using Underdome.Agent.Connection;
 using Underdome.Agent.Enrollment;
+using Underdome.Agent.Identity;
 using Underdome.Agent.Launching;
 using Underdome.Agent.Lifecycle;
+using Underdome.Agent.Pipes;
 using Underdome.Agent.Processes;
 using Underdome.Agent.Security;
 using Underdome.Agent.Session;
@@ -129,13 +132,15 @@ internal static class AgentHostBuilder
         services.AddSingleton<ServerLink>();
         services.AddSingleton<IServerLink>(sp => sp.GetRequiredService<ServerLink>());
         services.AddSingleton<AgentHttpClient>();
+        services.AddSingleton<IAgentHttpClient>(sp => sp.GetRequiredService<AgentHttpClient>());
         services.AddSingleton<IRuntimeStatusProvider, NullRuntimeStatusProvider>();
         services.AddSingleton<IProcessMetrics, CurrentProcessMetrics>();
 
         // Piano 038: comandi, azioni del cliente, pulizia, notifiche alla shell (pipe nel 041, chiusura app nel 045).
         services.AddSingleton<BackgroundWork>();
         services.AddSingleton<IBackgroundWork>(sp => sp.GetRequiredService<BackgroundWork>());
-        services.AddSingleton<IShellNotifier, NullShellNotifier>();
+        services.AddSingleton<ShellNotifier>();
+        services.AddSingleton<IShellNotifier>(sp => sp.GetRequiredService<ShellNotifier>());
         services.AddSingleton<PendingMessageStore>();
         services.AddSingleton<IClientAppCloser, ProvisionalClientAppCloser>();
         services.AddSingleton<ICleanupRunner, CleanupRunner>();
@@ -157,6 +162,34 @@ internal static class AgentHostBuilder
         services.AddSingleton<IProcessExitWaiter, ProcessExitWaiter>();
         services.AddHostedService(sp => sp.GetRequiredService<ClientSessionTracker>());
         services.AddHostedService<ShellSupervisor>();
+        // Piano 039: catalogo in cache, immagini locali, voci installate (nessun rilevamento di giochi nuovi, D-33).
+        services.AddSingleton<IClientAccountResolver, ClientAccountResolver>();
+        services.AddSingleton<CatalogStore>();
+        services.AddSingleton<ICatalogStore>(sp => sp.GetRequiredService<CatalogStore>());
+        services.AddSingleton<IMediaCache, MediaCache>();
+        services.AddSingleton<IFileProbe, FileProbe>();
+        services.AddSingleton<IProtocolHandlerRegistry, RegistryProtocolHandlerRegistry>();
+        services.AddSingleton<InstalledDetector>();
+        services.AddSingleton<IShellCatalogBuilder, ShellCatalogBuilder>();
+        services.AddSingleton<CatalogSync>();
+        services.AddSingleton<InstalledScanner>();
+        services.AddHostedService(sp => sp.GetRequiredService<CatalogSync>());
+        services.AddHostedService(sp => sp.GetRequiredService<InstalledScanner>());
+
+        // Piano 041: named pipe della shell, verifica del chiamante, smistamento dei messaggi, stima al secondo.
+        services.AddSingleton<IPipeClientIdentity, NativePipeClientIdentity>();
+        services.AddSingleton<PipeClientVerifier>();
+        services.AddSingleton<ILaunchService, ProvisionalLaunchService>();
+        services.AddSingleton<IAppCloseService, ProvisionalAppCloseService>();
+        services.AddSingleton<IForegroundTracker, ProvisionalForegroundTracker>();
+        services.AddSingleton<SessionTickProducer>();
+        services.AddSingleton<SnapshotBuilder>();
+        services.AddSingleton<ShellRequestRouter>();
+        services.AddSingleton<ShellPipeServer>();
+        services.AddHostedService(sp => sp.GetRequiredService<ShellNotifier>());
+        services.AddHostedService(sp => sp.GetRequiredService<SessionTickProducer>());
+        services.AddHostedService(sp => sp.GetRequiredService<ShellPipeServer>());
+
         services.AddSingleton<BootState>();
         services.AddSingleton<IBootState>(sp => sp.GetRequiredService<BootState>());
         services.AddSingleton<BootSequence>();

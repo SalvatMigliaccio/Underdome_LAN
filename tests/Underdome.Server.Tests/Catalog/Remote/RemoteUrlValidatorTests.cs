@@ -6,34 +6,45 @@ namespace Underdome.Server.Tests.Catalog.Remote;
 // Req: D-35, SC-13, NF-09 - piano 048, criterio 3: validazione testuale dell'indirizzo senza DNS ne' connessioni.
 public sealed class RemoteUrlValidatorTests
 {
-    public static TheoryData<string, string> RejectedUrls => new()
+    private static readonly (string Url, string Code)[] Rejected =
+    [
+        ("http://a.com/x.png", "https-required"),
+        ("ftp://a.com/x.png", "https-required"),
+        ("https://user:pw@a.com/x.png", "credentials-in-url"),
+        ("https://a.com:8443/x.png", "port-not-allowed"),
+        ("https://localhost/x.png", "host-not-allowed"),
+        ("https://nas/x.png", "host-not-allowed"),
+        ("https://pc01.lan/x.png", "host-not-allowed"),
+        ("https://router.home.arpa/x", "host-not-allowed"),
+        ("https://a.com/" + new string('x', 3000), "invalid-url"),
+        ("https://a.com/%0d%0a", "invalid-url"),
+        ("", "invalid-url"),
+        ("   ", "invalid-url"),
+        ("https://a.com/x\n.png", "invalid-url"),
+        ("/solo/percorso.png", "invalid-url"),
+        ("https://LOCALHOST./x.png", "host-not-allowed"),
+        ("https://printer.local/x.png", "host-not-allowed"),
+        ("https://127.0.0.1/x.png", "address-not-allowed"),
+        ("https://2130706433/x.png", "address-not-allowed"),
+        ("https://0x7f.0.0.1/x.png", "address-not-allowed"),
+        ("https://10.0.0.1/x.png", "address-not-allowed"),
+        ("https://192.168.1.11/x.png", "address-not-allowed"),
+        ("https://169.254.169.254/latest/meta-data", "address-not-allowed"),
+        ("https://[::1]/x.png", "address-not-allowed"),
+        ("https://[::ffff:127.0.0.1]/x.png", "address-not-allowed"),
+        ("https://[2606:4700::1]/x.png", "address-not-allowed"),
+    ];
+
+    public static TheoryData<string, string> RejectedUrls()
     {
-        { "http://a.com/x.png", "https-required" },
-        { "ftp://a.com/x.png", "https-required" },
-        { "https://user:pw@a.com/x.png", "credentials-in-url" },
-        { "https://a.com:8443/x.png", "port-not-allowed" },
-        { "https://localhost/x.png", "host-not-allowed" },
-        { "https://nas/x.png", "host-not-allowed" },
-        { "https://pc01.lan/x.png", "host-not-allowed" },
-        { "https://router.home.arpa/x", "host-not-allowed" },
-        { "https://a.com/" + new string('x', 3000), "invalid-url" },
-        { "https://a.com/%0d%0a", "invalid-url" },
-        { "", "invalid-url" },
-        { "   ", "invalid-url" },
-        { "https://a.com/x\n.png", "invalid-url" },
-        { "/solo/percorso.png", "invalid-url" },
-        { "https://LOCALHOST./x.png", "host-not-allowed" },
-        { "https://printer.local/x.png", "host-not-allowed" },
-        { "https://127.0.0.1/x.png", "address-not-allowed" },
-        { "https://2130706433/x.png", "address-not-allowed" },
-        { "https://0x7f.0.0.1/x.png", "address-not-allowed" },
-        { "https://10.0.0.1/x.png", "address-not-allowed" },
-        { "https://192.168.1.11/x.png", "address-not-allowed" },
-        { "https://169.254.169.254/latest/meta-data", "address-not-allowed" },
-        { "https://[::1]/x.png", "address-not-allowed" },
-        { "https://[::ffff:127.0.0.1]/x.png", "address-not-allowed" },
-        { "https://[2606:4700::1]/x.png", "address-not-allowed" },
-    };
+        var data = new TheoryData<string, string>();
+        foreach (var (url, code) in Rejected)
+        {
+            data.Add(url, code);
+        }
+
+        return data;
+    }
 
     [Theory]
     [MemberData(nameof(RejectedUrls))]
@@ -149,10 +160,8 @@ public sealed class RemoteUrlValidatorTests
         var (http, csrf, _) = await RemoteMediaTestHost.LoginAdminAsync(factory);
         using var _http = http;
 
-        foreach (var row in RejectedUrls)
+        foreach (var (url, expected) in Rejected)
         {
-            var url = (string)row[0]!;
-            var expected = (string)row[1]!;
             var response = await RemoteMediaTestHost.PostFromUrlAsync(http, csrf, url, ct);
             Assert.Equal(expected, response.Code);
             Assert.Equal(HttpStatusCode.BadRequest, response.Status);

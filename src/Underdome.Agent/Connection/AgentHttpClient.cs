@@ -5,12 +5,20 @@ using Underdome.Agent.Tls;
 
 namespace Underdome.Agent.Connection;
 
+/// <summary>GET autenticato verso il server (astrazione per i test del piano 039).</summary>
+// Req: SC-13
+internal interface IAgentHttpClient
+{
+    /// <summary>GET su un percorso relativo al server; la risposta va liberata dal chiamante.</summary>
+    Task<HttpResponseMessage> GetAsync(string relativePath, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// Client HTTP per gli endpoint REST dell'agente (<c>/agent/catalog</c>, <c>/agent/media</c>; usato dal piano 039):
 /// stesso validatore TLS dell'hub, nessun redirect o proxy, token solo nell'intestazione <c>Authorization: Bearer</c>.
 /// </summary>
 // Req: SC-13
-internal sealed class AgentHttpClient : IDisposable
+internal sealed class AgentHttpClient : IAgentHttpClient, IDisposable
 {
     private readonly ServerTrust _trust;
     private readonly ITokenStore _tokens;

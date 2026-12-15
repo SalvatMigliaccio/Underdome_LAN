@@ -33,6 +33,9 @@ internal interface IServerLink
     Task SendAlertAsync(AgentAlert alert, CancellationToken cancellationToken);
 
     Task SendCommandResultAsync(CommandResultMessage result, CancellationToken cancellationToken);
+
+    /// <summary>Voci del catalogo installate (piano 039, par. 5.3; FE-10, AG-04).</summary>
+    Task ReportInstalledAsync(InstalledItems items, CancellationToken cancellationToken);
 }
 
 /// <summary>Il server non e' collegato.</summary>

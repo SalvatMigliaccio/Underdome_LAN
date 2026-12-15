@@ -24,5 +24,10 @@ internal static class NativeApiAllowlist
         ("advapi32.dll", "GetTokenInformation"),
         ("userenv.dll", "CreateEnvironmentBlock"),
         ("userenv.dll", "DestroyEnvironmentBlock"),
+
+        // Piano 041, par. 5.2 e 5.8: verifica del chiamante della pipe della shell (processo, sessione, utente del token).
+        ("kernel32.dll", "GetNamedPipeClientProcessId"),
+        ("kernel32.dll", "ProcessIdToSessionId"),
+        ("advapi32.dll", "OpenProcessToken"),
     };
 }

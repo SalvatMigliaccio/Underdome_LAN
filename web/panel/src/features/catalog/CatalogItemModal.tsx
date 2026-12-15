@@ -60,6 +60,8 @@ export interface CatalogItemModalProps {
   onClose: () => void;
   onSaved: (saved: PanelCatalogItemView, isEdit: boolean) => void;
   uploadFn?: (file: File) => Promise<MediaUploadResponse>;
+  /** Scaricamento dal server da indirizzo web (piano 049; D-35). */
+  fetchMediaFn?: (url: string) => Promise<MediaUploadResponse>;
 }
 
 interface FieldErrors {
@@ -75,6 +77,7 @@ export function CatalogItemModal({
   onClose,
   onSaved,
   uploadFn,
+  fetchMediaFn,
 }: CatalogItemModalProps) {
   const formId = useId();
   const isEdit = item !== null;
@@ -375,6 +378,7 @@ export function CatalogItemModal({
             previewAlt={it.catalog.modal.coverPreviewAlt}
             disabled={saving}
             uploadFn={uploadFn}
+            fetchFn={fetchMediaFn}
             onUploadingChange={setCoverUploading}
             onUploaded={(media) => {
               setCoverMediaId(media.id);
@@ -392,6 +396,7 @@ export function CatalogItemModal({
             previewAlt={it.catalog.modal.logoPreviewAlt}
             disabled={saving}
             uploadFn={uploadFn}
+            fetchFn={fetchMediaFn}
             onUploadingChange={setLogoUploading}
             onUploaded={(media) => {
               setLogoMediaId(media.id);

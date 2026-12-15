@@ -71,6 +71,19 @@ internal sealed class FakeServerLink : IServerLink
         return Task.CompletedTask;
     }
 
+    public ConcurrentQueue<InstalledItems> Installed { get; } = new();
+
+    public Task ReportInstalledAsync(InstalledItems items, CancellationToken cancellationToken)
+    {
+        if (!IsOnline)
+        {
+            throw new ServerOfflineException();
+        }
+
+        Installed.Enqueue(items);
+        return Task.CompletedTask;
+    }
+
     public void RaiseHello(HelloResponse response)
     {
         LastHello = response;
@@ -119,6 +132,10 @@ internal static class AgentUnit
             StaffCall = { MinIntervalSeconds = 30 },
             Shell = { RestartDelayMilliseconds = 500, CrashLoopThreshold = 5, CrashLoopWindowSeconds = 60, CrashLoopDelayMilliseconds = 2000, StartRetryDelayMilliseconds = 2000 },
             Session = { PollIntervalMilliseconds = 1000 },
+            Catalog = { MaxItems = 500 },
+            Media = { MaxBytes = 5_242_880 },
+            Installed = { ScanIntervalMinutes = 10 },
+            Pipe = { Name = "Underdome.Shell.Test." + Guid.NewGuid().ToString("N"), HelloTimeoutSeconds = 5, MaxRequestsPerSecond = 20 },
         };
         foreach (var delay in new[] { 1, 2, 5, 10, 30 })
         {

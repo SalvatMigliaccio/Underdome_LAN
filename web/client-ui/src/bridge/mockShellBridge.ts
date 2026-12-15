@@ -75,7 +75,11 @@ export function createMockWebView(): WebViewPort {
       if (tick === null) {
         return;
       }
-      tick = { ...tick, effectiveSeconds: tick.effectiveSeconds + 1, asOf: new Date().toISOString() };
+      tick = {
+        ...tick,
+        effectiveSeconds: tick.effectiveSeconds + 1,
+        asOf: new Date().toISOString(),
+      };
       emit({ type: 'sessionTick', tick });
     }, 1_000);
   };
@@ -134,7 +138,12 @@ export function createMockWebView(): WebViewPort {
           return;
         }
         accepted();
-        emit({ type: 'launchProgress', catalogItemId: message.catalogItemId, step: 'Requested', errorCode: null });
+        emit({
+          type: 'launchProgress',
+          catalogItemId: message.catalogItemId,
+          step: 'Requested',
+          errorCode: null,
+        });
         emit({
           type: 'launchProgress',
           catalogItemId: message.catalogItemId,

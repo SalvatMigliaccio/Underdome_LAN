@@ -66,7 +66,7 @@ internal sealed class DataDirectories
             Directory.CreateDirectory(DataDirectory);
         }
 
-        // La cache riceve l'ACL con il SID del cliente nel piano 039: qui solo la creazione.
+        // Qui solo la creazione: l'ACL della cartella delle immagini (SID del cliente in sola lettura) la applica MediaCache (piano 039).
         Directory.CreateDirectory(CacheDirectory);
         AgentLog.DataDirectoryReady(_logger, DataDirectory, _options.SessionMode);
     }

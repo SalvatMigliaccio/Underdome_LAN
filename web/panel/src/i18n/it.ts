@@ -519,6 +519,51 @@ export const it = {
       emptyFile: 'Il file selezionato è vuoto.',
       uploadFailed: 'Errore durante il caricamento dell’immagine.',
       chooseFileAria: (label: string) => `Scegli file per ${label}`,
+      // Media da indirizzo web (piano 049; D-35, FE-11).
+      fromUrl: 'Da indirizzo web',
+      urlPlaceholder: 'https://…/immagine.jpg',
+      urlAria: (label: string) => `Indirizzo web per ${label}`,
+      urlSubmit: 'Scarica',
+      urlCancel: 'Annulla',
+      urlDownloading: 'Il server sta scaricando l’immagine…',
+      urlEmpty: 'Incolla l’indirizzo dell’immagine.',
+      urlTooLong: 'L’indirizzo è troppo lungo.',
+      urlInvalid: 'L’indirizzo non è valido. Incolla l’indirizzo completo dell’immagine.',
+      urlHttpsRequired: 'Sono ammessi solo indirizzi sicuri che iniziano con https://.',
+      urlCredentials: 'L’indirizzo non può contenere nome utente o password.',
+      urlFetchFailed: 'Non è stato possibile scaricare l’immagine. Riprova o carica il file.',
+      dropHint:
+        'Trascina un file o un’immagine da un’altra scheda, oppure incolla un indirizzo web.',
+      // Un testo per ogni codice di POST /api/media/from-url (piano 048 §5.8). http-error e too-large
+      // usano il messaggio del server (contiene lo stato HTTP o il limite in MB).
+      remoteErrors: {
+        'invalid-url':
+          'L’indirizzo non è valido. Incolla l’indirizzo completo dell’immagine, che inizia con https://.',
+        'https-required':
+          'Sono ammessi solo indirizzi sicuri (https://), anche dopo un reindirizzamento.',
+        'credentials-in-url': 'L’indirizzo non può contenere nome utente o password.',
+        'port-not-allowed': 'L’indirizzo usa una porta non ammessa.',
+        'host-not-allowed': 'Questo sito non è ammesso per scaricare immagini.',
+        'address-not-allowed':
+          'L’indirizzo porta a un computer della rete locale o a un indirizzo riservato: non è ammesso.',
+        'remote-fetch-disabled':
+          'Lo scaricamento di immagini da internet è disattivato nella configurazione del server. Carica l’immagine da file.',
+        'not-an-image':
+          'L’indirizzo porta a una pagina web, non a un’immagine. Apri l’immagine, tieni premuto (o tasto destro) e scegli "Copia indirizzo immagine".',
+        'unsupported-format':
+          'Il file scaricato non è un’immagine PNG, JPEG o WebP valida. Scegli un’altra immagine o salvala e convertila.',
+        'rate-limited': 'Troppi scaricamenti in poco tempo. Riprova tra qualche secondo.',
+        busy: 'È già in corso un altro scaricamento. Riprova tra qualche secondo.',
+        'too-many-redirects':
+          'Il sito ha fatto troppi reindirizzamenti. Prova con l’indirizzo diretto dell’immagine.',
+        'dns-failed':
+          'Il nome del sito non è stato trovato. Controlla l’indirizzo; se è corretto, il tablet potrebbe non essere collegato a internet: in quel caso carica l’immagine da file.',
+        'tls-failed': 'La connessione sicura con il sito non è riuscita (certificato non valido).',
+        'connection-failed': 'Non è stato possibile collegarsi al sito. Riprova più tardi.',
+        'no-internet':
+          'Il tablet non riesce a collegarsi a internet. Controlla la connessione oppure carica l’immagine da file.',
+        timeout: 'Il sito non ha risposto in tempo. Riprova o carica l’immagine da file.',
+      } as Readonly<Record<string, string>>,
     },
     stationsModal: {
       title: (name: string) => `POSTAZIONI · ${name}`,

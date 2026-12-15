@@ -110,4 +110,15 @@ Test Vitest che legge le fixture d'oro `tests/fixtures/shell-protocol/*.json` (0
 
 ## 11. Stato
 
-`approvato` (2026-12-15). L'utente ha approvato in blocco tutte le proposte consigliate delle domande aperte Q61–Q77.
+`implementato` (2026-12-15), da `frontend-engineer`. Approvato il 2026-12-15. L'utente ha approvato in blocco tutte le proposte consigliate delle domande aperte Q61–Q77.
+
+**Nota di implementazione (2026-12-15).**
+- Ponte, tipi, validatori, stato, schermata provvisoria e CSP come da par. 5. I validatori stanno in un file a parte (`src/bridge/validators.ts`) invece che in `protocol.ts`.
+- `createShellBridge(webview)` resta sincrono; `loadShellBridge()` sceglie WebView2, ponte finto (solo `import.meta.env.DEV`, import dinamico) o ponte "non disponibile". Il ponte si crea in `main.tsx` prima del rendering e ripropone l'ultimo `shellInfo` ai nuovi ascoltatori, così il `shellInfo` mandato dalla shell dopo `NavigationCompleted` non va perso.
+- `useShellState` espone in più `snapshotError` (codice dell'ultimo errore di `getSnapshot`, es. `agent-unavailable`), mostrato dalla schermata provvisoria; su `stateChanged` senza `sessionId` il tempo viene tolto.
+- Build: `assetsInlineLimit: 0`, così nessuna risorsa finisce in linea come `data:` (la CSP la bloccherebbe). Il meta CSP è il primo elemento di `<head>`.
+- `.env` versionato: la radice del repository ignora `.env`, quindi `web/client-ui/.gitignore` contiene `!.env` (il file ha solo l'origine pubblica delle immagini, nessun segreto).
+- Rimossi il segnaposto (`App.css`, testi `appTitle`/`placeholder`).
+- Verifiche locali: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build`, `npm test` verdi (client-ui 7 file / 65 test); `dist/index.html` contiene la CSP; nessuna occorrenza di `mockShellBridge` negli asset; build con `VITE_MEDIA_ORIGIN` vuota o `http://` fallita con messaggio chiaro.
+
+**File toccati** (`web/client-ui/`): `.env`, `.gitignore`, `vite.config.ts`, `src/App.tsx`, `src/App.test.tsx`, `src/main.tsx`, `src/config.ts`, `src/config.test.ts`, `src/format.ts`, `src/format.test.ts`, `src/i18n/it.ts`, `src/bridge/protocol.ts`, `src/bridge/validators.ts`, `src/bridge/shellBridge.ts`, `src/bridge/shellBridge.test.ts`, `src/bridge/mockShellBridge.ts`, `src/bridge/useShellState.ts`, `src/bridge/useShellState.test.tsx`, `src/bridge/fixtures.test.ts`, `src/dev/DiagnosticsScreen.tsx`, `src/dev/DiagnosticsScreen.css`, `src/dev/DiagnosticsScreen.test.tsx`, `src/test/fakeWebView.ts`, `src/test/sampleSnapshot.ts`; eliminato `src/App.css`.

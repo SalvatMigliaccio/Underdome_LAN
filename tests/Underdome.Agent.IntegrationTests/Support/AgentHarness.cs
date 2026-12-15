@@ -64,7 +64,11 @@ internal sealed class AgentHarness : IAsyncDisposable
     public IBootState Boot => Services.GetRequiredService<IBootState>();
 
     /// <summary>Agente verso il <c>TestServer</c> della fabbrica, con orologio condiviso.</summary>
-    public static AgentHarness ForTestServer(UnderdomeServerFactory server, TimeProvider time, IDictionary<string, string?>? extra = null)
+    public static AgentHarness ForTestServer(
+        UnderdomeServerFactory server,
+        TimeProvider time,
+        IDictionary<string, string?>? extra = null,
+        Action<IServiceCollection>? configure = null)
     {
         var root = NewRoot();
         var transport = new TestServerHubConnectionFactory(server);
@@ -76,6 +80,7 @@ internal sealed class AgentHarness : IAsyncDisposable
         {
             services.AddSingleton<IHubConnectionFactory>(transport);
             services.AddSingleton<IAgentHttpHandlerFactory>(new TestServerHttpHandlerFactory(server));
+            configure?.Invoke(services);
         });
     }
 
@@ -195,6 +200,12 @@ internal sealed class AgentHarness : IAsyncDisposable
         ["Agent:Shell:CrashLoopDelayMilliseconds"] = "2000",
         ["Agent:Shell:StartRetryDelayMilliseconds"] = "2000",
         ["Agent:Session:PollIntervalMilliseconds"] = "1000",
+        ["Agent:Catalog:MaxItems"] = "500",
+        ["Agent:Media:MaxBytes"] = "5242880",
+        ["Agent:Installed:ScanIntervalMinutes"] = "10",
+        ["Agent:Pipe:Name"] = "Underdome.Shell.Test." + Guid.NewGuid().ToString("N"),
+        ["Agent:Pipe:HelloTimeoutSeconds"] = "5",
+        ["Agent:Pipe:MaxRequestsPerSecond"] = "20",
     };
 
     private static string NewRoot()

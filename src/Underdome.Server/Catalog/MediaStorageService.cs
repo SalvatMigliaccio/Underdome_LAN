@@ -254,7 +254,8 @@ public sealed class MediaStorageService : IMediaStorageService
         catch (DbUpdateException)
         {
             // Upload concorrente dello stesso SHA-256: restituisce il record gia' inserito.
-            _db.Entry(entity).State = EntityState.Detached;
+            // Si scarta anche la voce di audit rimasta in sospeso: il record e' di un altro salvataggio.
+            _db.ChangeTracker.Clear();
             var concurrent = await _db.MediaFiles.AsNoTracking()
                 .SingleOrDefaultAsync(m => m.Sha256 == sha256, cancellationToken)
                 .ConfigureAwait(false);
@@ -407,7 +408,17 @@ public sealed class MediaStorageService : IMediaStorageService
                 await fs.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            File.Move(tempPath, finalPath, overwrite: true);
+            try
+            {
+                File.Move(tempPath, finalPath, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && File.Exists(finalPath))
+            {
+                // Piano 048: due salvataggi concorrenti dello stesso SHA-256 (per esempio due importazioni parallele).
+                // Su Windows lo spostamento sopra un file appena sostituito puo' fallire; il nome e' l'hash del
+                // contenuto, quindi il file gia' presente e' identico e basta scartare il temporaneo.
+                File.Delete(tempPath);
+            }
         }
         catch
         {

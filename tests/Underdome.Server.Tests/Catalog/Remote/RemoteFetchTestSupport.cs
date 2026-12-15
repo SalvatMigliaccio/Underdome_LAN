@@ -100,7 +100,8 @@ internal sealed class FakeRemoteHandler : HttpMessageHandler
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
+        // Valori grezzi, cosi' come escono (aggiunti senza validazione dall'importatore).
+        var headers = request.Headers.NonValidated.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase);
         Requests.Enqueue(new CapturedRequest(request.Method, request.RequestUri!, headers));
         return _respond(request, cancellationToken);
     }

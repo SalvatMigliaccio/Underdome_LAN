@@ -296,4 +296,98 @@ internal static partial class AgentLog
     [LoggerMessage(EventId = 1702, EventName = "BackgroundWorkFailed", Level = LogLevel.Error,
         Message = "Lavoro in background {Name} terminato con un errore.")]
     public static partial void BackgroundWorkFailed(ILogger logger, string name, Exception exception);
+
+    // 1800-1849: catalogo in cache, immagini, voci installate (piano 039). Mai comandi di avvio nei log.
+    [LoggerMessage(EventId = 1801, EventName = "CatalogSynced", Level = LogLevel.Information,
+        Message = "Catalogo sincronizzato: versione {CatalogVersion}, {ItemCount} voci, {DiscardedCount} scartate.")]
+    public static partial void CatalogSynced(ILogger logger, long catalogVersion, int itemCount, int discardedCount);
+
+    [LoggerMessage(EventId = 1802, EventName = "CatalogSyncFailed", Level = LogLevel.Warning,
+        Message = "Sincronizzazione del catalogo non riuscita ({Reason}): resta il catalogo in cache.")]
+    public static partial void CatalogSyncFailed(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 1803, EventName = "CatalogItemWarning", Level = LogLevel.Warning,
+        Message = "Voce del catalogo {CatalogItemId}: {Code}.")]
+    public static partial void CatalogItemWarning(ILogger logger, string code, Guid catalogItemId);
+
+    [LoggerMessage(EventId = 1811, EventName = "MediaStored", Level = LogLevel.Information,
+        Message = "Immagine del catalogo salvata: {FileName} ({Bytes} byte).")]
+    public static partial void MediaStored(ILogger logger, string fileName, int bytes);
+
+    [LoggerMessage(EventId = 1812, EventName = "MediaRejected", Level = LogLevel.Warning,
+        Message = "Immagine del catalogo scartata ({Reason}): {Sha256}.")]
+    public static partial void MediaRejected(ILogger logger, string reason, string sha256);
+
+    [LoggerMessage(EventId = 1813, EventName = "MediaDownloadFailed", Level = LogLevel.Warning,
+        Message = "Download dell'immagine {Sha256} non riuscito ({Reason}).")]
+    public static partial void MediaDownloadFailed(ILogger logger, string sha256, string reason);
+
+    [LoggerMessage(EventId = 1814, EventName = "MediaDeleted", Level = LogLevel.Information,
+        Message = "File non piu' usato rimosso dalla cache delle immagini: {FileName}.")]
+    public static partial void MediaDeleted(ILogger logger, string fileName);
+
+    [LoggerMessage(EventId = 1815, EventName = "MediaDeleteFailed", Level = LogLevel.Warning,
+        Message = "Impossibile rimuovere {FileName} dalla cache delle immagini ({Reason}).")]
+    public static partial void MediaDeleteFailed(ILogger logger, string fileName, string reason);
+
+    [LoggerMessage(EventId = 1816, EventName = "ClientUserMissing", Level = LogLevel.Warning,
+        Message = "Utente cliente {UserName} non trovato: la cartella delle immagini resta senza il permesso di lettura del cliente.")]
+    public static partial void ClientUserMissing(ILogger logger, string userName);
+
+    [LoggerMessage(EventId = 1821, EventName = "InstalledNotVerifiable", Level = LogLevel.Debug,
+        Message = "Voce {CatalogItemId}: solo nomi di file, installata = {IsInstalled} in base al launcher (non verificabile).")]
+    public static partial void InstalledNotVerifiable(ILogger logger, Guid catalogItemId, bool isInstalled);
+
+    [LoggerMessage(EventId = 1822, EventName = "InstalledReported", Level = LogLevel.Information,
+        Message = "Voci installate inviate al server: {Installed} su {Total}.")]
+    public static partial void InstalledReported(ILogger logger, int total, int installed);
+
+    [LoggerMessage(EventId = 1823, EventName = "InstalledReportFailed", Level = LogLevel.Warning,
+        Message = "Invio delle voci installate non riuscito ({Reason}): si ritenta al prossimo collegamento.")]
+    public static partial void InstalledReportFailed(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 1824, EventName = "InstalledScanFailed", Level = LogLevel.Warning,
+        Message = "Controllo delle voci installate non riuscito ({Reason}).")]
+    public static partial void InstalledScanFailed(ILogger logger, string reason);
+
+    // 1850-1899: named pipe della shell (piano 041). Mai il contenuto dei messaggi, solo tipo e motivo.
+    [LoggerMessage(EventId = 1851, EventName = "PipeListening", Level = LogLevel.Information,
+        Message = "Pipe della shell {PipeName} in ascolto.")]
+    public static partial void PipeListening(ILogger logger, string pipeName);
+
+    [LoggerMessage(EventId = 1852, EventName = "PipeSquatted", Level = LogLevel.Error,
+        Message = "La pipe {PipeName} esiste gia' (creata da un altro processo, {Reason}): nuovo tentativo tra {RetrySeconds} s.")]
+    public static partial void PipeSquatted(ILogger logger, string pipeName, string reason, int retrySeconds);
+
+    [LoggerMessage(EventId = 1853, EventName = "PipeClientRejected", Level = LogLevel.Warning,
+        Message = "Connessione alla pipe rifiutata: processo {ProcessId}, motivo {Reason}.")]
+    public static partial void PipeClientRejected(ILogger logger, int? processId, string reason);
+
+    [LoggerMessage(EventId = 1854, EventName = "PipeClientSidMissing", Level = LogLevel.Warning,
+        Message = "SID dell'utente cliente {UserName} non trovato: la pipe della shell non viene creata.")]
+    public static partial void PipeClientSidMissing(ILogger logger, string userName);
+
+    [LoggerMessage(EventId = 1855, EventName = "ShellConnected", Level = LogLevel.Information,
+        Message = "Shell collegata alla pipe (versione {ShellVersion}).")]
+    public static partial void ShellConnected(ILogger logger, string shellVersion);
+
+    [LoggerMessage(EventId = 1856, EventName = "ShellDisconnected", Level = LogLevel.Information,
+        Message = "Shell scollegata dalla pipe: {Reason}.")]
+    public static partial void ShellDisconnected(ILogger logger, Pipes.ShellDisconnectReason reason);
+
+    [LoggerMessage(EventId = 1857, EventName = "ShellHelloRejected", Level = LogLevel.Warning,
+        Message = "Stretta di mano della shell rifiutata: {Reason}.")]
+    public static partial void ShellHelloRejected(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 1858, EventName = "ShellMessageDiscarded", Level = LogLevel.Warning,
+        Message = "Messaggio della shell scartato ({Reason}); scarti nell'ultimo minuto: {RecentDiscards}.")]
+    public static partial void ShellMessageDiscarded(ILogger logger, string reason, int recentDiscards);
+
+    [LoggerMessage(EventId = 1859, EventName = "ShellMessageTooLarge", Level = LogLevel.Error,
+        Message = "Messaggio per la shell di {Bytes} byte oltre il massimo della pipe: non inviato.")]
+    public static partial void ShellMessageTooLarge(ILogger logger, int bytes);
+
+    [LoggerMessage(EventId = 1860, EventName = "ShellCloseWindowsDone", Level = LogLevel.Information,
+        Message = "La shell ha segnalato la chiusura di {WindowsSignalled} finestre (operazione {OperationId}).")]
+    public static partial void ShellCloseWindowsDone(ILogger logger, Guid operationId, int windowsSignalled);
 }

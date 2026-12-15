@@ -212,3 +212,122 @@ describe('CatalogItemModal (PN-10, FE-11, TR-03, NF-09)', () => {
     expect(chips[2]).toHaveTextContent('03');
   });
 });
+
+// Piano 049: copertina da indirizzo web e logo da file nella stessa voce (D-35, PN-10, FE-11).
+describe('D-35 PN-10 CatalogItemModal copertina da indirizzo web', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    apiClient.setCsrfToken(null);
+  });
+
+  test('copertina da indirizzo e logo da file: POST /api/catalog con coverMediaId e logoMediaId ricevuti', async () => {
+    const user = userEvent.setup({ delay: null });
+    apiClient.setCsrfToken('csrf-remote');
+    const LOGO_SHA = 'c'.repeat(64);
+    const fetchMediaFn = vi.fn().mockResolvedValue({
+      id: 'm1',
+      sha256: COVER_SHA,
+      contentType: 'image/jpeg',
+      width: 1280,
+      height: 720,
+      url: `/api/media/${COVER_SHA}`,
+    });
+    const uploadFn = vi.fn().mockResolvedValue({
+      id: 'logo-1',
+      sha256: LOGO_SHA,
+      contentType: 'image/png',
+      width: 512,
+      height: 512,
+      url: `/api/media/${LOGO_SHA}`,
+    });
+    const captured: { postedBody: CatalogItemMutationRequest | null } = { postedBody: null };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === '/api/catalog' && init?.method === 'POST') {
+        const parsed = JSON.parse(
+          typeof init.body === 'string' ? init.body : '',
+        ) as CatalogItemMutationRequest;
+        captured.postedBody = parsed;
+        const created: PanelCatalogItemView = {
+          id: 'cat-x',
+          name: parsed.name,
+          kind: 2,
+          launcher: 0,
+          launchCommand: parsed.launchCommand,
+          launchArguments: null,
+          executableMatchers: [],
+          description: parsed.description,
+          coverMediaId: parsed.coverMediaId,
+          coverSha256: COVER_SHA,
+          logoMediaId: parsed.logoMediaId,
+          logoSha256: LOGO_SHA,
+          row: 'apps',
+          sortOrder: 0,
+          version: 1,
+          stationIds: parsed.stationIds ?? [],
+          installedCount: 0,
+        };
+        return Promise.resolve(jsonResponse(created, 201));
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+
+    const onSaved = vi.fn();
+    render(
+      <CatalogItemModal
+        open
+        item={null}
+        stations={makeStationsList(2)}
+        onClose={vi.fn()}
+        onSaved={onSaved}
+        uploadFn={uploadFn}
+        fetchMediaFn={fetchMediaFn}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/NOME/i), { target: { value: 'Fortnite' } });
+    fireEvent.change(screen.getByLabelText(/LAUNCHER/i), { target: { value: 'Epic' } });
+    fireEvent.change(screen.getByLabelText(/COMANDO DI AVVIO/i), {
+      target: { value: 'com.epicgames.launcher://apps/Fortnite' },
+    });
+    fireEvent.change(screen.getByLabelText(/ESEGUIBILE DEL GIOCO/i), {
+      target: { value: 'FortniteClient-Win64-Shipping.exe' },
+    });
+
+    const [coverFromUrl] = screen.getAllByRole('button', { name: it.catalog.media.fromUrl });
+    if (coverFromUrl === undefined) {
+      throw new Error('Pulsante "Da indirizzo web" della copertina assente');
+    }
+    expect(screen.getAllByRole('button', { name: it.catalog.media.fromUrl })).toHaveLength(2);
+    await user.click(coverFromUrl);
+    await user.type(
+      screen.getByLabelText(it.catalog.media.urlAria(it.catalog.modal.coverDropzoneLabel)),
+      'https://cdn.example.com/cover.jpg',
+    );
+    await user.click(screen.getByRole('button', { name: it.catalog.media.urlSubmit }));
+    await screen.findByRole('img', { name: it.catalog.modal.coverPreviewAlt });
+    expect(fetchMediaFn).toHaveBeenCalledWith('https://cdn.example.com/cover.jpg');
+
+    const logoInput = screen.getByLabelText(
+      it.catalog.media.chooseFileAria(it.catalog.modal.logoDropzoneLabel),
+    );
+    fireEvent.change(logoInput, {
+      target: {
+        files: [new File([new Uint8Array([137, 80, 78, 71])], 'logo.png', { type: 'image/png' })],
+      },
+    });
+    await screen.findByRole('img', { name: it.catalog.modal.logoPreviewAlt });
+
+    await user.click(screen.getByRole('button', { name: it.catalog.modal.save }));
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(1);
+    });
+
+    expect(captured.postedBody?.coverMediaId).toBe('m1');
+    expect(captured.postedBody?.logoMediaId).toBe('logo-1');
+    for (const img of Array.from(document.querySelectorAll('img'))) {
+      expect(img.getAttribute('src') ?? '').toMatch(/^\/api\/media\//);
+    }
+  });
+});

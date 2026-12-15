@@ -66,6 +66,16 @@ internal interface IAgentJournal
 
     Task<byte[]?> GetProtectedTokenAsync(CancellationToken cancellationToken);
 
+    /// <summary>Sostituisce in una transazione le voci del catalogo in cache e <c>Meta.CatalogVersion</c> (piano 039, par. 5.1).
+    /// Le voci che restano conservano l'ultimo stato installato.</summary>
+    Task ReplaceCatalogAsync(long catalogVersion, IReadOnlyList<CatalogCacheRow> items, CancellationToken cancellationToken);
+
+    /// <summary>Catalogo in cache con lo stato installato salvato (piano 039).</summary>
+    Task<CatalogCacheSnapshot> GetCatalogAsync(CancellationToken cancellationToken);
+
+    /// <summary>Salva lo stato installato delle voci indicate (piano 039, par. 5.3).</summary>
+    Task SaveInstalledAsync(IReadOnlyList<InstalledItem> items, DateTimeOffset checkedAt, CancellationToken cancellationToken);
+
     /// <summary>Registrazione riuscita: salva il token protetto e azzera coda, comandi, eventi di sessione e sequenze
     /// (il server azzera <c>LastAgentSequence</c>, piano 010); stato locale <c>Off</c>. Una sola transazione.</summary>
     Task ResetForEnrollmentAsync(Guid stationId, int stationNumber, byte[] protectedToken, DateTimeOffset now, CancellationToken cancellationToken);
@@ -86,3 +96,12 @@ internal sealed class NoJournalFaults : IJournalFaultInjector
     {
     }
 }
+
+/// <summary>Voce da salvare nella tabella <c>CatalogItems</c> (piano 039): JSON della voce validata, riga e ordine.</summary>
+internal sealed record CatalogCacheRow(Guid Id, string Json, string Row, int SortOrder);
+
+/// <summary>Voce letta da <c>CatalogItems</c>; <paramref name="IsInstalled"/> null se mai controllata.</summary>
+internal sealed record CatalogCacheRecord(Guid Id, string Json, bool? IsInstalled, DateTimeOffset? CheckedAt);
+
+/// <summary>Catalogo in cache: versione e voci.</summary>
+internal sealed record CatalogCacheSnapshot(long CatalogVersion, IReadOnlyList<CatalogCacheRecord> Items);

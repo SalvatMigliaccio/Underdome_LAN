@@ -13,6 +13,7 @@ namespace Underdome.Agent.IntegrationTests;
 
 // Req: AG-08, SC-01, AG-11 - piano 040, criterio 4: processo reale (Underdome.Agent.TestApp) in modalita' CurrentUser,
 // cronometro reale. Nessun CreateProcessAsUser e nessun SYSTEM sul PC di sviluppo (Q70).
+[Collection(TestAppProcessesGroup.Name)]
 public sealed class ShellSupervisorProcessTests : IAsyncLifetime
 {
     private static readonly string TestAppPath = Path.Combine(AppContext.BaseDirectory, "Underdome.Agent.TestApp.exe");

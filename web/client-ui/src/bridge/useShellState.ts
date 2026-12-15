@@ -28,13 +28,13 @@ export interface ShellState {
 }
 
 export interface ShellActions {
-  refresh(): Promise<void>;
-  requestAccess(): Promise<RequestOutcome>;
-  cancelAccessRequest(): Promise<RequestOutcome>;
-  launchItem(catalogItemId: Guid): Promise<RequestOutcome>;
-  closeItem(catalogItemId: Guid): Promise<RequestOutcome>;
-  endSession(): Promise<RequestOutcome>;
-  callStaff(): Promise<RequestOutcome>;
+  refresh: () => Promise<void>;
+  requestAccess: () => Promise<RequestOutcome>;
+  cancelAccessRequest: () => Promise<RequestOutcome>;
+  launchItem: (catalogItemId: Guid) => Promise<RequestOutcome>;
+  closeItem: (catalogItemId: Guid) => Promise<RequestOutcome>;
+  endSession: () => Promise<RequestOutcome>;
+  callStaff: () => Promise<RequestOutcome>;
 }
 
 type Action =

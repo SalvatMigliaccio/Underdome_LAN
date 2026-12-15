@@ -55,6 +55,18 @@ internal static class JournalSchema
         );
         CREATE INDEX IX_LocalSessionEvents_SessionId ON LocalSessionEvents (SessionId);
         """,
+
+        // v2 (piano 039, par. 5.1 e 5.3): catalogo in cache e stato installato, per funzionare col server spento.
+        """
+        CREATE TABLE CatalogItems (
+            Id TEXT NOT NULL PRIMARY KEY,
+            Json TEXT NOT NULL,
+            Row TEXT NOT NULL,
+            SortOrder INTEGER NOT NULL,
+            IsInstalled INTEGER NULL,
+            CheckedAt TEXT NULL
+        );
+        """,
     ];
 
     public static int CurrentVersion => Migrations.Count;

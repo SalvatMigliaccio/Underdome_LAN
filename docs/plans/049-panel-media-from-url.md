@@ -150,3 +150,15 @@ Valgono anche Q78–Q82 del piano 048. Domande specifiche di questo piano:
 ## 11. Stato
 
 `approvato` (2026-12-15). L'utente ha approvato tutte le proposte consigliate: Q78 = A (solo incolla un link), Q79 = A (salva subito, usata al salvataggio della voce), Q80 = A (rifiuto formati non supportati), Q81 = A (qualunque sito https pubblico con protezioni), Q82 = valori consigliati, Q83 = A (pulsante "Da indirizzo web" più trascinamento).
+
+`implementato` (2026-12-15, `frontend-engineer`). Lint, format check, typecheck, `npm run build` e `npm test` in `web/` verdi (panel 44 file / 245 test).
+
+Note di implementazione:
+- `MediaUrlForm` non usa un `<form>`: il riquadro sta dentro il `<form>` della finestra e un modulo annidato non è valido. Il contenitore è un `div`; `Invio` nel campo è intercettato (non invia "Salva nel catalogo") ed `Esc` annulla senza chiudere la finestra.
+- `remoteFetchErrorMessage` usa il testo locale per i 17 codici di §5.3; per `http-error`, `too-large` e i codici sconosciuti usa il messaggio del server (`ApiError.detail`), altrimenti `urlFetchFailed` (anche per l'errore di rete senza codice).
+- Scostamento sui testi: `dns-failed` riprende il testo del server e aggiunge "in quel caso carica l'immagine da file", perché il criterio 4 chiede che inviti a caricare da file e il testo del server non lo fa. Gli apostrofi seguono lo stile tipografico di `it.ts`.
+- Con `disabled` il pulsante "Da indirizzo web", il modulo e la riga di aiuto sono nascosti e il trascinamento è ignorato.
+- `CatalogItemModal` ha la nuova prop facoltativa `fetchMediaFn`, passata ai due `MediaDropzone` (solo passaggio di props, come da §5.2). Aggiunto `readDroppedUrl` in `catalogApi.ts` per leggere `text/uri-list`/`text/plain` (mai `text/html`).
+- Mockup sul canvas da aggiornare dopo, come da Q83 = A.
+
+File toccati: `web/panel/src/features/catalog/catalogApi.ts`, `MediaUrlForm.tsx` (nuovo), `MediaDropzone.tsx`, `CatalogItemModal.tsx`, `CatalogPage.css`, `web/panel/src/i18n/it.ts`; test `catalogApi.remote.test.ts` (nuovo), `MediaUrlForm.test.tsx` (nuovo), `MediaDropzone.test.tsx`, `CatalogItemModal.test.tsx` (solo casi aggiunti, nessun caso esistente modificato).

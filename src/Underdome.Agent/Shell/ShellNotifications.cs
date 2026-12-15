@@ -11,8 +11,8 @@ using Underdome.Contracts.Stations;
 namespace Underdome.Agent.Shell;
 
 /// <summary>
-/// Notifiche dall'agente alla shell (piano 038, par. 5.5). L'implementazione vera e' la pipe del piano 041; fino ad allora
-/// <see cref="NullShellNotifier"/> scarta e registra a livello <c>Debug</c>.
+/// Notifiche dall'agente alla shell (piano 038, par. 5.5). Implementazione: <c>Pipes.ShellNotifier</c> sulla named pipe
+/// (piano 041); senza shell collegata le notifiche si scartano (log <c>Debug</c>).
 /// </summary>
 // Req: CV-03, AG-03
 internal interface IShellNotifier
@@ -29,31 +29,6 @@ internal interface IShellNotifier
 
     /// <summary>Chiede di ricalcolare e inviare tempo e importo stimati (piano 041).</summary>
     void SessionTickRequested();
-}
-
-/// <summary>Provvisorio fino al piano 041: nessuna shell collegata, le notifiche si scartano (log <c>Debug</c>).</summary>
-internal sealed class NullShellNotifier : IShellNotifier
-{
-    private readonly ILogger<NullShellNotifier> _logger;
-
-    public NullShellNotifier(ILogger<NullShellNotifier> logger)
-    {
-        _logger = logger;
-    }
-
-    public bool IsShellConnected => false;
-
-    public void StateChanged(StationState state, Guid? sessionId) => AgentLog.ShellNotificationDropped(_logger, ShellMessageTypes.StateChanged);
-
-    public void AccessRequestChanged(AccessRequestStatus status) => AgentLog.ShellNotificationDropped(_logger, ShellMessageTypes.AccessRequestChanged);
-
-    public bool ShowMessage(ShowMessage message)
-    {
-        AgentLog.ShellNotificationDropped(_logger, ShellMessageTypes.ShowMessage);
-        return false;
-    }
-
-    public void SessionTickRequested() => AgentLog.ShellNotificationDropped(_logger, ShellMessageTypes.SessionTick);
 }
 
 /// <summary>

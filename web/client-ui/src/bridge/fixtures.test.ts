@@ -1,8 +1,7 @@
 // Allineamento TS <-> C#: le fixture d'oro del piano 034 (tests/fixtures/shell-protocol) devono passare dai
 // validatori e i messaggi costruiti dal ponte devono avere la stessa forma (piano 043, par. 5.6; criterio 8).
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeWebView } from '../test/fakeWebView';
 import {
@@ -13,9 +12,8 @@ import {
 import { createShellBridge, type ShellBridge } from './shellBridge';
 import { isAgentToFrontendMessage, isIncomingMessage, isShellInfoMessage } from './validators';
 
-const fixturesDir = fileURLToPath(
-  new URL('../../../../tests/fixtures/shell-protocol/', import.meta.url),
-);
+// I test girano dalla cartella del workspace (web/client-ui): in jsdom import.meta.url non è un file://.
+const fixturesDir = resolve(process.cwd(), '../../tests/fixtures/shell-protocol');
 
 const fixtures = new Map<string, Record<string, unknown>>(
   readdirSync(fixturesDir)
@@ -70,17 +68,14 @@ describe('AG-07 tipi TypeScript allineati alle fixture d’oro del 034', () => {
     },
   );
 
-  it.each(AGENT_TO_FRONTEND_TYPES)(
-    'scarta "%s" se manca un campo obbligatorio',
-    (type) => {
-      const full = fixture(type);
-      for (const key of Object.keys(full).filter((k) => k !== 'type')) {
-        const partial: Record<string, unknown> = { ...full };
-        Reflect.deleteProperty(partial, key);
-        expect(isAgentToFrontendMessage(partial), `${type} senza ${key}`).toBe(false);
-      }
-    },
-  );
+  it.each(AGENT_TO_FRONTEND_TYPES)('scarta "%s" se manca un campo obbligatorio', (type) => {
+    const full = fixture(type);
+    for (const key of Object.keys(full).filter((k) => k !== 'type')) {
+      const partial: Record<string, unknown> = { ...full };
+      Reflect.deleteProperty(partial, key);
+      expect(isAgentToFrontendMessage(partial), `${type} senza ${key}`).toBe(false);
+    }
+  });
 
   it('scarta una fotografia con una voce di catalogo che contiene un campo di tipo sbagliato', () => {
     const snap = fixture('snapshot');

@@ -26,6 +26,11 @@ internal static partial class AdvApi32
         int tokenType,
         out SafeKernelHandle newToken);
 
+    /// <summary>Token di un processo aperto con <c>PROCESS_QUERY_LIMITED_INFORMATION</c>, solo <c>TOKEN_QUERY</c> (piano 041, par. 5.2).</summary>
+    [LibraryImport("advapi32.dll", EntryPoint = "OpenProcessToken", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool OpenProcessToken(SafeKernelHandle process, uint desiredAccess, out SafeKernelHandle token);
+
     [LibraryImport("advapi32.dll", EntryPoint = "GetTokenInformation", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool GetTokenInformation(SafeKernelHandle token, int informationClass, IntPtr information, uint length, out uint returnLength);

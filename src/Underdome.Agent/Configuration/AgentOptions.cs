@@ -64,6 +64,18 @@ public sealed class AgentOptions
 
     public AgentSessionOptions Session { get; set; } = new();
 
+    public AgentCatalogOptions Catalog { get; set; } = new();
+
+    public AgentMediaOptions Media { get; set; } = new();
+
+    public AgentInstalledOptions Installed { get; set; } = new();
+
+    public AgentPipeOptions Pipe { get; set; } = new();
+
+    public AgentLaunchOptions Launch { get; set; } = new();
+
+    public AgentProcessOptions Processes { get; set; } = new();
+
     /// <summary>Cartella dei dati con le variabili d'ambiente espanse.</summary>
     public string ExpandedDataDirectory => Expand(DataDirectory);
 
@@ -223,4 +235,70 @@ public sealed class AgentSessionOptions
 {
     /// <summary>Ogni quanto si rilegge la sessione della console in modalita' <c>Wts</c> (1000 ms).</summary>
     public int PollIntervalMilliseconds { get; set; }
+}
+
+/// <summary>Sotto-sezione <c>Agent:Catalog</c> (piano 039, par. 5.1).</summary>
+// Req: FE-09, NF-09
+public sealed class AgentCatalogOptions
+{
+    /// <summary>Voci massime accettate da <c>GET /agent/catalog</c> (500, come il limite di <c>ReportInstalled</c> del server).</summary>
+    public int MaxItems { get; set; }
+}
+
+/// <summary>Sotto-sezione <c>Agent:Media</c> (piano 039, par. 5.2).</summary>
+// Req: FE-11, SC-13, NF-09
+public sealed class AgentMediaOptions
+{
+    /// <summary>Dimensione massima di un'immagine scaricata (5 242 880 byte).</summary>
+    public int MaxBytes { get; set; }
+}
+
+/// <summary>Sotto-sezione <c>Agent:Installed</c> (piano 039, par. 5.3).</summary>
+// Req: FE-10, AG-04, NF-09
+public sealed class AgentInstalledOptions
+{
+    /// <summary>Ogni quanto si ricontrollano le voci installate (10 minuti).</summary>
+    public int ScanIntervalMinutes { get; set; }
+}
+
+/// <summary>Sotto-sezione <c>Agent:Pipe</c> (piano 041, par. 5.1 e 5.4).</summary>
+// Req: SC-01, NF-09
+public sealed class AgentPipeOptions
+{
+    /// <summary>Nome della named pipe della shell (<c>Underdome.Shell</c>).</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Attesa massima del <c>shellHello</c> dopo la connessione (5 s).</summary>
+    public int HelloTimeoutSeconds { get; set; }
+
+    /// <summary>Richieste della shell ammesse al secondo (20); oltre, <c>rate-limited</c>.</summary>
+    public int MaxRequestsPerSecond { get; set; }
+}
+
+/// <summary>Sotto-sezione <c>Agent:Launch</c> (piano 044, par. 5.1): avvio delle voci del catalogo.</summary>
+// Req: AG-07, SC-03, NF-09
+public sealed class AgentLaunchOptions
+{
+    /// <summary>Richiesta ripetuta per la stessa voce entro questo intervallo → <c>busy</c> (10 s).</summary>
+    public int DebounceSeconds { get; set; }
+
+    /// <summary>Attesa del processo del gioco dopo l'avvio prima di <c>TimedOut</c> (900 s).</summary>
+    public int TimeoutSeconds { get; set; }
+
+    /// <summary>Schemi dei link dei launcher che l'agente apre (sottoinsieme dell'elenco chiuso di <c>LaunchCommandShape</c>).</summary>
+    public IList<string> AllowedSchemes { get; } = [];
+
+    /// <summary>Eseguibili mai usati come gestore di un link (interpreti di comandi e simili), solo nome del file.</summary>
+    public IList<string> ForbiddenHandlerExecutables { get; } = [];
+
+    /// <summary>Processi di ogni launcher (<c>CatalogLauncher</c> → nomi dei file), per <c>LauncherDetected</c>.</summary>
+    public IDictionary<string, IList<string>> LauncherProcessNames { get; } = new Dictionary<string, IList<string>>(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>Sotto-sezione <c>Agent:Processes</c> (piano 044, par. 5.2): riconoscimento dei processi.</summary>
+// Req: AG-09, NF-03, NF-09
+public sealed class AgentProcessOptions
+{
+    /// <summary>Intervallo tra due letture dell'elenco dei processi (2 s).</summary>
+    public int ScanIntervalSeconds { get; set; }
 }
