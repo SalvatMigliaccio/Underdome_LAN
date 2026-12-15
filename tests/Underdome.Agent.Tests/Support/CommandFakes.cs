@@ -42,6 +42,19 @@ internal sealed class RecordingShellNotifier : IShellNotifier
     }
 
     public void SessionTickRequested() => Ticks++;
+
+    public ConcurrentQueue<ShellMessage> Sent { get; } = new();
+
+    public bool Send(ShellMessage message)
+    {
+        if (!IsShellConnected)
+        {
+            return false;
+        }
+
+        Sent.Enqueue(message);
+        return true;
+    }
 }
 
 /// <summary>Chiusura delle app finta: conta le richieste.</summary>

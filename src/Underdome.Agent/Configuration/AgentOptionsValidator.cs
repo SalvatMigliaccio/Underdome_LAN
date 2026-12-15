@@ -119,6 +119,7 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
         RequireRange(options.Pipe.MaxRequestsPerSecond, 1, 1000, "Agent:Pipe:MaxRequestsPerSecond", failures);
 
         ValidateLaunch(options, failures);
+        ValidateCloseAndShutdown(options, failures);
 
         var shellPath = options.Shell.ExpandedExecutablePath;
         if (shellPath.Length > 0
@@ -232,6 +233,22 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
     }
 
     /// <summary>Piano 044: avvio delle voci e riconoscimento dei processi (NF-09, SC-03).</summary>
+    private static void ValidateCloseAndShutdown(AgentOptions options, List<string> failures)
+    {
+        // Piano 045: tempi della chiusura e dello spegnimento solo da configurazione (NF-09).
+        RequireRange(options.Close.GraceSeconds, 1, 120, "Agent:Close:GraceSeconds", failures);
+        RequireRange(options.Close.ShellAckTimeoutSeconds, 1, 30, "Agent:Close:ShellAckTimeoutSeconds", failures);
+        RequireRange(options.Close.PollIntervalMilliseconds, 100, 5000, "Agent:Close:PollIntervalMilliseconds", failures);
+        RequireRange(options.Shutdown.DelaySeconds, 1, 600, "Agent:Shutdown:DelaySeconds", failures);
+
+        // Il passo di pulizia deve poter finire la chiusura (attesa della shell + attesa dell'uscita) entro il suo tempo.
+        if (options.Cleanup.Steps.Contains(CleanupStepNames.CloseClientApplications, StringComparer.Ordinal)
+            && options.Cleanup.StepTimeoutSeconds <= options.Close.GraceSeconds + options.Close.ShellAckTimeoutSeconds)
+        {
+            failures.Add("Agent:Cleanup:StepTimeoutSeconds deve superare Agent:Close:GraceSeconds + Agent:Close:ShellAckTimeoutSeconds.");
+        }
+    }
+
     private static void ValidateLaunch(AgentOptions options, List<string> failures)
     {
         var launch = options.Launch;

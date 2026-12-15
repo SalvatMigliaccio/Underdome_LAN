@@ -123,7 +123,7 @@ public sealed class ArchitectureTests
         Assert.True(method.IsPrivate);
 
         var rights = AgentAssembly.GetType("Underdome.Agent.Interop.ProcessAccessRight", throwOnError: true)!;
-        Assert.Equal(["QueryLimitedInformation", "Synchronize"], Enum.GetNames(rights).Order());
+        Assert.Equal(["QueryLimitedInformation", "Synchronize", "Terminate"], Enum.GetNames(rights).Order());
 
         var wrapper = method.DeclaringType!.GetMethods(AllDeclaredMethods)
             .Where(m => m.Name == "OpenProcess" && !m.IsPrivate)
@@ -142,6 +142,95 @@ public sealed class ArchitectureTests
             "CreateRemoteThread", "CreateRemoteThreadEx", "VirtualAllocEx", "NtReadVirtualMemory", "NtWriteVirtualMemory",
         ];
         Assert.DoesNotContain(NativeImports(), i => forbidden.Contains(i.EntryPoint, StringComparer.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    [Trait("Req", "AG-11")]
+    [Trait("Req", "AG-12")]
+    public void AgentSources_NeverReadProcessModulesOrMemory()
+    {
+        // Piano 044, criterio 6: nessun accesso ai moduli o alla memoria dei processi (giochi con anticheat).
+        string[] forbidden = ["MainModule", ".Modules", "ReadProcessMemory", "WriteProcessMemory", "PROCESS_VM", "SetWindowsHookEx", "CreateRemoteThread"];
+        var violations = AgentSourceFiles()
+            .SelectMany(file => forbidden.Where(token => File.ReadAllText(file).Contains(token, StringComparison.Ordinal)).Select(token => $"{file}: {token}"))
+            .ToList();
+
+        Assert.Empty(violations);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-01")]
+    [Trait("Req", "SC-03")]
+    public void LaunchingSources_NeverReadUserRegistry()
+    {
+        // Piano 044, criterio 2 (Q62): i gestori dei link si leggono solo da HKLM.
+        string[] forbidden = ["HKEY_CURRENT_USER", "Registry.CurrentUser", "RegistryHive.CurrentUser", "HKCU"];
+        var violations = AgentSourceFiles()
+            .Where(file => file.Contains(Path.DirectorySeparatorChar + "Launching" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .SelectMany(file => forbidden.Where(token => File.ReadAllText(file).Contains(token, StringComparison.Ordinal)).Select(token => $"{file}: {token}"))
+            .ToList();
+
+        Assert.Empty(violations);
+    }
+
+    [Fact]
+    [Trait("Req", "AG-11")]
+    [Trait("Req", "AG-12")]
+    public void TerminateRight_UsedOnlyByAppCloser()
+    {
+        // Piano 045, par. 5.4 e criterio 8: PROCESS_TERMINATE e TerminateProcess solo dalla chiusura delle applicazioni.
+        var allowed = new[] { Path.Combine("Interop", "Kernel32.cs"), Path.Combine("Closing", "AppCloser.cs") };
+        string[] tokens = ["ProcessAccessRight.Terminate", "Kernel32.TerminateProcess", "TerminateProcess("];
+        var users = AgentSourceFiles()
+            .Where(file => tokens.Any(token => File.ReadAllText(file).Contains(token, StringComparison.Ordinal)))
+            .Select(file => Path.GetRelativePath(SourceRoot(), file))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        Assert.Equal(allowed.Order(StringComparer.Ordinal), users);
+        Assert.Contains("ProcessAccessRight.Terminate", File.ReadAllText(Path.Combine(SourceRoot(), "Closing", "AppCloser.cs")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Req", "WL-05")]
+    [Trait("Req", "AG-12")]
+    public void RealShutdown_ReachableOnlyFromWindowsPowerApi()
+    {
+        // Piano 045, par. 5.3: InitiateShutdownW e il privilegio solo da NativePower, NativePower solo da WindowsPowerApi,
+        // WindowsPowerApi creata solo nel ramo Wts della registrazione dei servizi.
+        Assert.Equal(
+            [Path.Combine("Interop", "NativePower.cs")],
+            FilesContaining("AdvApi32.InitiateShutdown", "AdvApi32.AdjustTokenPrivileges", "AdvApi32.LookupPrivilegeValue", "OpenCurrentProcessToken")
+                .Where(f => f != Path.Combine("Interop", "AdvApi32.cs")));
+        Assert.Equal([Path.Combine("Power", "PowerApi.cs")], FilesContaining("NativePower."));
+        Assert.Equal([Path.Combine("Hosting", "AgentHostBuilder.cs")], FilesContaining("new WindowsPowerApi("));
+    }
+
+    private static List<string> FilesContaining(params string[] tokens) =>
+        [.. AgentSourceFiles()
+            .Where(file => tokens.Any(token => File.ReadAllText(file).Contains(token, StringComparison.Ordinal)))
+            .Select(file => Path.GetRelativePath(SourceRoot(), file))
+            .Order(StringComparer.Ordinal)];
+
+    private static string SourceRoot() =>
+        Path.GetDirectoryName(AgentSourceFiles().First(f => f.EndsWith(Path.DirectorySeparatorChar + "AssemblyMarker.cs", StringComparison.Ordinal)))!;
+
+    private static List<string> AgentSourceFiles()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Underdome.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        Assert.NotNull(directory);
+        var source = Path.Combine(directory.FullName, "src", "Underdome.Agent");
+        var separator = Path.DirectorySeparatorChar;
+        var files = Directory.GetFiles(source, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{separator}obj{separator}", StringComparison.Ordinal) && !f.Contains($"{separator}bin{separator}", StringComparison.Ordinal))
+            .ToList();
+        Assert.NotEmpty(files);
+        return files;
     }
 
     private static IEnumerable<MethodInfo> AllMethods() =>

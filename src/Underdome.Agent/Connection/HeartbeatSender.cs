@@ -8,7 +8,7 @@ using Underdome.Contracts.Agents;
 
 namespace Underdome.Agent.Connection;
 
-/// <summary>App in primo piano e voce del catalogo in esecuzione per l'heartbeat (implementato nel piano 044).</summary>
+/// <summary>App in primo piano e voce del catalogo in esecuzione per l'heartbeat (implementato da <c>Processes.ForegroundTracker</c>, piano 044).</summary>
 // Req: AG-04, AG-09
 internal interface IRuntimeStatusProvider
 {
@@ -17,7 +17,7 @@ internal interface IRuntimeStatusProvider
     Guid? RunningCatalogItemId { get; }
 }
 
-/// <summary>Fino al piano 044: nessuna informazione sui processi.</summary>
+/// <summary>Nessuna informazione sui processi (solo test).</summary>
 internal sealed class NullRuntimeStatusProvider : IRuntimeStatusProvider
 {
     public string? ForegroundApp => null;

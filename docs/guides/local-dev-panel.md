@@ -43,6 +43,7 @@ Varianti:
 | `./scripts/dev.ps1` (oppure `-Only All`) | server, pannello e frontend postazione `client-ui` |
 | `-Only Server` / `-Only Panel` / `-Only Client` | un solo componente |
 | `-Only PanelTest` | server + pannello, senza `client-ui`; `-EnsureAdmin` attivo per default |
+| `-Only Station [-StationNumber n]` | postazione vera in locale: server (se non già attivo), build di `client-ui`, agente da console e shell (piano 046, guida `pilot-m4-agent-shell.md`, paragrafo 10) |
 | `-FakeAgents 1,2,7` | postazioni simulate (numeri 1..99, senza duplicati); usabile anche con `-Only Panel` se il server è già avviato |
 | `-EnsureAdmin` / `-EnsureAdmin:$false` | forza o disattiva il controllo del primo Admin |
 | `-NoAutoCleanup` | i `FakeAgent` non confermano da soli la pulizia: si prova a mano con `clean-ok` / `clean-fail` |

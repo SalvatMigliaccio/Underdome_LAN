@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Test della shell (piano 042, par. 5.9): classi pure con API finte e test di architettura (AG-11..13). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Underdome.Shell.Tests</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <!-- I tipi della shell dipendono da WPF: servono per caricarli nei test di architettura. -->
+    <UseWPF>true</UseWPF>
+    <!-- CA1707: la convenzione dei test (skill build-and-test) impone nomi Metodo_Scenario_Atteso con underscore. -->
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <!-- UseWPF toglie System.IO dagli using impliciti. -->
+    <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Underdome.Shell\Underdome.Shell.csproj" />
+    <ProjectReference Include="..\..\src\Underdome.Contracts\Underdome.Contracts.csproj" />
+  </ItemGroup>
+</Project>

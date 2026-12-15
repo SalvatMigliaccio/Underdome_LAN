@@ -29,5 +29,12 @@ internal static class NativeApiAllowlist
         ("kernel32.dll", "GetNamedPipeClientProcessId"),
         ("kernel32.dll", "ProcessIdToSessionId"),
         ("advapi32.dll", "OpenProcessToken"),
+
+        // Piano 045, par. 5.4: terminazione dei processi del cliente rimasti dopo WM_CLOSE (solo AppCloser) e spegnimento
+        // ordinato (solo WindowsPowerApi, registrata solo con SessionMode = Wts).
+        ("kernel32.dll", "TerminateProcess"),
+        ("advapi32.dll", "InitiateShutdownW"),
+        ("advapi32.dll", "AdjustTokenPrivileges"),
+        ("advapi32.dll", "LookupPrivilegeValueW"),
     };
 }

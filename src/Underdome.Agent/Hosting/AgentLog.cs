@@ -247,10 +247,6 @@ internal static partial class AgentLog
         Message = "Azione del cliente {Action} rifiutata: {ErrorCode}.")]
     public static partial void ClientActionRejected(ILogger logger, string action, string errorCode);
 
-    [LoggerMessage(EventId = 1653, EventName = "ClientAppsCloseNotImplemented", Level = LogLevel.Information,
-        Message = "Chiusura delle applicazioni del cliente non ancora disponibile (piano 045): nessuna applicazione chiusa.")]
-    public static partial void ClientAppsCloseNotImplemented(ILogger logger);
-
     // 1700-1749: shell e lavori in background (piani 038, 040).
     [LoggerMessage(EventId = 1701, EventName = "ShellNotificationDropped", Level = LogLevel.Debug,
         Message = "Notifica {Type} per la shell scartata: nessuna shell collegata.")]
@@ -390,4 +386,93 @@ internal static partial class AgentLog
     [LoggerMessage(EventId = 1860, EventName = "ShellCloseWindowsDone", Level = LogLevel.Information,
         Message = "La shell ha segnalato la chiusura di {WindowsSignalled} finestre (operazione {OperationId}).")]
     public static partial void ShellCloseWindowsDone(ILogger logger, Guid operationId, int windowsSignalled);
+    // 1900-1949: avvio delle voci e riconoscimento dei processi (piano 044). Mai righe di comando complete nei log.
+    [LoggerMessage(EventId = 1901, EventName = "LaunchRejected", Level = LogLevel.Information,
+        Message = "Avvio della voce {CatalogItemId} rifiutato: {ErrorCode}.")]
+    public static partial void LaunchRejected(ILogger logger, Guid catalogItemId, string errorCode);
+
+    [LoggerMessage(EventId = 1902, EventName = "LaunchStarted", Level = LogLevel.Information,
+        Message = "Voce {CatalogItemId} ({Kind}) avviata come utente cliente: processo {ProcessId} ({Executable}).")]
+    public static partial void LaunchStarted(ILogger logger, Guid catalogItemId, CatalogItemKind kind, int processId, string executable);
+
+    [LoggerMessage(EventId = 1903, EventName = "LaunchCommandInvalid", Level = LogLevel.Warning,
+        Message = "Comando della voce {CatalogItemId} non avviabile ({Failure}, schema {Scheme}).")]
+    public static partial void LaunchCommandInvalid(ILogger logger, Guid catalogItemId, Launching.LaunchResolveFailure failure, string? scheme);
+
+    [LoggerMessage(EventId = 1904, EventName = "LaunchStartFailed", Level = LogLevel.Error,
+        Message = "Avvio della voce {CatalogItemId} non riuscito (Win32 {Win32Error}).")]
+    public static partial void LaunchStartFailed(ILogger logger, Guid catalogItemId, int win32Error, Exception exception);
+
+    [LoggerMessage(EventId = 1911, EventName = "GameDetected", Level = LogLevel.Information,
+        Message = "Gioco {CatalogItemId} in esecuzione ({ProcessName}): evento {EventType}.")]
+    public static partial void GameDetected(ILogger logger, Guid catalogItemId, string processName, AgentEventType eventType);
+
+    [LoggerMessage(EventId = 1912, EventName = "GameStopped", Level = LogLevel.Information,
+        Message = "Gioco {CatalogItemId} chiuso ({ProcessName}).")]
+    public static partial void GameStopped(ILogger logger, Guid catalogItemId, string processName);
+
+    [LoggerMessage(EventId = 1913, EventName = "GameOutsideSession", Level = LogLevel.Warning,
+        Message = "Gioco {CatalogItemId} ({ProcessName}) in esecuzione nello stato {State}: pulizia incompleta?")]
+    public static partial void GameOutsideSession(ILogger logger, Guid catalogItemId, string processName, StationState state);
+
+    [LoggerMessage(EventId = 1914, EventName = "ProcessPathDenied", Level = LogLevel.Debug,
+        Message = "Percorso del processo {ProcessId} ({ImageName}) non leggibile: vale solo il nome del file.")]
+    public static partial void ProcessPathDenied(ILogger logger, int processId, string imageName);
+
+    [LoggerMessage(EventId = 1915, EventName = "FirstGameStateFailed", Level = LogLevel.Warning,
+        Message = "Primo gioco della sessione {SessionId}: stato locale non portato in InGame (stato {State}).")]
+    public static partial void FirstGameStateFailed(ILogger logger, Guid sessionId, StationState state);
+
+    [LoggerMessage(EventId = 1916, EventName = "ProcessScanFailed", Level = LogLevel.Warning,
+        Message = "Giro del monitor dei processi non riuscito ({Kind}).")]
+    public static partial void ProcessScanFailed(ILogger logger, string kind, Exception exception);
+
+    // 1950-1979: chiusura delle applicazioni e spegnimento (piano 045). Mai righe di comando o dati del cliente.
+    [LoggerMessage(EventId = 1951, EventName = "AppCloseStarted", Level = LogLevel.Information,
+        Message = "Chiusura delle applicazioni del cliente ({Scope}): {Count} processi.")]
+    public static partial void AppCloseStarted(ILogger logger, string scope, int count);
+
+    [LoggerMessage(EventId = 1952, EventName = "AppCloseShellUnavailable", Level = LogLevel.Information,
+        Message = "Shell non collegata: nessun WM_CLOSE, si attende e poi si terminano i processi rimasti.")]
+    public static partial void AppCloseShellUnavailable(ILogger logger);
+
+    [LoggerMessage(EventId = 1953, EventName = "AppCloseShellAckTimeout", Level = LogLevel.Warning,
+        Message = "La shell non ha confermato closeWindows {OperationId} entro {Seconds} s.")]
+    public static partial void AppCloseShellAckTimeout(ILogger logger, Guid operationId, int seconds);
+
+    [LoggerMessage(EventId = 1954, EventName = "ProcessTerminated", Level = LogLevel.Information,
+        Message = "Processo {ProcessId} ({ImageName}) ancora attivo dopo {GraceSeconds} s: terminato.")]
+    public static partial void ProcessTerminated(ILogger logger, int processId, string imageName, int graceSeconds);
+
+    [LoggerMessage(EventId = 1955, EventName = "ProcessTerminateFailed", Level = LogLevel.Warning,
+        Message = "Processo {ProcessId} ({ImageName}) non terminato: {Outcome} (Win32 {Win32Error}).")]
+    public static partial void ProcessTerminateFailed(ILogger logger, int processId, string imageName, Closing.ProcessTerminateOutcome outcome, int win32Error);
+
+    [LoggerMessage(EventId = 1956, EventName = "AppCloseCompleted", Level = LogLevel.Information,
+        Message = "Chiusura ({Scope}) completata: {Count} processi, {ClosedByWindow} usciti dopo WM_CLOSE.")]
+    public static partial void AppCloseCompleted(ILogger logger, string scope, int count, int closedByWindow);
+
+    [LoggerMessage(EventId = 1957, EventName = "AppCloseIncomplete", Level = LogLevel.Warning,
+        Message = "Chiusura ({Scope}) incompleta: {Remaining} processi su {Count} ancora in esecuzione.")]
+    public static partial void AppCloseIncomplete(ILogger logger, string scope, int count, int remaining);
+
+    [LoggerMessage(EventId = 1958, EventName = "AppCloseRejected", Level = LogLevel.Information,
+        Message = "Chiusura della voce {CatalogItemId} rifiutata: {ErrorCode}.")]
+    public static partial void AppCloseRejected(ILogger logger, Guid catalogItemId, string errorCode);
+
+    [LoggerMessage(EventId = 1961, EventName = "PowerSimulated", Level = LogLevel.Warning,
+        Message = "{Action}: spegnimento simulato (SessionMode = CurrentUser), nessuna chiamata a InitiateShutdown.")]
+    public static partial void PowerSimulated(ILogger logger, string action);
+
+    [LoggerMessage(EventId = 1962, EventName = "PowerInitiated", Level = LogLevel.Information,
+        Message = "{Action} di Windows avviato tra {DelaySeconds} s.")]
+    public static partial void PowerInitiated(ILogger logger, string action, int delaySeconds);
+
+    [LoggerMessage(EventId = 1963, EventName = "PowerFailed", Level = LogLevel.Error,
+        Message = "{Action} di Windows non riuscito (Win32 {Win32Error}): stato locale ripristinato.")]
+    public static partial void PowerFailed(ILogger logger, string action, int win32Error);
+
+    [LoggerMessage(EventId = 1964, EventName = "PowerAppsStillRunning", Level = LogLevel.Warning,
+        Message = "{Action}: {Remaining} processi del cliente non chiusi; Windows li chiudera' con lo spegnimento.")]
+    public static partial void PowerAppsStillRunning(ILogger logger, string action, int remaining);
 }

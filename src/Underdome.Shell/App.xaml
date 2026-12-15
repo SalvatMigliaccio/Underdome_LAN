@@ -1,6 +1,7 @@
+<!-- Nessuna StartupUri: la finestra si crea in App.OnStartup dopo aver letto la configurazione (piano 042, par. 5.1). -->
 <Application x:Class="Underdome.Shell.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             StartupUri="MainWindow.xaml">
+             ShutdownMode="OnExplicitShutdown">
   <Application.Resources />
 </Application>

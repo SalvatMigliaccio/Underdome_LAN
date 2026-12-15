@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Testing;
@@ -202,6 +203,99 @@ public sealed class AgentOptionsTests
         using var host = AgentTestHost.Build(settings, Environments.Development, new FakeLogCollector(), runtime: false);
 
         Assert.True(AgentHostRunner.TryValidateOptions(host.Services, NullLoggerFor(host)));
+    }
+
+    [Theory]
+    [Trait("Req", "NF-09")]
+    [Trait("Req", "SC-03")]
+    [InlineData("Agent:Launch:DebounceSeconds", "0")]
+    [InlineData("Agent:Launch:TimeoutSeconds", "0")]
+    [InlineData("Agent:Processes:ScanIntervalSeconds", "0")]
+    [InlineData("Agent:Launch:AllowedSchemes:4", "https")]
+    [InlineData("Agent:Launch:ForbiddenHandlerExecutables:3", "cmd")]
+    [InlineData("Agent:Launch:LauncherProcessNames:Origin:0", "origin.exe")]
+    [InlineData("Agent:Launch:LauncherProcessNames:Steam:0", "steam")]
+    public void Validator_LaunchSettingsInvalid_Fail(string key, string value)
+    {
+        // Piano 044, criterio 10: intervalli, schemi, launcher ed eseguibili vietati solo da configurazione, validati.
+        using var temp = new TempDirectory("agent-options-launch");
+        var settings = AgentTestHost.BaseSettings(temp.Path, "CurrentUser");
+        settings[key] = value;
+        using var host = AgentTestHost.Build(settings, Environments.Development, new FakeLogCollector(), runtime: false);
+
+        Assert.False(AgentHostRunner.TryValidateOptions(host.Services, NullLoggerFor(host)));
+    }
+
+    [Fact]
+    [Trait("Req", "NF-09")]
+    public void AppSettings_LaunchAndProcesses_BoundFromVersionedFile()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: false)
+            .Build();
+        var options = new Underdome.Agent.Configuration.AgentOptions();
+        configuration.GetSection("Agent").Bind(options);
+
+        Assert.Equal(10, options.Launch.DebounceSeconds);
+        Assert.Equal(900, options.Launch.TimeoutSeconds);
+        Assert.Equal(2, options.Processes.ScanIntervalSeconds);
+        Assert.Equal(["steam", "com.epicgames.launcher", "battlenet", "riotclient"], options.Launch.AllowedSchemes);
+        Assert.Contains("cmd.exe", options.Launch.ForbiddenHandlerExecutables);
+        Assert.Contains("explorer.exe", options.Launch.ForbiddenHandlerExecutables);
+        Assert.Equal(["RiotClientServices.exe", "Riot Client.exe"], options.Launch.LauncherProcessNames["Riot"]);
+        Assert.Equal(["steam.exe"], options.Launch.LauncherProcessNames["steam"]);
+    }
+
+    [Fact]
+    [Trait("Req", "NF-09")]
+    [Trait("Req", "AG-10")]
+    [Trait("Req", "WL-05")]
+    public void AppSettings_CloseAndShutdown_BoundFromVersionedFile()
+    {
+        // Piano 045, criterio 9: tempi della chiusura e dello spegnimento solo da configurazione.
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: false)
+            .Build();
+        var options = new Underdome.Agent.Configuration.AgentOptions();
+        configuration.GetSection("Agent").Bind(options);
+
+        Assert.Equal(10, options.Close.GraceSeconds);
+        Assert.Equal(2, options.Close.ShellAckTimeoutSeconds);
+        Assert.Equal(500, options.Close.PollIntervalMilliseconds);
+        Assert.Equal(5, options.Shutdown.DelaySeconds);
+        Assert.Equal(["CloseClientApplications"], options.Cleanup.Steps);
+    }
+
+    [Theory]
+    [Trait("Req", "NF-09")]
+    [InlineData("Agent:Close:GraceSeconds", "0")]
+    [InlineData("Agent:Close:ShellAckTimeoutSeconds", "0")]
+    [InlineData("Agent:Close:PollIntervalMilliseconds", "50")]
+    [InlineData("Agent:Shutdown:DelaySeconds", "0")]
+    public void Validator_CloseAndShutdownSettingsInvalid_Fail(string key, string value)
+    {
+        using var temp = new TempDirectory("agent-options-close");
+        var settings = AgentTestHost.BaseSettings(temp.Path, "CurrentUser");
+        settings[key] = value;
+        using var host = AgentTestHost.Build(settings, Environments.Development, new FakeLogCollector(), runtime: false);
+
+        Assert.False(AgentHostRunner.TryValidateOptions(host.Services, NullLoggerFor(host)));
+    }
+
+    [Theory]
+    [Trait("Req", "NF-09")]
+    [Trait("Req", "SC-10")]
+    [InlineData("60", true)]
+    [InlineData("12", false)]
+    public void Validator_CloseClientApplicationsStep_NeedsStepTimeoutAboveCloseTime(string stepTimeout, bool valid)
+    {
+        using var temp = new TempDirectory("agent-options-close-step");
+        var settings = AgentTestHost.BaseSettings(temp.Path, "CurrentUser");
+        settings["Agent:Cleanup:Steps:0"] = "CloseClientApplications";
+        settings["Agent:Cleanup:StepTimeoutSeconds"] = stepTimeout;
+        using var host = AgentTestHost.Build(settings, Environments.Development, new FakeLogCollector(), runtime: false);
+
+        Assert.Equal(valid, AgentHostRunner.TryValidateOptions(host.Services, NullLoggerFor(host)));
     }
 
     private static Microsoft.Extensions.Logging.ILogger NullLoggerFor(IHost host) =>

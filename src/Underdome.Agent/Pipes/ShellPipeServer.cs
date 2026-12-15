@@ -8,6 +8,7 @@ using Underdome.Agent.Configuration;
 using Underdome.Agent.Connection;
 using Underdome.Agent.Hosting;
 using Underdome.Agent.Identity;
+using Underdome.Agent.Processes;
 using Underdome.Contracts.Agents;
 
 namespace Underdome.Agent.Pipes;
@@ -69,6 +70,7 @@ internal sealed class ShellPipeServer : BackgroundService
     private readonly IPipeClientIdentity _identity;
     private readonly PipeClientVerifier _verifier;
     private readonly ShellRequestRouter _router;
+    private readonly ConnectedShellProcess _shellProcess;
     private readonly IAlertReporter _alerts;
     private readonly TimeProvider _time;
     private readonly AgentOptions _options;
@@ -82,6 +84,7 @@ internal sealed class ShellPipeServer : BackgroundService
         IPipeClientIdentity identity,
         PipeClientVerifier verifier,
         ShellRequestRouter router,
+        ConnectedShellProcess shellProcess,
         IAlertReporter alerts,
         TimeProvider time,
         IOptions<AgentOptions> options,
@@ -92,6 +95,7 @@ internal sealed class ShellPipeServer : BackgroundService
         _identity = identity;
         _verifier = verifier;
         _router = router;
+        _shellProcess = shellProcess;
         _alerts = alerts;
         _time = time;
         _options = options.Value;
@@ -218,7 +222,19 @@ internal sealed class ShellPipeServer : BackgroundService
             return;
         }
 
-        await _router.RunAsync(pipe, stoppingToken).ConfigureAwait(false);
+        // Piano 044: il pid della shell verificata vale "Underdome" in primo piano e non e' mai una voce del catalogo.
+        _shellProcess.Set(processId);
+        try
+        {
+            await _router.RunAsync(pipe, stoppingToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (processId is { } pid)
+            {
+                _shellProcess.Clear(pid);
+            }
+        }
     }
 
     private void OnSquatted(Exception exception)

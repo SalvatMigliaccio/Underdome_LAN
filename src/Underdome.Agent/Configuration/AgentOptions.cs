@@ -76,6 +76,10 @@ public sealed class AgentOptions
 
     public AgentProcessOptions Processes { get; set; } = new();
 
+    public AgentCloseOptions Close { get; set; } = new();
+
+    public AgentShutdownOptions Shutdown { get; set; } = new();
+
     /// <summary>Cartella dei dati con le variabili d'ambiente espanse.</summary>
     public string ExpandedDataDirectory => Expand(DataDirectory);
 
@@ -301,4 +305,26 @@ public sealed class AgentProcessOptions
 {
     /// <summary>Intervallo tra due letture dell'elenco dei processi (2 s).</summary>
     public int ScanIntervalSeconds { get; set; }
+}
+
+/// <summary>Sotto-sezione <c>Agent:Close</c> (piano 045, par. 5.2): chiusura delle applicazioni del cliente.</summary>
+// Req: AG-10, NF-09
+public sealed class AgentCloseOptions
+{
+    /// <summary>Attesa dell'uscita dopo <c>WM_CLOSE</c> prima della terminazione forzata (10 s, Q64).</summary>
+    public int GraceSeconds { get; set; }
+
+    /// <summary>Attesa massima di <c>closeWindowsDone</c> dalla shell (2 s, Q73).</summary>
+    public int ShellAckTimeoutSeconds { get; set; }
+
+    /// <summary>Intervallo tra due controlli dell'elenco dei processi durante l'attesa (500 ms).</summary>
+    public int PollIntervalMilliseconds { get; set; }
+}
+
+/// <summary>Sotto-sezione <c>Agent:Shutdown</c> (piano 045, par. 5.3): spegnimento e riavvio ordinati.</summary>
+// Req: WL-05, NF-09
+public sealed class AgentShutdownOptions
+{
+    /// <summary>Attesa di <c>InitiateShutdownW</c> prima dello spegnimento (5 s): lascia il tempo di inviare l'esito.</summary>
+    public int DelaySeconds { get; set; }
 }

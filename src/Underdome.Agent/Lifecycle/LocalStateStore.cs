@@ -76,8 +76,8 @@ internal interface ILocalStateStore
     /// <summary>Allineamento all'autorita' del server dopo <c>Hello</c>.</summary>
     Task<LocalStationState> AdoptServerStateAsync(StationState state, SessionView? session, CancellationToken cancellationToken);
 
-    /// <summary>Solo per la sequenza di avvio: porta lo stato in <paramref name="state"/> anche se la macchina a stati
-    /// locale non lo ammetterebbe (es. journal incoerente), con un avviso.</summary>
+    /// <summary>Solo per la sequenza di avvio e per il ripristino dopo uno spegnimento fallito (piano 045): porta lo stato in
+    /// <paramref name="state"/> anche se la macchina a stati locale non lo ammetterebbe, con un avviso.</summary>
     Task<LocalStationState> ForceAsync(StationState state, StationTrigger reason, CancellationToken cancellationToken);
 }
 

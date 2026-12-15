@@ -220,6 +220,22 @@ internal static class AgentTestHost
         ["Agent:Pipe:Name"] = "Underdome.Shell.Test." + Guid.NewGuid().ToString("N"),
         ["Agent:Pipe:HelloTimeoutSeconds"] = "5",
         ["Agent:Pipe:MaxRequestsPerSecond"] = "20",
+        ["Agent:Launch:DebounceSeconds"] = "10",
+        ["Agent:Launch:TimeoutSeconds"] = "900",
+        ["Agent:Launch:AllowedSchemes:0"] = "steam",
+        ["Agent:Launch:AllowedSchemes:1"] = "com.epicgames.launcher",
+        ["Agent:Launch:AllowedSchemes:2"] = "battlenet",
+        ["Agent:Launch:AllowedSchemes:3"] = "riotclient",
+        ["Agent:Launch:ForbiddenHandlerExecutables:0"] = "cmd.exe",
+        ["Agent:Launch:ForbiddenHandlerExecutables:1"] = "powershell.exe",
+        ["Agent:Launch:ForbiddenHandlerExecutables:2"] = "rundll32.exe",
+        ["Agent:Launch:LauncherProcessNames:Steam:0"] = "steam.exe",
+        ["Agent:Launch:LauncherProcessNames:Epic:0"] = "EpicGamesLauncher.exe",
+        ["Agent:Processes:ScanIntervalSeconds"] = "2",
+        ["Agent:Close:GraceSeconds"] = "10",
+        ["Agent:Close:ShellAckTimeoutSeconds"] = "2",
+        ["Agent:Close:PollIntervalMilliseconds"] = "500",
+        ["Agent:Shutdown:DelaySeconds"] = "5",
     };
 
     /// <summary>Crea l'host con i servizi comuni; <paramref name="runtime"/> aggiunge quelli dell'esecuzione.</summary>

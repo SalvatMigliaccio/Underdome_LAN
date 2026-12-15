@@ -189,6 +189,7 @@ internal static class CleanupMessages
         CommandErrorCodes.CleanupIncomplete =>
             "Pulizia incompleta: mancano i passi di pulizia del profilo e dei launcher. Postazione bloccata (consenso PartialCleanupAcknowledged assente).",
         CommandErrorCodes.StepTimeout => "Un passo della pulizia non e' terminato in tempo. Postazione bloccata.",
+        CommandErrorCodes.AppsStillRunning => "Alcune applicazioni del cliente non si sono chiuse. Postazione bloccata.",
         _ => "Pulizia della postazione non riuscita. Postazione bloccata.",
     };
 }

@@ -1008,3 +1008,182 @@ Describe 'D-03 temporanei delle corse in <radice>\.tmp (piano 004, §11)' {
         }
     }
 }
+
+Describe 'Piano 046 dev.ps1 -Only Station: postazione locale senza installazioni né privilegi (CLAUDE.md regole 5 e 6, SC-13, NF-09)' {
+    # Tutto simulato con Mock: nessuna finestra, build, server, agente o lettura da console reali.
+    BeforeAll {
+        . (Join-Path (Get-TestScriptsFolder) 'common.ps1')
+        $script:devScript = Join-Path (Get-TestScriptsFolder) 'dev.ps1'
+        $script:devContent = Get-Content -LiteralPath $script:devScript -Raw
+        $devAst = Get-TestScriptAst -Path $script:devScript
+        foreach ($functionName in @('Invoke-ServerAdminCli', 'Invoke-DevAgentEnroll', 'Find-DevProjectExecutable', 'Test-DevServerReady', 'Get-DevAgentDataDirectory', 'Get-DevAgentCommand', 'Format-SingleQuotedArgument')) {
+            $definition = $devAst.Find({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
+                }, $false)
+            if ($null -eq $definition) {
+                throw "Funzione $functionName non trovata in dev.ps1."
+            }
+            . ([scriptblock]::Create($definition.Extent.Text))
+        }
+        $script:repoRoot = Split-Path -Parent (Get-TestScriptsFolder)
+    }
+
+    BeforeEach {
+        Mock Start-Process {}
+        Mock Write-Host {}
+        Mock Read-Host { throw 'Read-Host non deve essere chiamato in questo test.' }
+        Mock Start-Sleep {}
+        Mock Assert-Tool {}
+        Mock Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200 } }
+        Mock Invoke-Native {}
+        Mock Test-DevServerReady { $false }
+        # Agente di sviluppo non ancora registrato; configurazione e node_modules esistono.
+        Mock Test-Path { [string]$LiteralPath -notlike '*agent.settings.json' }
+        Mock Find-DevProjectExecutable { "X:\repo\$Project\bin\Debug\fw\$ExecutableName" }
+        Mock Invoke-ServerAdminCli {
+            [pscustomobject]@{ ExitCode = 0; StdOut = 'Postazione 11: codice di registrazione ABCD-EFGH (valido 10 minuti).'; StdErr = '' }
+        }
+        Mock Invoke-DevAgentEnroll { [pscustomobject]@{ ExitCode = 0; StdOut = 'Postazione 11 registrata.'; StdErr = '' } }
+    }
+
+    Context 'criterio 6: -WhatIf mostra i comandi senza eseguire nulla' {
+        It 'nessun processo, build, rete, codice o lettura da console; mostra comando e ambiente dell agente' {
+            & $script:devScript -Only Station -StationNumber 11 -WhatIf
+
+            Should -Invoke Start-Process -Times 0 -Exactly
+            Should -Invoke Invoke-Native -Times 0 -Exactly
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+            Should -Invoke Test-DevServerReady -Times 0 -Exactly
+            Should -Invoke Invoke-ServerAdminCli -Times 0 -Exactly
+            Should -Invoke Invoke-DevAgentEnroll -Times 0 -Exactly
+            Should -Invoke Read-Host -Times 0 -Exactly
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+                $text = [string]$Object
+                $text -match '\[Agente di sviluppo\] comando: & ''[^'']*Underdome\.Agent\.exe''' -and
+                $text -match '--Agent:Shell:ExecutablePath=[^'']*Underdome\.Shell\.exe' -and
+                $text -match '--Agent:Tls:TrustDevelopmentCertificate=true'
+            }
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+                $text = [string]$Object
+                $text -match 'DOTNET_ENVIRONMENT=Development' -and $text -match 'Shell__ClientUiDirectory=.*[\\/]web[\\/]client-ui[\\/]dist'
+            }
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+                ([string]$Object) -match 'non registrato.*admin enrollment-code --station 11.*solo su stdin'
+            }
+        }
+    }
+
+    Context 'criterio 6: avvio simulato' {
+        It 'prima volta: server, build di client-ui, agente e shell, enroll con il codice solo su stdin, poi la finestra dell agente' {
+            $steps = [System.Collections.Generic.List[string]]::new()
+            Mock Invoke-Native { $steps.Add($Step) }
+
+            $output = & $script:devScript -Only Station -StationNumber 11 *>&1 | Out-String
+
+            Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match 'dotnet watch --project src/Underdome\.Server run' }
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+            $steps | Should -Be @('npm run build (@underdome/client-ui)', 'dotnet build src/Underdome.Agent', 'dotnet build src/Underdome.Shell')
+            Should -Invoke Invoke-ServerAdminCli -Times 1 -Exactly -ParameterFilter { ($AdminArguments -join ' ') -eq 'enrollment-code --station 11' }
+            Should -Invoke Invoke-DevAgentEnroll -Times 1 -Exactly -ParameterFilter {
+                $EnrollmentCode -eq 'ABCD-EFGH' -and $AgentExecutable -like '*src/Underdome.Agent*Underdome.Agent.exe'
+            }
+            Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+                $joined = $ArgumentList -join ' '
+                $joined -match 'Underdome dev - Agente di sviluppo' -and
+                $joined -match [regex]::Escape("--Agent:Shell:ExecutablePath=X:\repo\src/Underdome.Shell\bin\Debug\fw\Underdome.Shell.exe") -and
+                $joined -notmatch 'ABCD-EFGH' -and
+                $null -ne $Environment -and
+                $Environment['DOTNET_ENVIRONMENT'] -eq 'Development' -and
+                $Environment['Shell__ClientUiDirectory'] -match '[\\/]web[\\/]client-ui[\\/]dist$' -and
+                -not ($Environment.Values -contains 'ABCD-EFGH')
+            }
+            Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { ([string]$Object) -match 'ABCD-EFGH' }
+            $output | Should -Not -Match 'ABCD-EFGH'
+            Should -Invoke Read-Host -Times 0 -Exactly
+        }
+
+        It 'agente già registrato: nessun codice, nessun enroll, -StationNumber non serve' {
+            Mock Test-Path { $true }
+
+            & $script:devScript -Only Station
+
+            Should -Invoke Invoke-ServerAdminCli -Times 0 -Exactly
+            Should -Invoke Invoke-DevAgentEnroll -Times 0 -Exactly
+            Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match 'Agente di sviluppo' }
+        }
+
+        It 'server già attivo: non avvia una seconda finestra del server' {
+            Mock Test-Path { $true }
+            Mock Test-DevServerReady { $true }
+
+            & $script:devScript -Only Station
+
+            Should -Invoke Start-Process -Times 0 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match 'dotnet watch' }
+            Should -Invoke Start-Process -Times 1 -Exactly
+        }
+
+        It 'non registrato e senza -StationNumber: si ferma prima di build e finestre dell agente' {
+            { & $script:devScript -Only Station } | Should -Throw -ExpectedMessage '*non è ancora registrato*-StationNumber*D-29*'
+            Should -Invoke Invoke-Native -Times 0 -Exactly
+            Should -Invoke Start-Process -Times 0 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match 'Agente di sviluppo' }
+        }
+
+        It 'senza elevazione (codice 5): messaggio D-29, nessun enroll e nessuna finestra dell agente' {
+            Mock Invoke-ServerAdminCli { [pscustomobject]@{ ExitCode = 5; StdOut = ''; StdErr = 'serve elevazione' } }
+
+            { & $script:devScript -Only Station -StationNumber 11 } | Should -Throw -ExpectedMessage '*postazione 11*PowerShell come Amministratore (D-29)*'
+            Should -Invoke Invoke-DevAgentEnroll -Times 0 -Exactly
+            Should -Invoke Start-Process -Times 0 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match 'Agente di sviluppo' }
+        }
+
+        It 'enroll fallito: si ferma senza ripetere il codice e senza aprire la finestra dell agente' {
+            Mock Invoke-DevAgentEnroll { [pscustomobject]@{ ExitCode = 1; StdOut = ''; StdErr = 'Codice non valido o scaduto.' } }
+
+            $thrown = $null
+            try {
+                & $script:devScript -Only Station -StationNumber 11
+            }
+            catch {
+                $thrown = $_
+            }
+            $thrown.Exception.Message | Should -BeLike '*Registrazione dell''agente di sviluppo non riuscita (codice 1)*'
+            $thrown.Exception.Message | Should -Not -Match 'ABCD-EFGH'
+            Should -Invoke Start-Process -Times 0 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -match 'Agente di sviluppo' }
+        }
+    }
+
+    Context 'codice solo su stdin, nessuna installazione (regole 5 e 6)' {
+        It 'Invoke-DevAgentEnroll scrive il codice solo su StandardInput e mai negli argomenti' {
+            $definition = (Get-TestScriptAst -Path $script:devScript).Find({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-DevAgentEnroll'
+                }, $false).Extent.Text
+            $definition | Should -Match '\$process\.StandardInput\.WriteLine\(\$EnrollmentCode\)'
+            $definition | Should -Match 'RedirectStandardInput = \$true'
+            $definition | Should -Match "Environment\['DOTNET_ENVIRONMENT'\] = 'Development'"
+            ([regex]::Matches($definition, 'EnrollmentCode')).Count | Should -Be 2 -Because 'il codice compare solo nel parametro e in StandardInput.WriteLine'
+            $script:devContent | Should -Not -Match '(?i)Write-(Host|Output|Verbose|Information|Warning)[^\r\n]*\$(EnrollmentCode|enrollResult\.StdErr)\b'
+        }
+
+        It 'Get-DevAgentCommand non contiene codici e passa le impostazioni come argomenti dell host' {
+            $command = Get-DevAgentCommand -AgentExecutable 'a\Underdome.Agent.exe' -ShellExecutable 'b\Underdome.Shell.exe'
+            $command | Should -Be "& 'a\Underdome.Agent.exe' '--Agent:Shell:ExecutablePath=b\Underdome.Shell.exe' --Agent:Tls:TrustDevelopmentCertificate=true"
+        }
+
+        It 'Get-DevAgentDataDirectory legge Agent:DataDirectory di appsettings.Development.json dell agente (NF-09)' {
+            $config = Get-Content -LiteralPath (Join-Path $script:repoRoot 'src/Underdome.Agent/appsettings.Development.json') -Raw | ConvertFrom-Json
+            Get-DevAgentDataDirectory -RepoRoot $script:repoRoot |
+                Should -Be ([Environment]::ExpandEnvironmentVariables($config.Agent.DataDirectory))
+        }
+
+        It 'Test-DevServerReady non interroga indirizzi non loopback' {
+            Test-DevServerReady -ServerUrl 'https://tablet.example' | Should -BeFalse
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        }
+
+        It 'dev.ps1 non installa servizi e non chiede elevazione' {
+            $script:devContent | Should -Not -Match '(?i)\bNew-Service\b|\bsc(\.exe)?\s+create\b|-Verb\s+RunAs|Install-UnderdomeStation'
+        }
+    }
+}

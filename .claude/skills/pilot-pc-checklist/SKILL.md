@@ -18,6 +18,17 @@ Il PC pilota è **una sola postazione** su cui si prova tutto prima di estenderl
 - [ ] Un client installa un gioco gratuito di prova da Steam con utente standard: riesce? (DL-01, DL-03)
 - [ ] Partizione o disco separato per i giochi disponibile (MN-06).
 
+## M4 – installazione di agente e shell (piano 046, guida `docs/guides/pilot-m4-agent-shell.md`)
+- [ ] Prerequisiti: .NET 10 Desktop Runtime x64, WebView2 Runtime Evergreen, PowerShell 7, utente cliente standard, `root.cer` e impronta dal tablet.
+- [ ] `Install-UnderdomeStation.ps1 -WhatIf`, poi reale; `enroll` da prompt elevato con il codice digitato (mai `--code`); `Start-Service Underdome.Agent`.
+- [ ] Servizio `Auto`, `LocalSystem`, percorso tra virgolette (`Get-CimInstance Win32_Service`); `Running` dopo un riavvio senza accesso e postazione `Online` nel pannello (AG-01).
+- [ ] `Stop-Process -Name Underdome.Agent -Force`: il servizio riparte entro pochi secondi (AG-01).
+- [ ] `icacls "%ProgramFiles%\Underdome"`: solo SYSTEM e Administrators (F), Users (RX); il cliente non riesce a creare file nella cartella (SC-01).
+- [ ] Disinstallazione e reinstallazione senza `-RemoveData`: la postazione torna `Online` senza nuovo `enroll` (NF-08).
+- [ ] DA VERIFICARE: `Get-LocalGroupMember` in PowerShell 7 con membri orfani o Entra nel gruppo Administrators (lo script si ferma se non riesce a leggerlo).
+- [ ] DA VERIFICARE: con `failureflag` un'uscita con codice ≠ 0 (es. configurazione non valida) fa ripartire il servizio ogni 5 s; annotare il comportamento.
+- [ ] DA VERIFICARE (PC di sviluppo): `publish-station.ps1` con `-r win-x64` e i `packages.lock.json`; `dev.ps1 -Only Station` apre l'agente, che si registra via stdin e avvia la shell.
+
 ## Collaudo di ogni milestone che tocca la postazione
 - [ ] Installazione con lo script, poi riavvio: compare la schermata di blocco, mai il desktop (AG-06).
 - [ ] Richiesta di accesso, accettazione dal pannello, avvio di un gioco: il tempo parte solo al gioco (TR-03).

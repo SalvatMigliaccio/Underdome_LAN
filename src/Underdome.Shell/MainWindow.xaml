@@ -1,9 +1,24 @@
-<!-- Finestra normale e vuota (piano 002): niente schermo intero ne' sempre in primo piano fino a M4 (AG-06).
-     Il titolo si imposta nel code-behind dalle risorse (NF-10). -->
+<!-- Finestra della shell (piano 042, par. 5.2): schermo intero senza bordi, sfondo nero, MAI sopra le altre finestre
+     (Topmost falso, AG-11: la shell non resta sopra un gioco), fuori dalla barra delle applicazioni.
+     I testi si impostano nel code-behind dalle risorse (NF-10). -->
 <Window x:Class="Underdome.Shell.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="1280"
-        Height="720">
-  <Grid />
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        WindowState="Maximized"
+        Topmost="False"
+        ShowInTaskbar="False"
+        Background="Black">
+  <Grid>
+    <TextBlock x:Name="StatusText"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center"
+               Foreground="#FFB0B0B0"
+               FontSize="28" />
+    <wv2:WebView2 x:Name="WebView"
+                  Visibility="Hidden"
+                  DefaultBackgroundColor="Black" />
+  </Grid>
 </Window>

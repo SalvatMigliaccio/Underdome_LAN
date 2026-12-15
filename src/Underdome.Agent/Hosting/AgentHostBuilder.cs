@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Underdome.Agent.Catalog;
 using Underdome.Agent.Cleanup;
+using Underdome.Agent.Closing;
 using Underdome.Agent.Commands;
 using Underdome.Agent.Configuration;
 using Underdome.Agent.Connection;
@@ -13,6 +14,7 @@ using Underdome.Agent.Identity;
 using Underdome.Agent.Launching;
 using Underdome.Agent.Lifecycle;
 using Underdome.Agent.Pipes;
+using Underdome.Agent.Power;
 using Underdome.Agent.Processes;
 using Underdome.Agent.Security;
 using Underdome.Agent.Session;
@@ -133,16 +135,15 @@ internal static class AgentHostBuilder
         services.AddSingleton<IServerLink>(sp => sp.GetRequiredService<ServerLink>());
         services.AddSingleton<AgentHttpClient>();
         services.AddSingleton<IAgentHttpClient>(sp => sp.GetRequiredService<AgentHttpClient>());
-        services.AddSingleton<IRuntimeStatusProvider, NullRuntimeStatusProvider>();
         services.AddSingleton<IProcessMetrics, CurrentProcessMetrics>();
 
-        // Piano 038: comandi, azioni del cliente, pulizia, notifiche alla shell (pipe nel 041, chiusura app nel 045).
+        // Piano 038: comandi, azioni del cliente, pulizia, notifiche alla shell (pipe nel 041, chiusura app e spegnimento nel 045).
         services.AddSingleton<BackgroundWork>();
         services.AddSingleton<IBackgroundWork>(sp => sp.GetRequiredService<BackgroundWork>());
         services.AddSingleton<ShellNotifier>();
         services.AddSingleton<IShellNotifier>(sp => sp.GetRequiredService<ShellNotifier>());
         services.AddSingleton<PendingMessageStore>();
-        services.AddSingleton<IClientAppCloser, ProvisionalClientAppCloser>();
+        services.AddSingleton<IClientAppCloser>(sp => sp.GetRequiredService<AppCloser>());
         services.AddSingleton<ICleanupRunner, CleanupRunner>();
         services.AddSingleton<ICommandHandler, SessionCommandHandler>();
         services.AddSingleton<ICommandHandler, StationCommandHandler>();
@@ -179,9 +180,7 @@ internal static class AgentHostBuilder
         // Piano 041: named pipe della shell, verifica del chiamante, smistamento dei messaggi, stima al secondo.
         services.AddSingleton<IPipeClientIdentity, NativePipeClientIdentity>();
         services.AddSingleton<PipeClientVerifier>();
-        services.AddSingleton<ILaunchService, ProvisionalLaunchService>();
-        services.AddSingleton<IAppCloseService, ProvisionalAppCloseService>();
-        services.AddSingleton<IForegroundTracker, ProvisionalForegroundTracker>();
+        services.AddSingleton<IAppCloseService>(sp => sp.GetRequiredService<AppCloser>());
         services.AddSingleton<SessionTickProducer>();
         services.AddSingleton<SnapshotBuilder>();
         services.AddSingleton<ShellRequestRouter>();
@@ -189,6 +188,33 @@ internal static class AgentHostBuilder
         services.AddHostedService(sp => sp.GetRequiredService<ShellNotifier>());
         services.AddHostedService(sp => sp.GetRequiredService<SessionTickProducer>());
         services.AddHostedService(sp => sp.GetRequiredService<ShellPipeServer>());
+
+        // Piano 044: avvio delle voci (link solo con il gestore di HKLM), riconoscimento dei processi, primo piano e heartbeat.
+        services.AddSingleton<ConnectedShellProcess>();
+        services.AddSingleton<RunningProcessView>();
+        services.AddSingleton<ILauncherHandlerRegistry, RegistryLauncherHandlerRegistry>();
+        services.AddSingleton<LaunchCommandResolver>();
+        services.AddSingleton<LaunchTracker>();
+        services.AddSingleton<ILaunchService, LaunchService>();
+        services.AddSingleton<ForegroundTracker>();
+        services.AddSingleton<IForegroundTracker>(sp => sp.GetRequiredService<ForegroundTracker>());
+        services.AddSingleton<IRuntimeStatusProvider>(sp => sp.GetRequiredService<ForegroundTracker>());
+        services.AddSingleton<ProcessMonitor>();
+        services.AddHostedService(sp => sp.GetRequiredService<ProcessMonitor>());
+
+        // Piano 045: chiusura delle applicazioni (WM_CLOSE dalla shell, poi terminazione), CloseApp, passo di pulizia,
+        // spegnimento e riavvio. L'API reale di spegnimento esiste solo con SessionMode = Wts (CLAUDE.md regola 6).
+        services.AddSingleton<LaunchedProcessRegistry>();
+        services.AddSingleton<ClosableProcessSelector>();
+        services.AddSingleton<IProcessTerminator, NativeProcessTerminator>();
+        services.AddSingleton<AppCloser>();
+        services.AddSingleton<ICleanupStep, CloseClientApplicationsStep>();
+        services.AddSingleton<ICommandHandler, CloseAppCommandHandler>();
+        services.AddSingleton<IPowerApi>(sp =>
+            sp.GetRequiredService<IOptions<AgentOptions>>().Value.SessionMode == AgentSessionMode.Wts
+                ? new WindowsPowerApi()
+                : new SimulatedPowerApi(sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SimulatedPowerApi>>()));
+        services.AddSingleton<ICommandHandler, PowerCommandHandler>();
 
         services.AddSingleton<BootState>();
         services.AddSingleton<IBootState>(sp => sp.GetRequiredService<BootState>());

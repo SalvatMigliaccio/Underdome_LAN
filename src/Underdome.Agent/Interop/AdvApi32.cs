@@ -2,7 +2,10 @@ using System.Runtime.InteropServices;
 
 namespace Underdome.Agent.Interop;
 
-/// <summary>Import di <c>advapi32.dll</c>: token primario dell'utente e avvio di un processo con quel token (piano 040).</summary>
+/// <summary>
+/// Import di <c>advapi32.dll</c>: token primario dell'utente e avvio di un processo con quel token (piano 040); privilegio di
+/// spegnimento del token del servizio e spegnimento di Windows (piano 045).
+/// </summary>
 // Req: SC-01, AG-12
 internal static partial class AdvApi32
 {
@@ -15,6 +18,12 @@ internal static partial class AdvApi32
     internal const int TokenPrimary = 1;
     internal const int TokenUserClass = 1;
     internal const uint CreateUnicodeEnvironment = 0x0000_0400;
+    internal const uint TokenAdjustPrivileges = 0x0020;
+    internal const uint SePrivilegeEnabled = 0x0000_0002;
+    internal const int ErrorNotAllAssigned = 1300;
+
+    /// <summary>Pseudo-handle del processo corrente (<c>GetCurrentProcess()</c> restituisce sempre questo valore).</summary>
+    internal static readonly IntPtr CurrentProcessPseudoHandle = new(-1);
 
     [LibraryImport("advapi32.dll", EntryPoint = "DuplicateTokenEx", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -30,6 +39,31 @@ internal static partial class AdvApi32
     [LibraryImport("advapi32.dll", EntryPoint = "OpenProcessToken", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool OpenProcessToken(SafeKernelHandle process, uint desiredAccess, out SafeKernelHandle token);
+
+    /// <summary>Token del processo corrente (pseudo-handle), per il privilegio di spegnimento (piano 045, par. 5.3).</summary>
+    [LibraryImport("advapi32.dll", EntryPoint = "OpenProcessToken", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool OpenCurrentProcessToken(IntPtr process, uint desiredAccess, out SafeKernelHandle token);
+
+    /// <summary>LUID di un privilegio per nome (piano 045: solo <c>SeShutdownPrivilege</c>).</summary>
+    [LibraryImport("advapi32.dll", EntryPoint = "LookupPrivilegeValueW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool LookupPrivilegeValue(string? systemName, string name, out Luid luid);
+
+    /// <summary>Abilita un privilegio gia' presente nel token del servizio (piano 045).</summary>
+    [LibraryImport("advapi32.dll", EntryPoint = "AdjustTokenPrivileges", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool AdjustTokenPrivileges(
+        SafeKernelHandle token,
+        [MarshalAs(UnmanagedType.Bool)] bool disableAllPrivileges,
+        ref TokenPrivileges newState,
+        uint bufferLength,
+        IntPtr previousState,
+        IntPtr returnLength);
+
+    /// <summary>Spegnimento o riavvio di Windows (piano 045, WL-05); restituisce il codice Win32 (0 = riuscito).</summary>
+    [LibraryImport("advapi32.dll", EntryPoint = "InitiateShutdownW", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint InitiateShutdown(string? machineName, string? message, uint gracePeriod, uint shutdownFlags, uint reason);
 
     [LibraryImport("advapi32.dll", EntryPoint = "GetTokenInformation", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -82,5 +116,22 @@ internal static partial class AdvApi32
         public IntPtr Thread;
         public int ProcessId;
         public int ThreadId;
+    }
+
+    /// <summary><c>LUID</c>.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Luid
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    /// <summary><c>TOKEN_PRIVILEGES</c> con un solo privilegio.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TokenPrivileges
+    {
+        public uint PrivilegeCount;
+        public Luid Luid;
+        public uint Attributes;
     }
 }

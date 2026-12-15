@@ -8,7 +8,7 @@
     2. dotnet test sulla soluzione;
     3. npm test nel workspace web (Vitest in modalità non interattiva);
     4. PSScriptAnalyzer su scripts/ (qualunque Warning o Error fa fallire);
-    5. Pester su scripts/tests e scripts/lockdown con scripts/PesterConfiguration.psd1,
+    5. Pester su scripts/tests, scripts/lockdown e scripts/station con scripts/PesterConfiguration.psd1,
        risultati in TestResults/pester.xml.
   I test Pester analizzano o simulano gli script, non li eseguono (regola 6 di CLAUDE.md).
   I file temporanei (TEMP e TMP del processo e dei processi figli) vanno in <radice>\.tmp
@@ -63,12 +63,13 @@ try {
     $settings = Get-ScriptAnalyzerConfiguration -Path $settingsPath
     # Gli script di build in scripts/*.ps1 scrivono l'avanzamento per l'utente con Write-Host:
     # solo per loro si esclude PSAvoidUsingWriteHost (vedi il commento in PSScriptAnalyzerSettings.psd1).
-    # scripts/tests e scripts/lockdown restano con le regole complete.
+    # scripts/tests, scripts/lockdown e scripts/station (piano 046) restano con le regole complete.
     $buildSettings = Get-ScriptAnalyzerConfiguration -Path $settingsPath -AdditionalExcludeRules 'PSAvoidUsingWriteHost'
     $findings = @(
         Invoke-ScriptAnalyzer -Path 'scripts' -Settings $buildSettings
         Invoke-ScriptAnalyzer -Path (Join-Path 'scripts' 'tests') -Recurse -Settings $settings
         Invoke-ScriptAnalyzer -Path (Join-Path 'scripts' 'lockdown') -Recurse -Settings $settings
+        Invoke-ScriptAnalyzer -Path (Join-Path 'scripts' 'station') -Recurse -Settings $settings
     ) | Where-Object { [string]$_.Severity -in @('Warning', 'Error', 'ParseError') }
     if (@($findings).Count -gt 0) {
         $findings |
@@ -79,7 +80,7 @@ try {
     }
     Write-Host 'PSScriptAnalyzer: nessun problema.'
 
-    Write-Host '==> Pester (scripts/tests, scripts/lockdown)' -ForegroundColor Cyan
+    Write-Host '==> Pester (scripts/tests, scripts/lockdown, scripts/station)' -ForegroundColor Cyan
     Import-Module -Name Pester -MinimumVersion 6.0
     $pesterData = Import-PowerShellDataFile -LiteralPath (Join-Path 'scripts' 'PesterConfiguration.psd1')
     $null = New-Item -ItemType Directory -Path 'TestResults' -Force

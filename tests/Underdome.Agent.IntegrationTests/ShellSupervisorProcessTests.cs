@@ -84,7 +84,7 @@ public sealed class ShellSupervisorProcessTests : IAsyncLifetime
                 pid = next;
             }
 
-            Assert.Equal(0, alerts.Count);
+            Assert.True(alerts.Count == 0, "DIAG " + alerts.Peek()?.Code + " " + alerts.Count);
         }
         finally
         {

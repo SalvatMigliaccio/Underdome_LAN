@@ -44,6 +44,12 @@ internal sealed class AgentHarness : IAsyncDisposable
 
     public IHost Host { get; }
 
+    /// <summary>Cartella dei dati e della cache: riusabile da un nuovo agente (riavvio, piano 045).</summary>
+    public string Root => _root;
+
+    /// <summary>Se vero, il Dispose non cancella <see cref="Root"/> (la cancella l'ultimo agente che la usa).</summary>
+    public bool KeepRoot { get; set; }
+
     public TestServerHubConnectionFactory? Transport { get; }
 
     /// <summary>Eventi rifiutati dal server (registrati da un <see cref="IEventRejectionHandler"/> di prova).</summary>
@@ -68,9 +74,10 @@ internal sealed class AgentHarness : IAsyncDisposable
         UnderdomeServerFactory server,
         TimeProvider time,
         IDictionary<string, string?>? extra = null,
-        Action<IServiceCollection>? configure = null)
+        Action<IServiceCollection>? configure = null,
+        string? root = null)
     {
-        var root = NewRoot();
+        root ??= NewRoot();
         var transport = new TestServerHubConnectionFactory(server);
         var settings = BaseSettings(root);
         settings["Agent:Server:Url"] = "https://localhost";
@@ -130,7 +137,7 @@ internal sealed class AgentHarness : IAsyncDisposable
         }
 
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        for (var attempt = 0; attempt < 5 && Directory.Exists(_root); attempt++)
+        for (var attempt = 0; attempt < 5 && !KeepRoot && Directory.Exists(_root); attempt++)
         {
             try
             {
@@ -206,6 +213,23 @@ internal sealed class AgentHarness : IAsyncDisposable
         ["Agent:Pipe:Name"] = "Underdome.Shell.Test." + Guid.NewGuid().ToString("N"),
         ["Agent:Pipe:HelloTimeoutSeconds"] = "5",
         ["Agent:Pipe:MaxRequestsPerSecond"] = "20",
+        ["Agent:Launch:DebounceSeconds"] = "10",
+        ["Agent:Launch:TimeoutSeconds"] = "900",
+        ["Agent:Launch:AllowedSchemes:0"] = "steam",
+        ["Agent:Launch:AllowedSchemes:1"] = "com.epicgames.launcher",
+        ["Agent:Launch:AllowedSchemes:2"] = "battlenet",
+        ["Agent:Launch:AllowedSchemes:3"] = "riotclient",
+        ["Agent:Launch:ForbiddenHandlerExecutables:0"] = "cmd.exe",
+        ["Agent:Launch:ForbiddenHandlerExecutables:1"] = "powershell.exe",
+        ["Agent:Launch:ForbiddenHandlerExecutables:2"] = "rundll32.exe",
+        // Piano 045: nomi finti, perche' "chiudi tutto" in CurrentUser non tocchi i launcher veri dello sviluppatore.
+        ["Agent:Launch:LauncherProcessNames:Steam:0"] = "Underdome.Test.SteamLauncher.exe",
+        ["Agent:Launch:LauncherProcessNames:Epic:0"] = "Underdome.Test.EpicLauncher.exe",
+        ["Agent:Processes:ScanIntervalSeconds"] = "2",
+        ["Agent:Close:GraceSeconds"] = "10",
+        ["Agent:Close:ShellAckTimeoutSeconds"] = "2",
+        ["Agent:Close:PollIntervalMilliseconds"] = "500",
+        ["Agent:Shutdown:DelaySeconds"] = "5",
     };
 
     private static string NewRoot()

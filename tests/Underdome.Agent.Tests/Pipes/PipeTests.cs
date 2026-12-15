@@ -117,6 +117,7 @@ public sealed class ShellPipeServerTests
             identity,
             new PipeClientVerifier(identity, processes ?? new FakeProcesses(kit.Unit.Time), sessions, kit.Options),
             kit.Router,
+            new Underdome.Agent.Processes.ConnectedShellProcess(),
             kit.Unit.Alerts,
             kit.Unit.Time,
             kit.Options,
@@ -411,12 +412,25 @@ public sealed class ShellRoutingTests
         var launchId = Guid.NewGuid();
         await kit.SendAsync(new LaunchItem(launchId, game.Id));
         var launch = await kit.ReceiveTypeAsync(ShellMessageTypes.Result);
-        Assert.Equal("not-supported", launch.GetProperty("errorCode").GetString());
+        Assert.Equal(launchId, launch.GetProperty("requestId").GetGuid());
+        Assert.Equal("Accepted", launch.GetProperty("outcome").GetString());
+        Assert.Equal([game.Id], kit.Launch.Calls);
+
+        // Piano 045: closeItem va alla chiusura (risposta subito), closeWindowsDone torna alla chiusura senza risposta.
+        var closeId = Guid.NewGuid();
+        await kit.SendAsync(new CloseItem(closeId, game.Id));
+        var close = await kit.ReceiveTypeAsync(ShellMessageTypes.Result);
+        Assert.Equal(closeId, close.GetProperty("requestId").GetGuid());
+        Assert.Equal("Accepted", close.GetProperty("outcome").GetString());
+        Assert.Equal([game.Id], kit.Close.Calls);
+        var operationId = Guid.NewGuid();
+        await kit.SendAsync(new CloseWindowsDone(operationId, 2));
 
         await kit.SendAsync(new ForegroundReport(4242));
         await kit.SendAsync(new EndSession(Guid.NewGuid()));
         await kit.ReceiveTypeAsync(ShellMessageTypes.Result);
         Assert.Equal(4242, kit.Foreground.LastProcessId);
+        Assert.Equal((operationId, 2), Assert.Single(kit.Close.Done));
         Assert.Equal(["RequestAccessAsync", "EndSessionAsync"], kit.Actions.Calls);
     }
 

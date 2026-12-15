@@ -136,7 +136,25 @@ internal static class AgentUnit
             Media = { MaxBytes = 5_242_880 },
             Installed = { ScanIntervalMinutes = 10 },
             Pipe = { Name = "Underdome.Shell.Test." + Guid.NewGuid().ToString("N"), HelloTimeoutSeconds = 5, MaxRequestsPerSecond = 20 },
+            Launch = { DebounceSeconds = 10, TimeoutSeconds = 900 },
+            Processes = { ScanIntervalSeconds = 2 },
+            Close = { GraceSeconds = 10, ShellAckTimeoutSeconds = 2, PollIntervalMilliseconds = 500 },
+            Shutdown = { DelaySeconds = 5 },
         };
+        foreach (var scheme in new[] { "steam", "com.epicgames.launcher", "battlenet", "riotclient" })
+        {
+            options.Launch.AllowedSchemes.Add(scheme);
+        }
+
+        foreach (var forbidden in new[] { "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "explorer.exe" })
+        {
+            options.Launch.ForbiddenHandlerExecutables.Add(forbidden);
+        }
+
+        options.Launch.LauncherProcessNames["Steam"] = ["steam.exe"];
+        options.Launch.LauncherProcessNames["Epic"] = ["EpicGamesLauncher.exe"];
+        options.Launch.LauncherProcessNames["Riot"] = ["RiotClientServices.exe", "Riot Client.exe"];
+        options.Launch.LauncherProcessNames["BattleNet"] = ["Battle.net.exe"];
         foreach (var delay in new[] { 1, 2, 5, 10, 30 })
         {
             options.Reconnect.DelaysSeconds.Add(delay);

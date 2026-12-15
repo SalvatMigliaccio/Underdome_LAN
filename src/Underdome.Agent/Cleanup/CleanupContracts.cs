@@ -28,12 +28,15 @@ internal interface ICleanupStep
 }
 
 /// <summary>
-/// Elenco chiuso dei passi di pulizia disponibili in questa versione dell'agente. Vuoto dopo il piano 038: nessun passo di
-/// pulizia vera (il 045 aggiunge <c>CloseClientApplications</c>, M6 profilo usa-e-getta e launcher). Un nome non in elenco
-/// in <c>Agent:Cleanup:Steps</c> e' configurazione non valida (codice 3).
+/// Elenco chiuso dei passi di pulizia disponibili in questa versione dell'agente: dal piano 045
+/// <c>CloseClientApplications</c> (M6 aggiungera' profilo usa-e-getta e launcher). Un nome non in elenco in
+/// <c>Agent:Cleanup:Steps</c> e' configurazione non valida (codice 3).
 /// </summary>
-// Req: NF-09, SC-10
+// Req: NF-09, SC-10, AG-05
 internal static class CleanupStepNames
 {
-    public static FrozenSet<string> Known { get; } = FrozenSet<string>.Empty;
+    /// <summary>Chiusura di tutte le applicazioni del cliente (piano 045, par. 5.2): processi rimasti = <c>apps-still-running</c>.</summary>
+    public const string CloseClientApplications = "CloseClientApplications";
+
+    public static FrozenSet<string> Known { get; } = new[] { CloseClientApplications }.ToFrozenSet(StringComparer.Ordinal);
 }

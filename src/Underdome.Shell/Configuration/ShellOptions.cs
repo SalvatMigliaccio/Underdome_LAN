@@ -2,7 +2,7 @@ namespace Underdome.Shell.Configuration;
 
 /// <summary>
 /// Configurazione della shell (sezione <c>Shell</c> di <c>appsettings.json</c>; piano 042, par. 5.1). Percorsi, nomi e
-/// intervalli stanno solo qui (NF-09). I percorsi possono contenere variabili d'ambiente (<c>%ProgramFiles%</c>…).
+/// intervalli stanno solo qui (NF-09). I percorsi possono contenere variabili d'ambiente, espanse all'uso.
 /// </summary>
 // Req: NF-09
 public sealed class ShellOptions

@@ -67,8 +67,10 @@ public sealed class CommandProcessorTests
     [Trait("Req", "AG-03")]
     [InlineData(CommandType.Shutdown)]
     [InlineData(CommandType.Restart)]
-    public async Task PowerCommands_BeforePlan045_RejectedNotSupported(CommandType type)
+    public async Task CommandWithoutRegisteredHandler_RejectedNotSupported(CommandType type)
     {
+        // Il kit registra solo i gestori del piano 038: senza gestore il processore risponde not-supported
+        // (spegni e riavvia hanno il loro gestore dal piano 045, vedi PowerCommandHandlerTests).
         var (kit, commands) = await StartAsync();
         await using var _ = kit;
         await using var __ = commands;

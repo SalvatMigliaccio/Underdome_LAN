@@ -38,6 +38,48 @@ internal sealed class RecordingClientActions : IClientActions
     }
 }
 
+/// <summary>Avvio finto: registra gli id, esito scelto dal test.</summary>
+internal sealed class RecordingLaunchService : ILaunchService
+{
+    public ConcurrentQueue<Guid> Calls { get; } = new();
+
+    public ClientActionResult Result { get; set; } = ClientActionResult.Accepted;
+
+    public Task<ClientActionResult> LaunchAsync(Guid catalogItemId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue(catalogItemId);
+        return Task.FromResult(Result);
+    }
+}
+
+/// <summary>Chiusura finta (piano 045): registra id ed esiti della shell, esito scelto dal test.</summary>
+internal sealed class RecordingAppCloseService : IAppCloseService
+{
+    public ConcurrentQueue<Guid> Calls { get; } = new();
+
+    public ConcurrentQueue<(Guid OperationId, int WindowsSignalled)> Done { get; } = new();
+
+    public ClientActionResult Result { get; set; } = ClientActionResult.Accepted;
+
+    public Task<ClientActionResult> CloseItemAsync(Guid catalogItemId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue(catalogItemId);
+        return Task.FromResult(Result);
+    }
+
+    public void OnCloseWindowsDone(Guid operationId, int windowsSignalled) => Done.Enqueue((operationId, windowsSignalled));
+}
+
+/// <summary>Primo piano finto: ultimo pid riportato.</summary>
+internal sealed class RecordingForegroundTracker : IForegroundTracker
+{
+    private int _processId = -1;
+
+    public int? LastProcessId => Volatile.Read(ref _processId) is var v && v >= 0 ? v : null;
+
+    public void OnForegroundReport(int? processId) => Volatile.Write(ref _processId, processId ?? -1);
+}
+
 /// <summary>Identità finta del processo client della pipe.</summary>
 internal sealed class FakePipeIdentity : IPipeClientIdentity
 {
@@ -78,7 +120,7 @@ internal sealed class PipeKit : IAsyncDisposable
         Snapshots = new SnapshotBuilder(
             Unit.State, Unit.ServerData, Unit.Link, Catalog.Store, new ShellCatalogBuilder(Catalog.Store, Catalog.Media), Ticks, Pending, Options);
         Router = new ShellRequestRouter(
-            Actions, Snapshots, new ProvisionalLaunchService(), new ProvisionalAppCloseService(NullLogger<ProvisionalAppCloseService>.Instance),
+            Actions, Snapshots, Launch, Close,
             Foreground, Notifier, Unit.State, Unit.Link, Pending, Unit.Time, Options, NullLogger<ShellRequestRouter>.Instance);
     }
 
@@ -90,7 +132,11 @@ internal sealed class PipeKit : IAsyncDisposable
 
     public RecordingClientActions Actions { get; } = new();
 
-    public ProvisionalForegroundTracker Foreground { get; } = new();
+    public RecordingLaunchService Launch { get; } = new();
+
+    public RecordingAppCloseService Close { get; } = new();
+
+    public RecordingForegroundTracker Foreground { get; } = new();
 
     public PendingMessageStore Pending { get; }
 

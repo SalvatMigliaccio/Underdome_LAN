@@ -146,3 +146,26 @@ Su `closeWindows(OperationId, ProcessIds)`: `EnumWindows`; per ogni finestra di 
 ## 11. Stato
 
 `approvato` (2026-12-15). L'utente ha approvato in blocco tutte le proposte consigliate delle domande aperte Q61–Q77.
+
+`implementato` (2026-12-15, `windows-agent-engineer`). `dotnet build Underdome.sln -c Debug`: 0 avvisi, 0 errori; `dotnet test Underdome.sln`: Shell 126 (nuovi), Domain 731, Agent 243, Agent.IntegrationTests 18, Server 1260, tutti verdi (test della shell ripetuti 4 volte senza instabilità).
+
+Dove sono i criteri di accettazione (percorsi sotto `src/Underdome.Shell/`):
+1. AG-06, AG-11, SC-01 – `MainWindow.xaml` (`WindowStyle=None`, `Maximized`, `Topmost=False`, `ShowInTaskbar=False`), nessun manifest (`asInvoker`); `App.xaml.cs` mutex `Local\Underdome.Shell` (seconda istanza → codice 0). Test: `ShellArchitectureTests.ShellSources_NeverSetTopmost`, `ShellProject_ManifestAbsentOrAsInvoker`.
+2. AG-08 – `MainWindow.OnClosing` (annullato salvo `AllowClose`, impostato da `App.OnSessionEnding` o da un'uscita voluta), `OnProcessFailed` (`BrowserProcessExited` → codice 1; `RenderProcessExited` → una ricarica, poi codice 1). Verifica manuale.
+3. SC-11, SC-12 – `Hosting/NavigationPolicy.cs`, `Hosting/ShellWebViewSettings.cs`, `Hosting/WebViewConfigurator.cs` (Evergreen, estensioni spente, nomi virtuali `Deny`/`DenyCors`, `NavigationStarting`/`FrameNavigationStarting` annullati fuori elenco, `NewWindowRequested` gestito, `DownloadStarting` annullato, permessi negati). Test: `NavigationPolicyTests`, `WebViewSettingsTests`.
+4. SC-01 – `Pipes/PipeServerVerifier.cs`, `Pipes/AgentPipeClient.cs` (verifica prima di ogni messaggio, poi `shellHello`), `Pipes/PipeFraming.cs`. Test: `PipeServerVerifierTests`, `PipeFramingTests` (fixture d'oro), `AgentPipeClientTests` (pipe vera, server finto).
+5. AG-07, SC-01 – `Bridge/WebBridge.cs`. Test: `WebBridgeTests`.
+6. AG-04, FE-04, NF-03 – `Foreground/ForegroundWatcher.cs` (solo cambi, `DispatcherTimer` di `Shell:Foreground:PollMilliseconds`), sospensione in `MainWindow.OnForegroundChanged`/`ResumeWebView` (`Visibility=Collapsed` + `TrySuspendAsync`, `Activated` → `Resume`). Test: `ForegroundWatcherTests`.
+7. AG-10, AG-11 – `Foreground/WindowCloser.cs`, `Interop/User32.RequestClose` unico chiamante di `PostMessageW` con `WM_CLOSE`. Test: `WindowCloserTests`, `WebBridgeTests.OnAgentMessage_CloseWindows_…`, `ShellArchitectureTests.PostMessage_IsPrivate_AndCalledOnlyByRequestCloseWithWmClose`.
+8. AG-11..13 – `Interop/` (unico namespace con import), elenco chiuso `tests/Underdome.Shell.Tests/NativeApiAllowlist.cs`. Test: `ShellArchitectureTests` (elenco, namespace, API vietate, nessuna chiamata a `Process.MainModule`/`Modules`, nessun `RegisterHotKey`/hook/`SendInput` nei sorgenti, `OpenProcess` privato con solo `PROCESS_QUERY_LIMITED_INFORMATION`).
+9. NF-09, NF-10 – `Configuration/ShellOptions.cs`, `ShellOptionsValidator.cs`, `appsettings.json`, `appsettings.Development.json`; testi in `Properties/Resources.resx` (`StatusLoading`, `StatusUnavailable`). Test: `ShellOptionsValidatorTests`, `ShellArchitectureTests.ShellCode_HasNoHardCodedHostsOrInstallPaths`.
+
+Scostamenti dal testo del piano (stesso comportamento atteso):
+- **Sessione del server della pipe**: da utente standard `ProcessIdToSessionId` su un servizio SYSTEM fallisce con accesso negato (verificato su questo PC, errore 5 su `services`, `lsass`, `svchost`). Se fallisce, la sessione si legge da `Process.SessionId` (elenco processi del sistema, nessun handle sul processo). Il percorso dell'immagine di un servizio SYSTEM di norma non è leggibile da utente standard: vale "accettato se illeggibile" del par. 5.4.
+- **Stretta di mano**: l'agente (041) non manda un `result` per un `shellHello` accettato, ma lo stato; lo manda solo per rifiutarlo. La shell aspetta il primo messaggio (5 s): un `result` con l'id dell'hello = rifiuto (nuovo tentativo 20 volte più lento), altrimenti collegata.
+- **Riconnessione**: la shell chiede `getSnapshot` per conto del frontend (risposta inoltrata); non inventa un `connectivityChanged`, perché l'agente manda quello vero appena collegato (e il frontend 043 su quel messaggio chiede già una nuova fotografia).
+- **Messaggi con WebView2 sospeso**: mentre è sospeso la shell non chiama `PostWebMessageAsJson` (un `sessionTick` al secondo lo risveglierebbe): i messaggi si tengono da parte (massimo 256, dei `sessionTick` solo l'ultimo) e si consegnano alla ripresa.
+- `NamedPipeClientStream` aperto con `TokenImpersonationLevel.Identification`: l'agente non può agire a nome del cliente.
+- In `Development` `Shell:AgentExecutablePath` può essere vuoto (verifica del percorso saltata); fuori è obbligatorio.
+
+File toccati: `src/Underdome.Shell/` (`App.xaml`, `App.xaml.cs`, `MainWindow.xaml`, `MainWindow.xaml.cs`, `Underdome.Shell.csproj`, `README.md`, `appsettings.json`, `appsettings.Development.json`, `Properties/Resources.resx`, `Configuration/`, `Hosting/`, `Pipes/`, `Bridge/`, `Foreground/`, `Interop/`), `tests/Underdome.Shell.Tests/` (nuovo), `Directory.Packages.props` (`Microsoft.Extensions.Hosting`, `Microsoft.Extensions.Logging.EventLog`, `Microsoft.Web.WebView2` 1.0.4402.50), `Underdome.sln`.

@@ -163,6 +163,8 @@ internal sealed class ShellNotifier : IShellNotifier, IHostedService
         ConnectivityChanged => ShellMessageTypes.ConnectivityChanged,
         CatalogChangedNotification => ShellMessageTypes.CatalogChanged,
         SessionTickNotification => ShellMessageTypes.SessionTick,
+        LaunchProgress => ShellMessageTypes.LaunchProgress,
+        ForegroundChanged => ShellMessageTypes.ForegroundChanged,
         _ => message.GetType().Name,
     };
 

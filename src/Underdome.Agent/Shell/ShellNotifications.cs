@@ -29,6 +29,9 @@ internal interface IShellNotifier
 
     /// <summary>Chiede di ricalcolare e inviare tempo e importo stimati (piano 041).</summary>
     void SessionTickRequested();
+
+    /// <summary>Notifica generica (avanzamento dell'avvio, primo piano: piano 044); falso se nessuna shell è collegata.</summary>
+    bool Send(ShellMessage message);
 }
 
 /// <summary>

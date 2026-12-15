@@ -16,4 +16,12 @@
     <value>Underdome</value>
     <comment>Titolo della finestra della shell (NF-10).</comment>
   </data>
+  <data name="StatusLoading" xml:space="preserve">
+    <value>Collegamento alla postazione in corso…</value>
+    <comment>Testo mostrato dalla shell finché l'interfaccia non è caricata (piano 042, NF-10).</comment>
+  </data>
+  <data name="StatusUnavailable" xml:space="preserve">
+    <value>Interfaccia non disponibile. Chiama il gestore.</value>
+    <comment>Testo mostrato se WebView2 o i file dell'interfaccia mancano (piano 042, NF-10).</comment>
+  </data>
 </root>

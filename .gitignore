@@ -54,5 +54,8 @@ secrets/
 # File temporanei delle corse di build.ps1, test.ps1 e ci.ps1 (piano 004, Use-RepoTempDirectory)
 .tmp/
 
+# Pacchetto della postazione prodotto da scripts/publish-station.ps1 (piano 046)
+artifacts/
+
 # Deve restare in fondo: i file *.example vincono sulle regole precedenti
 !*.example

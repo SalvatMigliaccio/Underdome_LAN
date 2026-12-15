@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -83,7 +84,7 @@ internal sealed class ShellOptionsValidator : IValidateOptions<ShellOptions>
     {
         if (string.IsNullOrWhiteSpace(host) || Uri.CheckHostName(host) != UriHostNameType.Dns || !host.Contains('.', StringComparison.Ordinal))
         {
-            failures.Add($"{key} deve essere un nome DNS (es. app.underdome.example).");
+            failures.Add($"{key} deve essere un nome DNS con almeno un punto.");
         }
     }
 }
