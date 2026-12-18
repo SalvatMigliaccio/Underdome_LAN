@@ -10,6 +10,7 @@ using Underdome.Agent.Configuration;
 using Underdome.Agent.Connection;
 using Underdome.Agent.Hosting;
 using Underdome.Agent.Identity;
+using Underdome.Agent.Storage;
 using Underdome.Contracts.Agents;
 
 namespace Underdome.Agent.Catalog;
@@ -21,8 +22,14 @@ internal interface IMediaCache
     /// <summary>Cartella delle immagini (<c>&lt;CacheDirectory&gt;\media</c>).</summary>
     string MediaDirectory { get; }
 
-    /// <summary>Crea la cartella con la sua ACL e rilegge i file presenti.</summary>
+    /// <summary>
+    /// Crea o verifica la cartella con la sua ACL e rilegge i file presenti. In <c>Wts</c> una cartella non sicura (piano 052,
+    /// Q89) rende la cache non disponibile: nessuna scrittura, nessuna cancellazione, nessuno scaricamento.
+    /// </summary>
     void PrepareDirectory();
+
+    /// <summary>Falso se <c>Cache</c> o <c>media</c> non sono sicure (piano 052): nessuna immagine.</summary>
+    bool IsAvailable { get; }
 
     /// <summary>Scarica dal server le immagini referenziate che mancano, verificandole. Errori registrati, mai eccezioni (salvo annullamento).</summary>
     Task DownloadMissingAsync(IReadOnlyCollection<string> referencedSha256, CancellationToken cancellationToken);
@@ -36,7 +43,8 @@ internal interface IMediaCache
 
 /// <summary>
 /// ACL della cartella delle immagini in modalità <c>Wts</c> (piano 039, par. 5.2): senza ereditarietà, SYSTEM e Administrators
-/// controllo completo, il cliente sola lettura (la shell le mostra). API gestite, nessun P/Invoke.
+/// controllo completo, il cliente sola lettura (la shell le mostra). API gestite, nessun P/Invoke. La cartella si crea o si
+/// riapplica solo tramite <see cref="ProtectedDirectories"/> dopo le verifiche di tipo e proprietario (piano 052).
 /// </summary>
 // Req: SC-01, FE-11
 internal static class MediaFolderAcl
@@ -63,21 +71,6 @@ internal static class MediaFolderAcl
 
         return security;
     }
-
-    /// <summary>Crea la cartella già ristretta oppure riapplica l'ACL a una cartella esistente.</summary>
-    public static void Apply(string path, SecurityIdentifier? clientSid)
-    {
-        var directory = new DirectoryInfo(path);
-        var security = Build(clientSid);
-        if (directory.Exists)
-        {
-            directory.SetAccessControl(security);
-        }
-        else
-        {
-            directory.Create(security);
-        }
-    }
 }
 
 /// <inheritdoc cref="IMediaCache"/>
@@ -90,15 +83,22 @@ internal sealed partial class MediaCache : IMediaCache
     private readonly IAgentHttpClient _http;
     private readonly IClientAccountResolver _accounts;
     private readonly IAlertReporter _alerts;
+    private readonly ProtectedDirectories _directories;
+    private readonly IFileSystemSecurity _fileSystem;
     private readonly AgentOptions _options;
     private readonly ILogger<MediaCache> _logger;
     private readonly Lock _lock = new();
+    private readonly HashSet<string> _skipped = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, string> _files = new(StringComparer.Ordinal);
+    private volatile bool _available = true;
+    private bool _unsafeReported;
 
     public MediaCache(
         IAgentHttpClient http,
         IClientAccountResolver accounts,
         IAlertReporter alerts,
+        ProtectedDirectories directories,
+        IFileSystemSecurity fileSystem,
         IOptions<AgentOptions> options,
         ILogger<MediaCache> logger)
     {
@@ -106,12 +106,16 @@ internal sealed partial class MediaCache : IMediaCache
         _http = http;
         _accounts = accounts;
         _alerts = alerts;
+        _directories = directories;
+        _fileSystem = fileSystem;
         _options = options.Value;
         _logger = logger;
         MediaDirectory = Path.Combine(_options.ExpandedCacheDirectory, "media");
     }
 
     public string MediaDirectory { get; }
+
+    public bool IsAvailable => _available;
 
     /// <summary>Vero per un SHA-256 in esadecimale minuscolo (64 cifre), l'unica forma che diventa un URL o un nome di file.</summary>
     public static bool IsValidSha256(string? value) => value is not null && Sha256Pattern().IsMatch(value);
@@ -144,8 +148,12 @@ internal sealed partial class MediaCache : IMediaCache
                 _alerts.Report(AgentAlertType.AgentError, "client-user-missing", "Utente cliente non trovato: le immagini del catalogo non sono leggibili dalla shell.");
             }
 
-            Directory.CreateDirectory(_options.ExpandedCacheDirectory);
-            MediaFolderAcl.Apply(MediaDirectory, clientSid);
+            if (!_directories.PrepareCacheDirectories(clientSid))
+            {
+                // Q89: cartella manomessa, non si tocca. La postazione funziona senza copertine.
+                MarkUnavailable();
+                return;
+            }
         }
         else
         {
@@ -158,6 +166,11 @@ internal sealed partial class MediaCache : IMediaCache
     public async Task DownloadMissingAsync(IReadOnlyCollection<string> referencedSha256, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(referencedSha256);
+        if (!_available)
+        {
+            return;
+        }
+
         foreach (var sha in referencedSha256.Distinct(StringComparer.Ordinal))
         {
             if (!IsValidSha256(sha))
@@ -188,7 +201,7 @@ internal sealed partial class MediaCache : IMediaCache
     {
         ArgumentNullException.ThrowIfNull(referencedSha256);
         var keep = new HashSet<string>(referencedSha256, StringComparer.Ordinal);
-        if (!Directory.Exists(MediaDirectory))
+        if (!_available || !Directory.Exists(MediaDirectory))
         {
             return;
         }
@@ -196,6 +209,13 @@ internal sealed partial class MediaCache : IMediaCache
         foreach (var path in Directory.EnumerateFileSystemEntries(MediaDirectory))
         {
             var name = Path.GetFileName(path);
+            if (!IsRegularFile(path))
+            {
+                // Piano 052: cartelle, junction e symlink non si cancellano ne' si attraversano.
+                Skipped(name);
+                continue;
+            }
+
             var sha = ShaOf(name);
             if (sha is not null && keep.Contains(sha))
             {
@@ -204,14 +224,7 @@ internal sealed partial class MediaCache : IMediaCache
 
             try
             {
-                if (Directory.Exists(path))
-                {
-                    Directory.Delete(path, recursive: true);
-                }
-                else
-                {
-                    File.Delete(path);
-                }
+                File.Delete(path);
 
                 AgentLog.MediaDeleted(_logger, name);
             }
@@ -226,7 +239,7 @@ internal sealed partial class MediaCache : IMediaCache
 
     public string? TryGetFileName(string? sha256)
     {
-        if (!IsValidSha256(sha256))
+        if (!_available || !IsValidSha256(sha256))
         {
             return null;
         }
@@ -294,6 +307,16 @@ internal sealed partial class MediaCache : IMediaCache
         var fileName = sha + extension;
         var target = Path.Combine(MediaDirectory, fileName);
         var temp = target + TempSuffix;
+        foreach (var path in new[] { target, temp })
+        {
+            if (_fileSystem.Exists(path) && _fileSystem.IsReparsePoint(path))
+            {
+                // Piano 052: mai una scrittura attraverso un collegamento.
+                Skipped(Path.GetFileName(path));
+                return;
+            }
+        }
+
         await File.WriteAllBytesAsync(temp, data, cancellationToken).ConfigureAwait(false);
         File.Move(temp, target, overwrite: true);
         lock (_lock)
@@ -326,6 +349,39 @@ internal sealed partial class MediaCache : IMediaCache
         }
     }
 
+    /// <summary>File regolare: non cartella e non reparse point (attributi letti senza seguire i collegamenti).</summary>
+    private bool IsRegularFile(string path) => !_fileSystem.IsDirectory(path) && !_fileSystem.IsReparsePoint(path);
+
+    /// <summary>Log <c>MediaEntrySkipped</c> al piu' una volta per nome per avvio.</summary>
+    private void Skipped(string name)
+    {
+        bool first;
+        lock (_lock)
+        {
+            first = _skipped.Add(name);
+        }
+
+        if (first)
+        {
+            AgentLog.MediaEntrySkipped(_logger, name);
+        }
+    }
+
+    private void MarkUnavailable()
+    {
+        _available = false;
+        lock (_lock)
+        {
+            _files = new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        if (!_unsafeReported)
+        {
+            _unsafeReported = true;
+            _alerts.Report(AgentAlertType.AgentError, "unsafe-cache-directory", "Cartella della cache non sicura: immagini del catalogo non disponibili.");
+        }
+    }
+
     private void Rescan()
     {
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -334,6 +390,13 @@ internal sealed partial class MediaCache : IMediaCache
             foreach (var path in Directory.EnumerateFiles(MediaDirectory))
             {
                 var name = Path.GetFileName(path);
+                if (_fileSystem.IsReparsePoint(path))
+                {
+                    // Piano 052: un collegamento non e' un'immagine valida; non si cancella.
+                    Skipped(name);
+                    continue;
+                }
+
                 if (ShaOf(name) is { } sha)
                 {
                     files[sha] = name;

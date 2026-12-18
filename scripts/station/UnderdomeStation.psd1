@@ -33,6 +33,17 @@
     EventLogName      = 'Application'
     EventSources      = @('Underdome.Agent', 'Underdome.Shell')
 
+    # Radice dei dati dell'agente (-DataRoot, padre di Agent:DataDirectory; piani 052 e 053, SC-01, SC-07).
+    # Stessa ACL di ProtectedDirectories.TraversableAcl nell'agente: protetta, FullControlSids controllo completo
+    # ereditato da file e sottocartelle, utente cliente ReadAndExecute solo sulla cartella. Solo SID, mai nomi localizzati.
+    DataRoot          = @{
+        FullControlSids  = @('S-1-5-18', 'S-1-5-32-544')
+        # Proprietari ammessi di una radice (o sottocartella) già esistente: SYSTEM o Administrators.
+        TrustedOwnerSids = @('S-1-5-18', 'S-1-5-32-544')
+        # Sottocartella delle immagini dentro Agent:CacheDirectory (nome fisso nell'agente, piano 039).
+        MediaFolder      = 'media'
+    }
+
     # Chiave del WebView2 Runtime Evergreen installato per la macchina (Q75).
     WebView2ClientKeys = @(
         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'

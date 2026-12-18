@@ -159,6 +159,34 @@ public sealed partial class ShellArchitectureTests
         Assert.Empty(violations);
     }
 
+    [Fact]
+    [Trait("Req", "SC-01")]
+    [Trait("Req", "NF-09")]
+    public void ShellAssembly_NeverExpandsEnvironmentVariables()
+    {
+        // Piano 051, par. 5.3, criterio 8: i percorsi si espandono solo con l'elenco chiuso delle cartelle note.
+        var expand = typeof(Environment).GetMethod(nameof(Environment.ExpandEnvironmentVariables), [typeof(string)])!;
+        Assert.Empty(Callers(expand));
+        Assert.DoesNotContain(
+            RepoPaths.ShellSourceFiles(".cs"),
+            f => File.ReadAllText(f).Contains("ExpandEnvironmentVariables", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Req", "SC-01")]
+    public void ShellRuntimeConfig_StartupHooksDisabled()
+    {
+        // Piano 051, par. 5.2, criterio 7: DOTNET_STARTUP_HOOKS ignorato dal runtime della shell.
+        var path = Path.Combine(Path.GetDirectoryName(ShellAssembly.Location)!, "Underdome.Shell.runtimeconfig.json");
+        Assert.True(File.Exists(path), path);
+        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        var value = document.RootElement.GetProperty("runtimeOptions").GetProperty("configProperties").GetProperty("System.StartupHookProvider.IsSupported");
+        Assert.False(value.GetBoolean());
+
+        var csproj = File.ReadAllText(Path.Combine(RepoPaths.ShellSources, "Underdome.Shell.csproj"));
+        Assert.Contains("<StartupHookSupport>false</StartupHookSupport>", csproj, StringComparison.Ordinal);
+    }
+
     [GeneratedRegex("Topmost\\s*=\\s*\"?\\s*true", RegexOptions.IgnoreCase)]
     private static partial Regex TopmostTrue();
 

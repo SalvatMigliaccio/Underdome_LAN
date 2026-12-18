@@ -110,6 +110,10 @@ public static class AuditActions
     /// <summary>Avvio della pulizia dichiarato dall'agente (piano 013, AG-04, CV-02).</summary>
     public const string CleanupStarted = "CleanupStarted";
 
+    /// <summary>"Riprova pulizia" gia' scaduto collegato a un <c>CleanupStarted</c> arrivato con la postazione Bloccata
+    /// (piano 050, par. 5.3, Q86 = A): il comando resta <c>Expired</c>, la transizione si applica comunque.</summary>
+    public const string RetryCleanupReconciled = "RetryCleanupReconciled";
+
     /// <summary>Buco temporale di sessione segnalato dall'agente (piano 013, TR-06).</summary>
     public const string SessionGapDetected = "SessionGapDetected";
 

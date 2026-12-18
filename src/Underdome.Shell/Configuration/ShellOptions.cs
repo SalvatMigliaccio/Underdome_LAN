@@ -2,7 +2,8 @@ namespace Underdome.Shell.Configuration;
 
 /// <summary>
 /// Configurazione della shell (sezione <c>Shell</c> di <c>appsettings.json</c>; piano 042, par. 5.1). Percorsi, nomi e
-/// intervalli stanno solo qui (NF-09). I percorsi possono contenere variabili d'ambiente, espanse all'uso.
+/// intervalli stanno solo qui (NF-09). I percorsi possono contenere solo i segnaposti delle cartelle note ammessi da
+/// <see cref="ShellPathExpander"/> (piano 051, par. 5.3), mai variabili d'ambiente.
 /// </summary>
 // Req: NF-09
 public sealed class ShellOptions
@@ -47,8 +48,7 @@ public sealed class ShellOptions
     /// <summary>Pagina iniziale del frontend da file locali.</summary>
     public string StartPageUrl => $"https://{AppHost}/index.html";
 
-    private static string Expand(string value) =>
-        string.IsNullOrWhiteSpace(value) ? string.Empty : Environment.ExpandEnvironmentVariables(value.Trim());
+    private static string Expand(string value) => ShellPathExpander.System.ExpandOrEmpty(value);
 }
 
 /// <summary>Collegamento alla pipe dell'agente.</summary>

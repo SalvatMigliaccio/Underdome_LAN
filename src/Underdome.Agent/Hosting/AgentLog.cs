@@ -60,6 +60,14 @@ internal static partial class AgentLog
         Message = "Agente avviato: modalita' {Mode}, ambiente {Environment}, versione {Version}.")]
     public static partial void AgentStarting(ILogger logger, AgentSessionMode mode, string environment, string version);
 
+    [LoggerMessage(EventId = 1013, EventName = "DataDirectoryUnsafe", Level = LogLevel.Critical,
+        Message = "La cartella {Path} non e' sicura ({Reason}): nessuna modifica. L'agente non parte (codice 3).")]
+    public static partial void DataDirectoryUnsafe(ILogger logger, string path, string reason);
+
+    [LoggerMessage(EventId = 1014, EventName = "CacheDirectoryUnsafe", Level = LogLevel.Error,
+        Message = "La cartella della cache {Path} non e' sicura ({Reason}): nessuna modifica, immagini del catalogo non disponibili.")]
+    public static partial void CacheDirectoryUnsafe(ILogger logger, string path, string reason);
+
     // 1100-1199: registrazione (piano 036, par. 5.5).
     [LoggerMessage(EventId = 1101, EventName = "EnrollSucceeded", Level = LogLevel.Information,
         Message = "Postazione {StationNumber} registrata presso {Server} (MAC {MacAddress}).")]
@@ -238,6 +246,10 @@ internal static partial class AgentLog
         Message = "Agent:Cleanup:PartialCleanupAcknowledged = true: la pulizia porta a Pronta senza i passi di M6 (profilo, launcher). Ammesso solo sul PC di sviluppo o sul PC pilota con account di prova (Q69).")]
     public static partial void PartialCleanupAcknowledged(ILogger logger);
 
+    [LoggerMessage(EventId = 1609, EventName = "RetryCleanupRealigned", Level = LogLevel.Warning,
+        Message = "Riprova pulizia {CommandId} con stato locale {State}: per il server la postazione e' Bloccata, allineamento a Pulizia e nuova pulizia.")]
+    public static partial void RetryCleanupRealigned(ILogger logger, Guid commandId, StationState state);
+
     // 1650-1699: azioni del cliente (piano 038).
     [LoggerMessage(EventId = 1651, EventName = "ClientActionAccepted", Level = LogLevel.Information,
         Message = "Azione del cliente {Action} accettata.")]
@@ -329,6 +341,10 @@ internal static partial class AgentLog
     [LoggerMessage(EventId = 1816, EventName = "ClientUserMissing", Level = LogLevel.Warning,
         Message = "Utente cliente {UserName} non trovato: la cartella delle immagini resta senza il permesso di lettura del cliente.")]
     public static partial void ClientUserMissing(ILogger logger, string userName);
+
+    [LoggerMessage(EventId = 1817, EventName = "MediaEntrySkipped", Level = LogLevel.Warning,
+        Message = "Elemento della cache delle immagini {Name} ignorato: non e' un file regolare (cartella o collegamento), non si cancella ne' si segue.")]
+    public static partial void MediaEntrySkipped(ILogger logger, string name);
 
     [LoggerMessage(EventId = 1821, EventName = "InstalledNotVerifiable", Level = LogLevel.Debug,
         Message = "Voce {CatalogItemId}: solo nomi di file, installata = {IsInstalled} in base al launcher (non verificabile).")]

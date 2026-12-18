@@ -5,10 +5,12 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 using Underdome.Contracts.Agents;
+using Underdome.Domain.Stations;
 using Underdome.Server.Agents.Ingestion;
 using Underdome.Server.Catalog;
 using Underdome.Server.Catalog.Remote;
 using Underdome.Server.Panel.Auth;
+using Underdome.Server.Persistence;
 
 namespace Underdome.Server.Agents;
 
@@ -63,13 +65,7 @@ public static class AgentsServiceCollectionExtensions
                 // Piano 048, par. 5.8: l'importazione da indirizzo risponde con il corpo { error, code } del pannello.
                 if (string.Equals(GetRateLimitPolicy(context.HttpContext), CatalogEndpoints.RemoteFetchRateLimitPolicy, StringComparison.Ordinal))
                 {
-                    return new ValueTask(context.HttpContext.Response.WriteAsJsonAsync(
-                        new
-                        {
-                            error = RemoteFetchErrors.Message(RemoteFetchError.RateLimited),
-                            code = RemoteFetchErrors.Code(RemoteFetchError.RateLimited),
-                        },
-                        cancellationToken));
+                    return OnRemoteFetchRejectedAsync(context, cancellationToken);
                 }
 
                 return ValueTask.CompletedTask;
@@ -209,6 +205,66 @@ public static class AgentsServiceCollectionExtensions
         services.AddScoped<IAgentEventIngestionService, AgentEventIngestionService>();
         services.AddScoped<IAgentAlertIngestionService, AgentAlertIngestionService>();
         return services;
+    }
+
+    /// <summary>Rifiuto 429 dell'importazione da indirizzo: voce <c>MediaFetchFailed</c> al massimo una volta per operatore
+    /// per finestra del limitatore (piano 050, par. 5.1, Q84 = A), poi il corpo <c>{ error, code }</c>. Il corpo della
+    /// richiesta non si legge: nessun indirizzo, host o query nel registro. Un errore del registro non cambia la risposta.</summary>
+    // Req: NF-06, PN-14, D-35
+    private static async ValueTask OnRemoteFetchRejectedAsync(OnRejectedContext context, CancellationToken cancellationToken)
+    {
+        var http = context.HttpContext;
+        var services = http.RequestServices;
+        var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(CatalogEndpoints).FullName!);
+        var limit = services.GetRequiredService<IOptionsMonitor<RemoteFetchOptions>>().CurrentValue.RateLimit;
+        int? retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+            : null;
+
+        try
+        {
+            if (!PanelAuthentication.TryGetOperatorId(http.User, out var operatorId))
+            {
+                CatalogLog.RemoteFetchRateLimitNoOperator(logger);
+            }
+            else
+            {
+                var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
+                var audit = services.GetRequiredService<IRemoteFetchRateLimitAudit>();
+                if (audit.TryReserve(operatorId, now, TimeSpan.FromSeconds(limit.WindowSeconds)))
+                {
+                    await services.GetRequiredService<IAuditWriter>().WriteAsync(
+                        Actor.Operator(operatorId),
+                        AuditActions.MediaFetchFailed,
+                        "RemoteMedia",
+                        "(rate-limited)",
+                        new
+                        {
+                            code = RemoteFetchErrors.Code(RemoteFetchError.RateLimited),
+                            permitLimit = limit.PermitLimit,
+                            windowSeconds = limit.WindowSeconds,
+                            retryAfterSeconds,
+                        },
+                        cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    CatalogLog.RemoteFetchRateLimitAuditSuppressed(logger, operatorId);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            CatalogLog.RemoteFetchRateLimitAuditFailed(logger, ex);
+        }
+
+        await http.Response.WriteAsJsonAsync(
+            new
+            {
+                error = RemoteFetchErrors.Message(RemoteFetchError.RateLimited),
+                code = RemoteFetchErrors.Code(RemoteFetchError.RateLimited),
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     private static string? GetRateLimitPolicy(HttpContext http)

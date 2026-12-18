@@ -112,10 +112,29 @@ internal sealed class StationCommandHandler : ICommandHandler
 
             case CommandType.RetryCleanup:
                 // D-22: da Bloccata si esce solo dal pannello.
-                return current.State == StationState.Blocked
-                    ? await ApplyAsync(command, StationTrigger.RetryCleanup, ActorType.Operator, null, succeeded, StartCleanup, cancellationToken)
-                        .ConfigureAwait(false)
-                    : NotAllowed(command, current.State);
+                if (current.State == StationState.Blocked)
+                {
+                    return await ApplyAsync(command, StationTrigger.RetryCleanup, ActorType.Operator, null, succeeded, StartCleanup, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
+                // Piano 052, par. 5.4: il server emette RetryCleanup solo da Bloccata. Se qui la postazione e' Pronta (o con una
+                // richiesta di accesso) senza sessione ne' pulizia in corso, ci si allinea a Pulizia e si ripete una pulizia vera:
+                // il server esce da Bloccata solo con i suoi eventi (SC-10).
+                if (current.State is StationState.Ready or StationState.AccessRequested && current.OpenSessionId is null && !current.CleanupPending)
+                {
+                    await _state.AlignAsync(
+                        StationTrigger.RetryCleanup,
+                        ActorType.Operator,
+                        StationState.Cleaning,
+                        s => s with { AccessRequestStatus = LocalAccessRequestStatus.None },
+                        succeeded,
+                        cancellationToken).ConfigureAwait(false);
+                    AgentLog.RetryCleanupRealigned(_logger, command.CommandId, current.State);
+                    return CommandHandlerResult.Succeeded(StartCleanup);
+                }
+
+                return NotAllowed(command, current.State);
 
             default:
                 return CommandHandlerResult.Rejected(CommandErrorCodes.NotSupported);

@@ -157,8 +157,10 @@ public sealed partial class MainWindow : Window, IFrontendPort, IDisposable
         _foregroundTimer.Start();
         try
         {
-            var environment = await WebViewConfigurator.CreateEnvironmentAsync(_options, _settings).ConfigureAwait(true);
+            var environment = await WebViewConfigurator.CreateEnvironmentAsync(_options, _settings, _logger).ConfigureAwait(true);
             await WebView.EnsureCoreWebView2Async(environment).ConfigureAwait(true);
+            // Piano 051, par. 5.4: nessun file trascinato dall'esterno (proprieta' del controllo WPF, applicata al controller).
+            WebView.AllowExternalDrop = _settings.AllowExternalDrop;
             _core = WebView.CoreWebView2;
             WebViewConfigurator.Configure(_core, _options, _settings, _policy);
             _core.NavigationStarting += (_, args) =>

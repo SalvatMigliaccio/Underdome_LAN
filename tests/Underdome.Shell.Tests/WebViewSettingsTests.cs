@@ -25,5 +25,7 @@ public sealed class WebViewSettingsTests
         Assert.False(s.IsSwipeNavigationEnabled);
         Assert.True(s.IsWebMessageEnabled);
         Assert.False(s.AreBrowserExtensionsEnabled);
+        // Piano 051, criterio 10: nessun file trascinato dall'esterno, in entrambe le build.
+        Assert.False(s.AllowExternalDrop);
     }
 }

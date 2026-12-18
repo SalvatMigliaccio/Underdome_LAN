@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Text;
 using Underdome.Agent.Interop;
 using Underdome.Agent.Session;
@@ -45,14 +46,37 @@ internal interface IUserProcessLauncher
     Task<LaunchedProcess> StartAsync(ClientSession session, string executablePath, string? arguments, string? workingDirectory, CancellationToken cancellationToken);
 }
 
-/// <summary><c>Wts</c>: token dell'utente della sessione, desktop <c>winsta0\default</c>, ambiente dell'utente (mai il token di SYSTEM).</summary>
+/// <summary>Avvio nativo nella sessione del cliente (<see cref="NativeSessions.StartProcessAsSessionUser"/>); sostituibile nei test.</summary>
+internal delegate int SessionProcessStarter(
+    int sessionId,
+    string executablePath,
+    string commandLine,
+    string workingDirectory,
+    Func<IReadOnlyList<KeyValuePair<string, string>>, IReadOnlyList<KeyValuePair<string, string>>> environmentFilter);
+
+/// <summary>
+/// <c>Wts</c>: token dell'utente della sessione, desktop <c>winsta0\default</c>, ambiente dell'utente (mai il token di SYSTEM)
+/// filtrato da <see cref="ChildEnvironment"/> per <b>tutti</b> i processi avviati, shell e voci del catalogo (piano 051, Q87).
+/// </summary>
+// Req: SC-01, SC-03, SC-12
 internal sealed class WtsUserProcessLauncher : IUserProcessLauncher
 {
     private readonly TimeProvider _time;
+    private readonly TrustedEnvironment _trusted;
+    private readonly SessionProcessStarter _start;
 
-    public WtsUserProcessLauncher(TimeProvider time)
+    public WtsUserProcessLauncher(TimeProvider time, TrustedEnvironment trusted)
+        : this(time, trusted, NativeSessions.StartProcessAsSessionUser)
     {
+    }
+
+    internal WtsUserProcessLauncher(TimeProvider time, TrustedEnvironment trusted, SessionProcessStarter start)
+    {
+        ArgumentNullException.ThrowIfNull(trusted);
+        ArgumentNullException.ThrowIfNull(start);
         _time = time;
+        _trusted = trusted;
+        _start = start;
     }
 
     public Task<LaunchedProcess> StartAsync(ClientSession session, string executablePath, string? arguments, string? workingDirectory, CancellationToken cancellationToken)
@@ -61,12 +85,17 @@ internal sealed class WtsUserProcessLauncher : IUserProcessLauncher
         var directory = WorkingDirectoryFor(executablePath, workingDirectory);
         try
         {
-            var pid = NativeSessions.StartProcessAsSessionUser(session.SessionId, executablePath, CommandLine.Build(executablePath, arguments), directory);
+            var pid = _start(session.SessionId, executablePath, CommandLine.Build(executablePath, arguments), directory, _trusted.Sanitize);
             return Task.FromResult(new LaunchedProcess(pid, _time.GetUtcNow()));
         }
         catch (Win32Exception ex)
         {
             throw new UserProcessStartException(ex.NativeErrorCode, ex);
+        }
+        catch (InvalidDataException ex)
+        {
+            // Blocco d'ambiente dell'utente non leggibile: avvio fallito, mai l'ambiente non filtrato.
+            throw new UserProcessStartException("Ambiente dell'utente non valido.", ex);
         }
     }
 
@@ -86,12 +115,7 @@ internal sealed class CurrentUserProcessLauncher : IUserProcessLauncher
 
     public Task<LaunchedProcess> StartAsync(ClientSession session, string executablePath, string? arguments, string? workingDirectory, CancellationToken cancellationToken)
     {
-        var info = new ProcessStartInfo(executablePath)
-        {
-            UseShellExecute = false,
-            Arguments = arguments ?? string.Empty,
-            WorkingDirectory = WtsUserProcessLauncher.WorkingDirectoryFor(executablePath, workingDirectory),
-        };
+        var info = CreateStartInfo(executablePath, arguments, workingDirectory);
         try
         {
             using var process = Process.Start(info) ?? throw new UserProcessStartException("Processo non creato.");
@@ -102,6 +126,17 @@ internal sealed class CurrentUserProcessLauncher : IUserProcessLauncher
             throw new UserProcessStartException(ex.NativeErrorCode, ex);
         }
     }
+
+    /// <summary>
+    /// Avvio senza shell con l'ambiente del processo corrente <b>non filtrato</b> (piano 051, criterio 4): serve a
+    /// <c>dev.ps1 -Only Station</c> per passare <c>DOTNET_ENVIRONMENT</c> e <c>Shell__ClientUiDirectory</c> alla shell.
+    /// </summary>
+    internal static ProcessStartInfo CreateStartInfo(string executablePath, string? arguments, string? workingDirectory) => new(executablePath)
+    {
+        UseShellExecute = false,
+        Arguments = arguments ?? string.Empty,
+        WorkingDirectory = WtsUserProcessLauncher.WorkingDirectoryFor(executablePath, workingDirectory),
+    };
 }
 
 /// <summary>

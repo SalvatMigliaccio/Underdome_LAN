@@ -60,7 +60,7 @@ public sealed class AgentOptionsTests
         settings["Agent:Server:Url"] = url;
         settings["Agent:Tls:TrustDevelopmentCertificate"] = trustDev;
         var logs = new FakeLogCollector();
-        var host = AgentTestHost.Build(settings, Environments.Production, logs, runtime: true, s => s.AddSingleton<IAclInspector>(new FakeAclInspector()));
+        var host = AgentTestHost.Build(settings, Environments.Production, logs, runtime: true, s => s.AddSingleton<IAclInspector>(new FakeAclInspector()).AddSingleton<IFileSystemSecurity>(new FakeFileSystemSecurity()));
 
         var code = await AgentHostRunner.RunAsync(host, TestContext.Current.CancellationToken);
 
@@ -82,7 +82,7 @@ public sealed class AgentOptionsTests
         settings["Agent:Server:CaCertificateFile"] = caFile;
         settings["Agent:Server:CaSha256"] = new string('A', 64);
         var logs = new FakeLogCollector();
-        var host = AgentTestHost.Build(settings, Environments.Production, logs, runtime: true, s => s.AddSingleton<IAclInspector>(new FakeAclInspector()));
+        var host = AgentTestHost.Build(settings, Environments.Production, logs, runtime: true, s => s.AddSingleton<IAclInspector>(new FakeAclInspector()).AddSingleton<IFileSystemSecurity>(new FakeFileSystemSecurity()));
 
         var code = await AgentHostRunner.RunAsync(host, TestContext.Current.CancellationToken);
 
@@ -101,7 +101,9 @@ public sealed class AgentOptionsTests
         AclHelpers.GrantUsersRead(dataDirectory);
 
         var logs = new FakeLogCollector();
-        var host = AgentTestHost.Build(AgentTestHost.BaseSettings(temp.Path, "Wts"), Environments.Production, logs, runtime: true);
+        // ACL reale (piano 036); proprietario e tipo delle cartelle dal finto (le cartelle temporanee sono dell'utente del test).
+        var host = AgentTestHost.Build(AgentTestHost.BaseSettings(temp.Path, "Wts"), Environments.Production, logs, runtime: true,
+            s => s.AddSingleton<IFileSystemSecurity>(new FakeFileSystemSecurity()));
 
         var code = await AgentHostRunner.RunAsync(host, TestContext.Current.CancellationToken);
 

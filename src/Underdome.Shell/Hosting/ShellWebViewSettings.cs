@@ -3,7 +3,7 @@ namespace Underdome.Shell.Hosting;
 /// <summary>
 /// Impostazioni di WebView2 della shell (piano 042, par. 5.3), calcolate da una funzione pura e applicate da
 /// <see cref="WebViewConfigurator"/>. Fuori da Development DevTools sempre spenti; menu, tasti del browser, zoom,
-/// salvataggio di password e moduli spenti sempre (SC-12, AG-06).
+/// salvataggio di password e moduli e trascinamento di file spenti sempre (SC-12, AG-06).
 /// </summary>
 // Req: SC-12, AG-06
 internal sealed record ShellWebViewSettings(
@@ -18,7 +18,8 @@ internal sealed record ShellWebViewSettings(
     bool IsGeneralAutofillEnabled,
     bool IsSwipeNavigationEnabled,
     bool IsWebMessageEnabled,
-    bool AreBrowserExtensionsEnabled)
+    bool AreBrowserExtensionsEnabled,
+    bool AllowExternalDrop)
 {
     public static ShellWebViewSettings For(bool isDevelopment) => new(
         AreDevToolsEnabled: isDevelopment,
@@ -32,5 +33,7 @@ internal sealed record ShellWebViewSettings(
         IsGeneralAutofillEnabled: false,
         IsSwipeNavigationEnabled: false,
         IsWebMessageEnabled: true,
-        AreBrowserExtensionsEnabled: false);
+        AreBrowserExtensionsEnabled: false,
+        // Piano 051, par. 5.4: un file trascinato sulla finestra non si apre mai, in nessuna build.
+        AllowExternalDrop: false);
 }

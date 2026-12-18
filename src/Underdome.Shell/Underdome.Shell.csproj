@@ -12,6 +12,8 @@
     <NeutralLanguage>it-IT</NeutralLanguage>
     <!-- Piano 042, par. 5.7-5.8: EnumWindows con callback non gestito e QueryFullProcessImageNameW con buffer. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Piano 051, par. 5.2: nessun hook di avvio .NET (DOTNET_STARTUP_HOOKS ignorato), in ogni build. -->
+    <StartupHookSupport>false</StartupHookSupport>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Underdome.Contracts\Underdome.Contracts.csproj" />

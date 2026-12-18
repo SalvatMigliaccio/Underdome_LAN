@@ -19,13 +19,15 @@ internal sealed class DataDirectories
 
     private readonly AgentOptions _options;
     private readonly IAclInspector _acl;
+    private readonly ProtectedDirectories _protected;
     private readonly ILogger<DataDirectories> _logger;
 
-    public DataDirectories(IOptions<AgentOptions> options, IAclInspector acl, ILogger<DataDirectories> logger)
+    public DataDirectories(IOptions<AgentOptions> options, IAclInspector acl, ProtectedDirectories protectedDirectories, ILogger<DataDirectories> logger)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options.Value;
         _acl = acl;
+        _protected = protectedDirectories;
         _logger = logger;
     }
 
@@ -42,15 +44,16 @@ internal sealed class DataDirectories
     /// <summary>Percorso di <c>agent.settings.json</c> per una cartella dei dati (usato prima che l'host esista).</summary>
     public static string SettingsPathFor(string expandedDataDirectory) => Path.Combine(expandedDataDirectory, SettingsFileName);
 
-    /// <summary>Crea le cartelle e verifica l'ACL; lancia <see cref="AgentStartupException"/> (codice 3) se larga.</summary>
+    /// <summary>
+    /// Crea le cartelle e verifica l'ACL; lancia <see cref="AgentStartupException"/> (codice 3) se larga o se radice o
+    /// <c>Agent</c> non sono sicure (piano 052). In <c>Wts</c> la cartella <c>Cache</c> la prepara <see cref="Catalog.MediaCache"/>.
+    /// </summary>
     public void Prepare()
     {
         if (_options.SessionMode == AgentSessionMode.Wts)
         {
-            if (!Directory.Exists(DataDirectory))
-            {
-                _acl.CreateRestricted(DataDirectory);
-            }
+            // Piano 052: radice e Agent nascono protette, mai collegamenti seguiti, mai padri creati con l'ACL ereditata.
+            _protected.PrepareDataDirectories();
 
             foreach (var path in new[] { DataDirectory, JournalPath, SettingsPath, CaCopyPath })
             {
@@ -64,10 +67,11 @@ internal sealed class DataDirectories
         else
         {
             Directory.CreateDirectory(DataDirectory);
+
+            // Solo sviluppo: nessuna ACL. In Wts Cache e media le prepara MediaCache con ProtectedDirectories (piano 052).
+            Directory.CreateDirectory(CacheDirectory);
         }
 
-        // Qui solo la creazione: l'ACL della cartella delle immagini (SID del cliente in sola lettura) la applica MediaCache (piano 039).
-        Directory.CreateDirectory(CacheDirectory);
         AgentLog.DataDirectoryReady(_logger, DataDirectory, _options.SessionMode);
     }
 }

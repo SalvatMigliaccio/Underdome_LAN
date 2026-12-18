@@ -41,6 +41,7 @@ public static class CatalogServiceCollectionExtensions
         services.AddSingleton<ISocketConnector, SystemSocketConnector>();
         services.AddSingleton<GuardedConnectCallback>();
         services.AddSingleton<RemoteFetchGate>();
+        services.AddSingleton<IRemoteFetchRateLimitAudit, RemoteFetchRateLimitAudit>();
         services.AddScoped<IRemoteMediaImporter, RemoteMediaImporter>();
 
         services.AddHttpClient(RemoteMediaImporter.HttpClientName, client =>

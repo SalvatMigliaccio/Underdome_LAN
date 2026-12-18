@@ -187,6 +187,7 @@ public sealed class EnrollCommandTests : IDisposable
         using var host = AgentTestHost.Build(Settings(), Environments.Production, logs, runtime: false, services =>
         {
             services.AddSingleton<IAclInspector>(new FakeAclInspector());
+            services.AddSingleton<IFileSystemSecurity>(new FakeFileSystemSecurity());
             services.AddSingleton<IElevationCheck>(new FakeElevation(elevated));
             services.AddSingleton<IAgentConsole>(console);
             services.AddSingleton<IMacAddressResolver>(new FixedMacResolver(Mac));

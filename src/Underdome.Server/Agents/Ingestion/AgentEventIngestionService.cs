@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Underdome.Contracts.Agents;
+using Underdome.Contracts.Stations;
 using Underdome.Domain.Sessions;
 using Underdome.Domain.Stations;
 using Underdome.Server.Commands;
@@ -192,6 +193,11 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
                 }
             }
 
+            if (outcome.CommandStatusToNotify is { } commandStatus)
+            {
+                await _panelNotifier.NotifyCommandStatusChangedAsync(commandStatus, cancellationToken).ConfigureAwait(false);
+            }
+
             if (outcome.NotifyStationChanged)
             {
                 await _panelNotifier.NotifyStationChangedAsync(stationId, cancellationToken).ConfigureAwait(false);
@@ -312,7 +318,8 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
                 ResolvedAccessRequest: applyOutcome.ResolvedAccessRequest,
                 ClosedSessionBill: applyOutcome.ClosedSessionBill,
                 RaisedAlerts: stagedAlerts.Count > 0 ? stagedAlerts : null,
-                NotifyStationChanged: notifyStation);
+                NotifyStationChanged: notifyStation,
+                CommandStatusToNotify: applyOutcome.CommandStatusToNotify);
         }
 
         return SingleEventOutcome.Stop(ev.Sequence - 1);
@@ -364,7 +371,8 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
                 await HandleGameStoppedAsync(stationId, stationNumber, enrollmentEpoch, ev, now, skew, clockSkewAlertAlreadyRaised, cancellationToken).ConfigureAwait(false),
             AgentEventType.CloseRequested =>
                 await HandleCloseRequestedAsync(stationId, stationNumber, ev, now, skew, clockSkewAlertAlreadyRaised, cancellationToken).ConfigureAwait(false),
-            AgentEventType.CleanupStarted => HandleCleanupStarted(stationId, stationNumber, ev, now),
+            AgentEventType.CleanupStarted =>
+                await HandleCleanupStartedAsync(station, stationNumber, ev, now, skew, cancellationToken).ConfigureAwait(false),
             AgentEventType.CleanupSucceeded =>
                 await HandleCleanupSucceededAsync(station, ev, cancellationToken).ConfigureAwait(false),
             AgentEventType.CleanupFailed =>
@@ -837,17 +845,20 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
             : EventApplyOutcome.Rejected(EventRejectionReason.TransitionNotAllowed);
     }
 
-    private EventApplyOutcome HandleCleanupStarted(
-        Guid stationId,
+    private async Task<EventApplyOutcome> HandleCleanupStartedAsync(
+        Station station,
         int stationNumber,
         AgentEvent ev,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        TimeSpan skew,
+        CancellationToken cancellationToken)
     {
         if (ev.Payload is not null)
         {
             return EventApplyOutcome.Rejected(EventRejectionReason.Malformed);
         }
 
+        var stationId = station.Id;
         AddAuditEntry(
             now,
             Actor.Agent(stationId),
@@ -863,6 +874,113 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
                 occurredAt = ev.OccurredAt,
             });
 
+        if (station.CurrentState != StationState.Blocked)
+        {
+            return EventApplyOutcome.Applied();
+        }
+
+        return await CorrelateRetryCleanupAsync(station, stationNumber, ev, now, skew, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Piano 050, par. 5.3 (Q85 = A, Q86 = A): <c>CleanupStarted</c> con la postazione <c>Bloccata</c> sul server.
+    /// Se esiste un "Riprova pulizia" del gestore emesso dopo l'ingresso in <c>Bloccata</c> (esito perso), si applica qui
+    /// la transizione <c>RetryCleanup</c> attribuita a quel gestore e si chiude il comando, nella stessa unita' di lavoro
+    /// dell'evento. Senza comando nessuna transizione: la postazione resta <c>Bloccata</c> (D-22).
+    /// </summary>
+    // Req: SC-10, CV-01, CV-02, D-22, AG-03, TR-04, NF-04
+    private async Task<EventApplyOutcome> CorrelateRetryCleanupAsync(
+        Station station,
+        int stationNumber,
+        AgentEvent ev,
+        DateTimeOffset now,
+        TimeSpan skew,
+        CancellationToken cancellationToken)
+    {
+        var stationId = station.Id;
+        var blockedSince = await _db.StationStateEvents.AsNoTracking()
+            .Where(e => e.StationId == stationId && e.ToState == StationState.Blocked)
+            .MaxAsync(e => (DateTimeOffset?)e.OccurredAt, cancellationToken)
+            .ConfigureAwait(false);
+
+        RetryCleanupCandidate? selected = null;
+        if (blockedSince is { } since)
+        {
+            var candidates = await _db.Commands.AsNoTracking()
+                .Where(c => c.StationId == stationId
+                    && c.Type == CommandType.RetryCleanup
+                    && c.IssuedAt >= since)
+                .Select(c => new RetryCleanupCandidate(c.Id, c.IssuedAt, c.Status, c.IssuedBy))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            selected = RetryCleanupCorrelation.Select(candidates, since, ev.OccurredAt, skew);
+        }
+
+        if (selected is null || selected.IssuedBy is not { } issuedBy)
+        {
+            AgentsLog.CleanupStartedWhileBlocked(_logger, stationNumber, ev.EventId, ev.Sequence);
+            return EventApplyOutcome.Applied();
+        }
+
+        var result = await _stateService
+            .ApplyAsync(stationId, StationTrigger.RetryCleanup, Actor.Operator(issuedBy), "event:CleanupStarted:retry-correlated", cancellationToken)
+            .ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            return FromTransitionResult(result);
+        }
+
+        var command = await _db.Commands
+            .SingleAsync(c => c.Id == selected.CommandId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (command.Status is CommandStatus.Pending or CommandStatus.Delivered)
+        {
+            command.Status = CommandStatus.Succeeded;
+            command.CompletedAt = now;
+            command.ErrorCode = null;
+            AddAuditEntry(
+                now,
+                Actor.Agent(stationId),
+                AuditActions.CommandCompleted,
+                "Command",
+                command.Id.ToString(),
+                new
+                {
+                    stationId,
+                    type = command.Type.ToString(),
+                    outcome = CommandOutcome.Succeeded.ToString(),
+                    via = "event:CleanupStarted",
+                    eventId = ev.EventId,
+                    sequence = ev.Sequence,
+                });
+
+            return EventApplyOutcome.Applied(commandStatusToNotify: new CommandStatusView(
+                command.Id,
+                stationId,
+                command.Type,
+                CommandStatus.Succeeded,
+                command.IssuedAt,
+                command.ExpiresAt,
+                now,
+                null));
+        }
+
+        // Q86 = A: il comando scaduto resta Expired (uno stato finale resta finale); il collegamento si registra a parte.
+        AddAuditEntry(
+            now,
+            Actor.Agent(stationId),
+            AuditActions.RetryCleanupReconciled,
+            "Station",
+            stationId.ToString(),
+            new
+            {
+                stationId,
+                commandId = command.Id,
+                commandStatus = command.Status.ToString(),
+                eventId = ev.EventId,
+                sequence = ev.Sequence,
+            });
         return EventApplyOutcome.Applied();
     }
 
@@ -1244,18 +1362,20 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
         Guid? SessionIdToNotify,
         AccessRequestView? CreatedAccessRequest,
         AccessRequestResolutionView? ResolvedAccessRequest,
-        BillView? ClosedSessionBill)
+        BillView? ClosedSessionBill,
+        CommandStatusView? CommandStatusToNotify)
     {
         public static EventApplyOutcome Applied(
             Guid? commandIdToDispatch = null,
             Guid? sessionIdToNotify = null,
             AccessRequestView? createdAccessRequest = null,
             AccessRequestResolutionView? resolvedAccessRequest = null,
-            BillView? closedSessionBill = null) =>
-            new(null, false, commandIdToDispatch, sessionIdToNotify, createdAccessRequest, resolvedAccessRequest, closedSessionBill);
+            BillView? closedSessionBill = null,
+            CommandStatusView? commandStatusToNotify = null) =>
+            new(null, false, commandIdToDispatch, sessionIdToNotify, createdAccessRequest, resolvedAccessRequest, closedSessionBill, commandStatusToNotify);
 
         public static EventApplyOutcome Rejected(EventRejectionReason reason, bool clockSkewAlertRaised = false) =>
-            new(reason, clockSkewAlertRaised, null, null, null, null, null);
+            new(reason, clockSkewAlertRaised, null, null, null, null, null, null);
     }
 
     private readonly record struct SingleEventOutcome(
@@ -1269,12 +1389,13 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
         AccessRequestResolutionView? ResolvedAccessRequest,
         BillView? ClosedSessionBill,
         IReadOnlyList<AlertView>? RaisedAlerts,
-        bool NotifyStationChanged)
+        bool NotifyStationChanged,
+        CommandStatusView? CommandStatusToNotify)
     {
         public static SingleEventOutcome AlreadyApplied(long lastSequence) =>
-            new(lastSequence, false, null, false, null, null, null, null, null, null, false);
+            new(lastSequence, false, null, false, null, null, null, null, null, null, false, null);
 
         public static SingleEventOutcome Stop(long lastSequence) =>
-            new(lastSequence, true, null, false, null, null, null, null, null, null, false);
+            new(lastSequence, true, null, false, null, null, null, null, null, null, false, null);
     }
 }

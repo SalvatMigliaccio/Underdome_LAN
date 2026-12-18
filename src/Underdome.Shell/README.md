@@ -14,7 +14,7 @@ Vincoli (AG-11..13): finestra mai `Topmost`, nessun hook, tasto rapido globale, 
 
 Gira con privilegi da utente standard (SC-01, nessun manifest: `asInvoker`): tutto ciò che richiede privilegi passa dall'agente.
 
-Configurazione: `appsettings.json` accanto all'eseguibile (`appsettings.Development.json` con `DOTNET_ENVIRONMENT=Development`: sessione 0 non richiesta, percorso dell'agente facoltativo, DevTools e `Shell:DevServerUrl` = `http://localhost:<porta>` ammessi). Log nel registro eventi, sorgente `Underdome.Shell` (registrata dall'installazione, piano 046).
+Configurazione: `appsettings.json` accanto all'eseguibile (`appsettings.Development.json` con `DOTNET_ENVIRONMENT=Development`: sessione 0 non richiesta, percorso dell'agente facoltativo, DevTools e `Shell:DevServerUrl` = `http://localhost:<porta>` ammessi). Log nel registro eventi, sorgente `Underdome.Shell` (registrata dall'installazione, piano 046). Piano 051: la build **Release** (l'unica nei pacchetti delle postazioni) ignora variabili d'ambiente, riga di comando e `appsettings.Development.json` ed è sempre `Production`; la modalità sviluppo esiste solo nella build Debug usata da `dev.ps1`. Nei percorsi sono ammessi solo i segnaposti `%ProgramFiles%`, `%ProgramData%` e `%LOCALAPPDATA%`, risolti dalle cartelle note del sistema. Hook di avvio .NET disattivati (`StartupHookSupport=false`), variabili `WEBVIEW2_*` tolte prima di creare WebView2, trascinamento di file spento.
 
 Codici di uscita: 0 seconda istanza nella stessa sessione; 1 crash del browser WebView2 o errore non gestito (l'agente la riavvia); 3 configurazione non valida.
 

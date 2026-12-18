@@ -1,7 +1,9 @@
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
+using Underdome.Agent.Launching;
 
 namespace Underdome.Agent.Interop;
 
@@ -129,10 +131,19 @@ internal static class NativeSessions
     /// Avvia <paramref name="executablePath"/> nella sessione <paramref name="sessionId"/> con il token <b>dell'utente</b> della
     /// sessione (mai quello dell'agente, SC-01): <c>WTSQueryUserToken</c> → <c>DuplicateTokenEx</c> (primario) →
     /// <c>CreateEnvironmentBlock</c> → <c>CreateProcessAsUserW</c> su <c>winsta0\default</c>. Nessuna shell intermedia;
-    /// nessuna modifica al processo dopo la creazione. Lancia <see cref="Win32Exception"/> con il codice dell'errore.
+    /// nessuna modifica al processo dopo la creazione. L'ambiente dell'utente passa sempre da
+    /// <paramref name="environmentFilter"/> (piano 051, par. 5.1) prima di arrivare al processo. Lancia
+    /// <see cref="Win32Exception"/> con il codice dell'errore, <see cref="InvalidDataException"/> se il blocco d'ambiente non
+    /// e' leggibile.
     /// </summary>
-    public static unsafe int StartProcessAsSessionUser(int sessionId, string executablePath, string commandLine, string workingDirectory)
+    public static unsafe int StartProcessAsSessionUser(
+        int sessionId,
+        string executablePath,
+        string commandLine,
+        string workingDirectory,
+        Func<IReadOnlyList<KeyValuePair<string, string>>, IReadOnlyList<KeyValuePair<string, string>>> environmentFilter)
     {
+        ArgumentNullException.ThrowIfNull(environmentFilter);
         if (!WtsApi32.WTSQueryUserToken((uint)sessionId, out var userToken))
         {
             var error = Marshal.GetLastPInvokeError();
@@ -158,6 +169,18 @@ internal static class NativeSessions
                     throw new Win32Exception(Marshal.GetLastPInvokeError());
                 }
 
+                IReadOnlyList<KeyValuePair<string, string>> userVariables;
+                try
+                {
+                    userVariables = EnvironmentBlock.Read(environment);
+                }
+                finally
+                {
+                    UserEnv.DestroyEnvironmentBlock(environment);
+                }
+
+                // Piano 051: blocco ricostruito dalle sole variabili ammesse dal filtro (CREATE_UNICODE_ENVIRONMENT invariato).
+                var filteredBlock = ChildEnvironment.ToNativeBlock(environmentFilter(userVariables));
                 var desktop = Marshal.StringToHGlobalUni(UserDesktop);
                 try
                 {
@@ -170,6 +193,7 @@ internal static class NativeSessions
                     fixed (char* application = executablePath)
                     fixed (char* line = mutableCommandLine)
                     fixed (char* directory = workingDirectory)
+                    fixed (char* environmentBlock = filteredBlock)
                     {
                         created = AdvApi32.CreateProcessAsUser(
                             primary,
@@ -179,7 +203,7 @@ internal static class NativeSessions
                             IntPtr.Zero,
                             inheritHandles: false,
                             AdvApi32.CreateUnicodeEnvironment,
-                            environment,
+                            (IntPtr)environmentBlock,
                             directory,
                             ref startup,
                             out info);
@@ -197,7 +221,6 @@ internal static class NativeSessions
                 finally
                 {
                     Marshal.FreeHGlobal(desktop);
-                    UserEnv.DestroyEnvironmentBlock(environment);
                 }
             }
         }

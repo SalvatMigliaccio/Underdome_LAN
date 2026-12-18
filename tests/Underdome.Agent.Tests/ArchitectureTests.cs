@@ -212,6 +212,19 @@ public sealed class ArchitectureTests
         Assert.Equal([Path.Combine("Hosting", "AgentHostBuilder.cs")], FilesContaining("new WindowsPowerApi("));
     }
 
+    [Fact]
+    [Trait("Req", "AG-12")]
+    [Trait("Req", "SC-01")]
+    public void EnvironmentBlockAndCreateProcessAsUser_CalledOnlyFromNativeSessions()
+    {
+        // Piano 051, par. 5.5: l'ambiente dei processi del cliente si costruisce e si filtra in un solo punto.
+        Assert.Equal(
+            [Path.Combine("Interop", "NativeSessions.cs")],
+            FilesContaining("UserEnv.CreateEnvironmentBlock", "UserEnv.DestroyEnvironmentBlock", "AdvApi32.CreateProcessAsUser"));
+        Assert.Equal([Path.Combine("Launching", "UserProcessLauncher.cs")], FilesContaining("NativeSessions.StartProcessAsSessionUser"));
+        Assert.Equal([Path.Combine("Interop", "NativeSessions.cs")], FilesContaining("EnvironmentBlock.Read("));
+    }
+
     private static List<string> FilesContaining(params string[] tokens) =>
         [.. AgentSourceFiles()
             .Where(file => tokens.Any(token => File.ReadAllText(file).Contains(token, StringComparison.Ordinal)))

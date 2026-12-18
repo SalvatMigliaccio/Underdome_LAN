@@ -37,7 +37,10 @@ public sealed class EgressAddressPolicy
     [
         IPNetwork.Parse("::/128"),
         IPNetwork.Parse("::1/128"),
+        // Piano 050, par. 5.2: IPv4-compatibili (deprecati; comprende ::/128 e ::1/128) e IPv4 tradotti (SIIT, RFC 2765).
+        IPNetwork.Parse("::/96"),
         IPNetwork.Parse("::ffff:0:0/96"),
+        IPNetwork.Parse("::ffff:0:0:0/96"),
         IPNetwork.Parse("64:ff9b::/96"),
         IPNetwork.Parse("64:ff9b:1::/48"),
         IPNetwork.Parse("100::/64"),

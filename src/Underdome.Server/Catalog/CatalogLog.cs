@@ -43,4 +43,16 @@ internal static partial class CatalogLog
     [LoggerMessage(EventId = 1509, EventName = "RemoteFetchBusy", Level = LogLevel.Information,
         Message = "Importazione immagine rifiutata: troppe importazioni contemporanee (D-35)")]
     public static partial void RemoteFetchBusy(ILogger logger);
+
+    [LoggerMessage(EventId = 1510, EventName = "RemoteFetchRateLimitAuditSuppressed", Level = LogLevel.Debug,
+        Message = "Importazione immagine: rifiuto per troppi scaricamenti gia' registrato in questa finestra per l'operatore {OperatorId} (NF-06, D-35)")]
+    public static partial void RemoteFetchRateLimitAuditSuppressed(ILogger logger, Guid operatorId);
+
+    [LoggerMessage(EventId = 1511, EventName = "RemoteFetchRateLimitAuditFailed", Level = LogLevel.Warning,
+        Message = "Importazione immagine: scrittura nel registro del rifiuto per troppi scaricamenti non riuscita (NF-06)")]
+    public static partial void RemoteFetchRateLimitAuditFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 1512, EventName = "RemoteFetchRateLimitNoOperator", Level = LogLevel.Debug,
+        Message = "Importazione immagine: rifiuto per troppi scaricamenti senza operatore autenticato; nessuna voce nel registro")]
+    public static partial void RemoteFetchRateLimitNoOperator(ILogger logger);
 }

@@ -142,7 +142,7 @@ public sealed class CommandProcessorTests
     [Trait("Req", "D-22")]
     [Trait("Req", "AG-03")]
     [InlineData(CommandType.Lock, StationState.InGame)]
-    [InlineData(CommandType.RetryCleanup, StationState.Ready)]
+    [InlineData(CommandType.RetryCleanup, StationState.SessionOpen)]
     [InlineData(CommandType.ExitMaintenance, StationState.Ready)]
     [InlineData(CommandType.EnterMaintenance, StationState.SessionOpen)]
     [InlineData(CommandType.ShowMessage, StationState.Off)]

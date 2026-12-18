@@ -18,7 +18,7 @@ internal sealed class CatalogKit : IAsyncDisposable
 {
     private readonly TempDirectory _cache = new("agent-cache");
 
-    public CatalogKit(AgentSessionMode mode = AgentSessionMode.CurrentUser)
+    public CatalogKit(AgentSessionMode mode = AgentSessionMode.CurrentUser, FakeFileSystemSecurity? fileSystem = null, SecurityIdentifier? clientSid = null)
     {
         Unit = new AgentUnit.Kit(AgentUnit.T0, o =>
         {
@@ -26,11 +26,22 @@ internal sealed class CatalogKit : IAsyncDisposable
             o.SessionMode = mode;
         });
         Store = new CatalogStore(Unit.Journal);
-        Media = new MediaCache(Http, new FakeAccounts(null), Unit.Alerts, Unit.OptionsValue, NullLogger<MediaCache>.Instance);
+        FileSystem = fileSystem ?? new FakeFileSystemSecurity();
+        var accounts = new FakeAccounts(clientSid);
+        Directories = new ProtectedDirectories(Unit.OptionsValue, FileSystem, new FakeAclInspector(), accounts, NullLogger<ProtectedDirectories>.Instance);
+        Media = new MediaCache(Http, accounts, Unit.Alerts, Directories, FileSystem, Unit.OptionsValue, MediaLogger);
         Sync = new CatalogSync(Http, Store, Media, Unit.ServerData, Unit.Alerts, Unit.OptionsValue, NullLogger<CatalogSync>.Instance);
     }
 
     public AgentUnit.Kit Unit { get; }
+
+    public FakeFileSystemSecurity FileSystem { get; }
+
+    public Microsoft.Extensions.Logging.Testing.FakeLogger<MediaCache> MediaLogger { get; } = new();
+
+    public ProtectedDirectories Directories { get; }
+
+    public string CacheDirectory => _cache.Path;
 
     public FakeAgentHttp Http { get; } = new();
 
@@ -449,7 +460,8 @@ public sealed class MediaFolderAclTests
         var path = temp.Combine("media");
         var users = new SecurityIdentifier("S-1-5-32-545");
 
-        MediaFolderAcl.Apply(path, users);
+        // Piano 052: la cartella nasce gia' con l'ACL (mai riapplicata a una cartella non verificata).
+        new WindowsFileSystemSecurity().CreateProtected(path, MediaFolderAcl.Build(users));
         try
         {
             var security = new DirectoryInfo(path).GetAccessControl();

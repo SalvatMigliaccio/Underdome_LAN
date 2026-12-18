@@ -64,6 +64,11 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
             failures.Add("Agent:ClientUserName e' obbligatorio con SessionMode = Wts.");
         }
 
+        if (options.SessionMode == AgentSessionMode.Wts)
+        {
+            CheckDataRoot(options, failures);
+        }
+
         if (!string.IsNullOrWhiteSpace(options.MacAddressOverride) && !MacAddressFormat.TryNormalize(options.MacAddressOverride, out _))
         {
             failures.Add("Agent:MacAddressOverride non e' un MAC unicast valido.");
@@ -295,6 +300,52 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
             failures.Add($"{key} deve essere un percorso assoluto.");
         }
     }
+
+    /// <summary>
+    /// Piano 052, par. 5.1: radice (padre di DataDirectory) protetta dall'agente, quindi mai la radice di un'unita' ne' una
+    /// cartella di sistema; CacheDirectory nella stessa radice.
+    /// </summary>
+    // Req: NF-09, SC-01
+    internal static void CheckDataRoot(AgentOptions options, List<string> failures)
+    {
+        var data = options.ExpandedDataDirectory;
+        var cache = options.ExpandedCacheDirectory;
+        if (!IsUsableAbsolute(data) || !IsUsableAbsolute(cache))
+        {
+            // Gia' segnalato da RequireRootedDirectory.
+            return;
+        }
+
+        var root = Normalize(Storage.ProtectedDirectories.RootOf(Path.GetFullPath(data)));
+        if (root.Length == 0 || string.Equals(root, Normalize(Path.GetPathRoot(root) ?? string.Empty), StringComparison.OrdinalIgnoreCase))
+        {
+            failures.Add("Agent:DataDirectory non puo' stare direttamente nella radice di un'unita'.");
+            return;
+        }
+
+        var system = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+        };
+        if (system.Any(folder => folder.Length > 0 && string.Equals(Normalize(folder), root, StringComparison.OrdinalIgnoreCase)))
+        {
+            failures.Add("Agent:DataDirectory deve stare in una cartella dedicata (non direttamente in ProgramData, Program Files o Windows).");
+        }
+
+        var cacheRoot = Normalize(Storage.ProtectedDirectories.RootOf(Path.GetFullPath(cache)));
+        if (!string.Equals(cacheRoot, root, StringComparison.OrdinalIgnoreCase))
+        {
+            failures.Add("Agent:CacheDirectory deve stare nella stessa cartella padre di Agent:DataDirectory.");
+        }
+    }
+
+    private static bool IsUsableAbsolute(string path) =>
+        !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !path.Contains('%', StringComparison.Ordinal);
+
+    private static string Normalize(string path) =>
+        path.Length > 3 ? path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : path;
 
     private static void RequireRange(int value, int min, int max, string key, List<string> failures)
     {

@@ -91,6 +91,10 @@ internal static class AgentHostBuilder
         services.AddSingleton(TimeProvider.System);
 
         services.AddSingleton<IAclInspector, WindowsAclInspector>();
+        // Piano 052: cartelle in ProgramData create e verificate senza seguire collegamenti (servono anche a enroll).
+        services.AddSingleton<IFileSystemSecurity, WindowsFileSystemSecurity>();
+        services.AddSingleton<IClientAccountResolver, ClientAccountResolver>();
+        services.AddSingleton<ProtectedDirectories>();
         services.AddSingleton<DataDirectories>();
         services.AddSingleton<IJournalFaultInjector>(NoJournalFaults.Instance);
         services.AddSingleton<IAgentJournal>(sp =>
@@ -155,16 +159,17 @@ internal static class AgentHostBuilder
         services.AddSingleton<IWtsApi, WindowsWtsApi>();
         services.AddSingleton<ClientSessionTracker>();
         services.AddSingleton<IClientSessionTracker>(sp => sp.GetRequiredService<ClientSessionTracker>());
+        // Piano 051: valori della macchina letti una volta dall'ambiente del servizio (SYSTEM), filtro su ogni avvio in Wts.
+        services.AddSingleton(_ => TrustedEnvironment.FromCurrentProcess());
         services.AddSingleton<IUserProcessLauncher>(sp =>
             sp.GetRequiredService<IOptions<AgentOptions>>().Value.SessionMode == AgentSessionMode.CurrentUser
                 ? new CurrentUserProcessLauncher(sp.GetRequiredService<TimeProvider>())
-                : new WtsUserProcessLauncher(sp.GetRequiredService<TimeProvider>()));
+                : new WtsUserProcessLauncher(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<TrustedEnvironment>()));
         services.AddSingleton<IProcessSnapshot, ProcessSnapshot>();
         services.AddSingleton<IProcessExitWaiter, ProcessExitWaiter>();
         services.AddHostedService(sp => sp.GetRequiredService<ClientSessionTracker>());
         services.AddHostedService<ShellSupervisor>();
         // Piano 039: catalogo in cache, immagini locali, voci installate (nessun rilevamento di giochi nuovi, D-33).
-        services.AddSingleton<IClientAccountResolver, ClientAccountResolver>();
         services.AddSingleton<CatalogStore>();
         services.AddSingleton<ICatalogStore>(sp => sp.GetRequiredService<CatalogStore>());
         services.AddSingleton<IMediaCache, MediaCache>();

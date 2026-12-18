@@ -184,11 +184,11 @@ internal static class AgentUnit
     {
         private readonly TempDirectory _temp = new("agent-unit");
 
-        public Kit(DateTimeOffset now, Action<AgentOptions>? configure = null, IEnumerable<ICleanupStep>? steps = null)
+        public Kit(DateTimeOffset now, Action<AgentOptions>? configure = null, IEnumerable<ICleanupStep>? steps = null, IJournalFaultInjector? faults = null)
         {
             OptionsValue = Options(configure);
             Time = new Underdome.Server.Tests.Support.TimerTimeProvider(now);
-            Journal = new AgentJournal(_temp.Combine("agent.db"), 500, Time);
+            Journal = new AgentJournal(_temp.Combine("agent.db"), 500, Time, faults);
             Clock = new AgentClock(Time);
             State = new LocalStateStore(Journal, Clock, NullLogger<LocalStateStore>.Instance);
             Alerts = new AlertQueue(Clock, Options(), NullLogger<AlertQueue>.Instance);

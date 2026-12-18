@@ -1,3 +1,5 @@
+using System.Collections;
+using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
 using Underdome.Shell.Configuration;
 
@@ -11,16 +13,45 @@ namespace Underdome.Shell.Hosting;
 // Req: SC-11, SC-12, AG-06, FE-11
 internal static class WebViewConfigurator
 {
-    /// <summary>Ambiente WebView2 con il runtime Evergreen installato (<c>browserExecutableFolder</c> nullo).</summary>
-    public static Task<CoreWebView2Environment> CreateEnvironmentAsync(ShellOptions options, ShellWebViewSettings settings)
+    private const string WebView2VariablePrefix = "WEBVIEW2_";
+
+    /// <summary>
+    /// Ambiente WebView2 con il runtime Evergreen installato (<c>browserExecutableFolder</c> nullo). Prima della creazione
+    /// toglie dal processo le variabili <c>WEBVIEW2_*</c> (piano 051, par. 5.4) e non passa argomenti aggiuntivi al browser.
+    /// </summary>
+    public static Task<CoreWebView2Environment> CreateEnvironmentAsync(ShellOptions options, ShellWebViewSettings settings, ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(logger);
+        var cleared = ClearWebView2Variables();
+        ShellLog.WebView2VariablesCleared(logger, cleared);
         var environmentOptions = new CoreWebView2EnvironmentOptions
         {
             AreBrowserExtensionsEnabled = settings.AreBrowserExtensionsEnabled,
+            AdditionalBrowserArguments = string.Empty,
         };
         return CoreWebView2Environment.CreateAsync(browserExecutableFolder: null, options.ExpandedUserDataFolder, environmentOptions);
+    }
+
+    /// <summary>
+    /// Cancella dal processo tutte le variabili il cui nome inizia con <c>WEBVIEW2_</c> (senza distinzione di maiuscole):
+    /// argomenti del browser, cartella del runtime, cartella dei dati. Restituisce il numero di variabili tolte; mai i valori.
+    /// </summary>
+    // Req: SC-12
+    internal static int ClearWebView2Variables()
+    {
+        var names = Environment.GetEnvironmentVariables()
+            .Cast<DictionaryEntry>()
+            .Select(entry => entry.Key as string)
+            .Where(name => name is not null && name.StartsWith(WebView2VariablePrefix, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        foreach (var name in names)
+        {
+            Environment.SetEnvironmentVariable(name!, null);
+        }
+
+        return names.Count;
     }
 
     /// <summary>Applica impostazioni, nomi virtuali e blocchi a un <see cref="CoreWebView2"/> appena creato.</summary>

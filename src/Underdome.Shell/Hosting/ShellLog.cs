@@ -43,6 +43,14 @@ internal static partial class ShellLog
         Message = "Errore non gestito: la shell esce (codice 1).")]
     public static partial void ShellCrashed(ILogger logger, Exception exception);
 
+    [LoggerMessage(EventId = 2010, EventName = "ShellArgumentsIgnored", Level = LogLevel.Warning,
+        Message = "Argomenti della riga di comando ignorati: la shell Release legge solo appsettings.json.")]
+    public static partial void ShellArgumentsIgnored(ILogger logger);
+
+    [LoggerMessage(EventId = 2011, EventName = "WebView2VariablesCleared", Level = LogLevel.Debug,
+        Message = "Variabili WEBVIEW2_ tolte dall'ambiente della shell: {Count}.")]
+    public static partial void WebView2VariablesCleared(ILogger logger, int count);
+
     // 2100-2199: pipe dell'agente.
     [LoggerMessage(EventId = 2101, EventName = "AgentConnected", Level = LogLevel.Information,
         Message = "Collegata all'agente (processo {ProcessId}).")]

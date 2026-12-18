@@ -24,11 +24,20 @@ internal sealed class ShellOptionsValidator : IValidateOptions<ShellOptions>
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 
-    /// <summary>Elenco degli errori (vuoto = valida).</summary>
-    public static List<string> Collect(ShellOptions options, bool isDevelopment)
+    /// <summary>Elenco degli errori (vuoto = valida), con le cartelle note del sistema.</summary>
+    public static List<string> Collect(ShellOptions options, bool isDevelopment) => Collect(options, isDevelopment, ShellPathExpander.System);
+
+    /// <summary>Elenco degli errori (vuoto = valida). I percorsi si espandono solo con <paramref name="expander"/> (piano 051).</summary>
+    public static List<string> Collect(ShellOptions options, bool isDevelopment, ShellPathExpander expander)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(expander);
         var failures = new List<string>();
+
+        var agentPath = Expand(expander, options.AgentExecutablePath, "Shell:AgentExecutablePath", failures);
+        var clientUi = Expand(expander, options.ClientUiDirectory, "Shell:ClientUiDirectory", failures);
+        var media = Expand(expander, options.MediaDirectory, "Shell:MediaDirectory", failures);
+        var userData = Expand(expander, options.WebView2.UserDataFolder, "Shell:WebView2:UserDataFolder", failures);
 
         if (string.IsNullOrWhiteSpace(options.Pipe.Name) || options.Pipe.Name.Contains('\\', StringComparison.Ordinal))
         {
@@ -40,7 +49,7 @@ internal sealed class ShellOptionsValidator : IValidateOptions<ShellOptions>
             failures.Add("Shell:Pipe:ReconnectMilliseconds deve essere tra 100 e 60000.");
         }
 
-        if (options.ExpandedAgentExecutablePath.Length == 0)
+        if (agentPath is { Length: 0 })
         {
             // In sviluppo l'agente gira da console dalla cartella di build: la verifica del percorso si puo' omettere.
             if (!isDevelopment)
@@ -48,14 +57,14 @@ internal sealed class ShellOptionsValidator : IValidateOptions<ShellOptions>
                 failures.Add("Shell:AgentExecutablePath e' obbligatorio fuori da Development.");
             }
         }
-        else if (!Path.IsPathFullyQualified(options.ExpandedAgentExecutablePath))
+        else if (agentPath is not null && !Path.IsPathFullyQualified(agentPath))
         {
             failures.Add("Shell:AgentExecutablePath deve essere un percorso assoluto.");
         }
 
-        RequireRooted(options.ExpandedClientUiDirectory, "Shell:ClientUiDirectory", failures);
-        RequireRooted(options.ExpandedMediaDirectory, "Shell:MediaDirectory", failures);
-        RequireRooted(options.ExpandedUserDataFolder, "Shell:WebView2:UserDataFolder", failures);
+        RequireRooted(clientUi, "Shell:ClientUiDirectory", failures);
+        RequireRooted(media, "Shell:MediaDirectory", failures);
+        RequireRooted(userData, "Shell:WebView2:UserDataFolder", failures);
 
         RequireHost(options.AppHost, "Shell:AppHost", failures);
         RequireHost(options.MediaHost, "Shell:MediaHost", failures);
@@ -72,8 +81,25 @@ internal sealed class ShellOptionsValidator : IValidateOptions<ShellOptions>
         return failures;
     }
 
-    private static void RequireRooted(string path, string key, List<string> failures)
+    /// <summary>Percorso espanso, o <see langword="null"/> (errore gia' aggiunto) se contiene un segnaposto non ammesso.</summary>
+    private static string? Expand(ShellPathExpander expander, string value, string key, List<string> failures)
     {
+        if (expander.TryExpand(value, out var expanded))
+        {
+            return expanded;
+        }
+
+        failures.Add($"{key} contiene un segnaposto non ammesso (solo ProgramFiles, ProgramData e LOCALAPPDATA).");
+        return null;
+    }
+
+    private static void RequireRooted(string? path, string key, List<string> failures)
+    {
+        if (path is null)
+        {
+            return;
+        }
+
         if (path.Length == 0 || !Path.IsPathFullyQualified(path))
         {
             failures.Add($"{key} deve essere un percorso assoluto.");

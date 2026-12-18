@@ -65,6 +65,10 @@ function New-TestStationPackage {
     param(
         [Parameter(Mandatory)][string]$Path,
         [string]$ServiceName = 'Underdome.Agent',
+        # Agent:DataDirectory e Agent:CacheDirectory del pacchetto (piano 053). Nei test che arrivano alla radice dei dati
+        # vanno indicati sotto TestDrive, insieme a -DataRoot.
+        [string]$DataDirectory = '%ProgramData%\Underdome\Agent',
+        [AllowEmptyString()][string]$CacheDirectory = '%ProgramData%\Underdome\Cache',
         [switch]$WithLocalSettings
     )
     if (-not $PSCmdlet.ShouldProcess($Path, 'Creazione del pacchetto di prova')) {
@@ -75,7 +79,7 @@ function New-TestStationPackage {
     }
     Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath 'Agent/Underdome.Agent.exe') -Value 'agente finto' -Encoding utf8NoBOM
     Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath 'Agent/appsettings.json') -Encoding utf8NoBOM `
-        -Value (@{ Agent = @{ ServiceName = $ServiceName; ClientUserName = '' } } | ConvertTo-Json -Depth 5)
+        -Value (@{ Agent = @{ ServiceName = $ServiceName; ClientUserName = ''; DataDirectory = $DataDirectory; CacheDirectory = $CacheDirectory } } | ConvertTo-Json -Depth 5)
     Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath 'Shell/Underdome.Shell.exe') -Value 'shell finta' -Encoding utf8NoBOM
     Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath 'Shell/appsettings.json') -Encoding utf8NoBOM `
         -Value (@{ Shell = @{ AgentExecutablePath = '%ProgramFiles%\Underdome\Agent\Underdome.Agent.exe'; ClientUiDirectory = '%ProgramFiles%\Underdome\ClientUi'; AppHost = 'app.underdome.example' } } | ConvertTo-Json -Depth 5)

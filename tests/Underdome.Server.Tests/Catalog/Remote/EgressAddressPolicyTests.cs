@@ -74,6 +74,31 @@ public sealed class EgressAddressPolicyTests
         Assert.False(Policy(allowIpv6: true).IsAllowed(IPAddress.Parse(ip)));
     }
 
+    // Req: D-35, SC-13, SV-04 - piano 050, criterio 3: IPv4-compatibili (::/96) e IPv4 tradotti SIIT (::ffff:0:0:0/96).
+    [Theory]
+    [InlineData("::7f00:1")]
+    [InlineData("::a00:1")]
+    [InlineData("::808:808")]
+    [InlineData("::ffff:0:7f00:1")]
+    [InlineData("::ffff:0:808:808")]
+    [Trait("Req", "SC-13")]
+    [Trait("Req", "D-35")]
+    [Trait("Req", "SV-04")]
+    public void IsAllowed_Ipv4CompatibleAndSiitWithIpv6Enabled_IsBlocked(string ip)
+    {
+        Assert.False(Policy(allowIpv6: true).IsAllowed(IPAddress.Parse(ip)));
+    }
+
+    [Theory]
+    [InlineData("::ffff:8.8.8.8")]
+    [InlineData("2606:4700::1")]
+    [Trait("Req", "SC-13")]
+    [Trait("Req", "D-35")]
+    public void IsAllowed_MappedPublicIpv4AndGlobalIpv6WithIpv6Enabled_StillAllowed(string ip)
+    {
+        Assert.True(Policy(allowIpv6: true).IsAllowed(IPAddress.Parse(ip)));
+    }
+
     [Fact]
     [Trait("Req", "SC-13")]
     public void IsAllowed_GlobalIpv6_AllowedOnlyWhenIpv6Enabled()

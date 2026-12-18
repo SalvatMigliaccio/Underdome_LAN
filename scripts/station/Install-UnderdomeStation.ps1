@@ -8,7 +8,9 @@
 
   Passi, ognuno confermato con ShouldProcess (con -WhatIf non cambia nulla):
     1. verifiche: amministratore, pacchetto completo, utente cliente esistente e NON amministratore (SC-01),
-       WebView2 Runtime presente (altrimenti solo un avviso, Q75), cartella d'installazione sicura;
+       WebView2 Runtime presente (altrimenti solo un avviso, Q75), cartella d'installazione sicura,
+       -DataRoot sicura e uguale alla cartella padre di Agent:DataDirectory del pacchetto, radice dei dati e
+       sottocartelle già esistenti (Agent, Cache, media) né collegamenti né create da altri utenti (piano 053);
     2. arresto del servizio dell'agente, se esiste già;
     3. copia di Agent, Shell e ClientUi in -InstallRoot (sostituzione completa; gli appsettings.Local.json
        già presenti si conservano, quelli eventualmente presenti nel pacchetto si scartano);
@@ -17,9 +19,12 @@
     5. Agent\appsettings.Local.json con Agent:ClientUserName e Agent:Shell:ExecutablePath, scritto solo se
        assente; mai segreti e mai Agent:Cleanup:PartialCleanupAcknowledged (Q69); percorsi della shell
        allineati a -InstallRoot se diversi da quelli del pacchetto;
-    6. servizio LocalSystem ad avvio automatico con riavvio dopo errore e failureflag (AG-01);
-    7. sorgenti del registro eventi di agente e shell;
-    8. avvio del servizio solo con -Start.
+    6. radice dei dati -DataRoot creata già protetta (o ACL riallineata), con la stessa ACL che l'agente
+       si aspetta (piano 052): SYSTEM e Administrators controllo completo, cliente solo lettura ed
+       esecuzione sulla cartella; Agent, Cache e media li crea l'agente (piano 053, SC-01, SC-07);
+    7. servizio LocalSystem ad avvio automatico con riavvio dopo errore e failureflag (AG-01);
+    8. sorgenti del registro eventi di agente e shell;
+    9. avvio del servizio solo con -Start.
   Non esegue 'enroll' (serve il codice monouso, Q71: passo manuale della guida) e non tocca utenti,
   shell di Windows, accesso automatico o criteri (M6). Nessun segreto negli argomenti o nei log.
 .PARAMETER PackagePath
@@ -28,6 +33,9 @@
   Utente Windows standard del cliente, già creato a mano (Fase 0). Se è amministratore lo script si ferma.
 .PARAMETER InstallRoot
   Cartella d'installazione (predefinita: %ProgramFiles%\Underdome).
+.PARAMETER DataRoot
+  Radice dei dati dell'agente (predefinita: %ProgramData%\Underdome). Deve coincidere con la cartella padre
+  di Agent:DataDirectory dell'appsettings.json dell'agente nel pacchetto.
 .PARAMETER ServiceName
   Nome del servizio. Predefinito: Agent:ServiceName di Agent\appsettings.json del pacchetto (NF-09).
 .PARAMETER Start
@@ -43,6 +51,7 @@ param(
     # Nome SAM: niente caratteri vietati da Windows, al massimo 20 caratteri.
     [Parameter(Mandatory)][ValidatePattern('^[^\\/"\[\]:;|=,+*?<>@]{1,20}$')][string]$ClientUserName,
     [ValidateNotNullOrEmpty()][string]$InstallRoot = (Join-Path -Path $env:ProgramFiles -ChildPath 'Underdome'),
+    [ValidateNotNullOrEmpty()][string]$DataRoot = (Join-Path -Path $env:ProgramData -ChildPath 'Underdome'),
     [ValidatePattern('^$|^[A-Za-z0-9._-]{1,80}$')][string]$ServiceName = '',
     [switch]$Start
 )
@@ -82,6 +91,34 @@ function Get-StationSetting {
     Import-PowerShellDataFile -LiteralPath $path
 }
 
+function Test-IsSystemFolder {
+    <#
+    .SYNOPSIS
+      Vero se il percorso completo è la radice di un'unità o una cartella di sistema (Program Files, Windows,
+      ProgramData, profili utente, ...).
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$FullPath)
+    $forbidden = @([System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetPathRoot($FullPath)))
+    foreach ($folder in @('ProgramFiles', 'ProgramFilesX86', 'Windows', 'System', 'CommonApplicationData', 'UserProfile', 'CommonProgramFiles')) {
+        $value = [Environment]::GetFolderPath([Environment+SpecialFolder]::$folder)
+        if (-not [string]::IsNullOrWhiteSpace($value)) {
+            $forbidden += [System.IO.Path]::TrimEndingDirectorySeparator($value)
+        }
+    }
+    $usersFolder = Split-Path -Parent ([Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile))
+    if (-not [string]::IsNullOrWhiteSpace($usersFolder)) {
+        $forbidden += [System.IO.Path]::TrimEndingDirectorySeparator($usersFolder)
+    }
+    foreach ($item in $forbidden) {
+        if ([string]::Equals($FullPath, $item, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    $false
+}
+
 function Assert-SafeInstallRoot {
     <#
     .SYNOPSIS
@@ -100,22 +137,8 @@ function Assert-SafeInstallRoot {
         throw "-InstallRoot deve essere un percorso assoluto (ricevuto: '$Path')."
     }
     $full = [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath($Path))
-    $root = [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetPathRoot($full))
-    $forbidden = @($root)
-    foreach ($folder in @('ProgramFiles', 'ProgramFilesX86', 'Windows', 'System', 'CommonApplicationData', 'UserProfile', 'CommonProgramFiles')) {
-        $value = [Environment]::GetFolderPath([Environment+SpecialFolder]::$folder)
-        if (-not [string]::IsNullOrWhiteSpace($value)) {
-            $forbidden += [System.IO.Path]::TrimEndingDirectorySeparator($value)
-        }
-    }
-    $usersFolder = Split-Path -Parent ([Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile))
-    if (-not [string]::IsNullOrWhiteSpace($usersFolder)) {
-        $forbidden += [System.IO.Path]::TrimEndingDirectorySeparator($usersFolder)
-    }
-    foreach ($item in $forbidden) {
-        if ([string]::Equals($full, $item, [System.StringComparison]::OrdinalIgnoreCase)) {
-            throw "-InstallRoot non può essere una cartella di sistema o la radice di un'unità ('$full')."
-        }
+    if (Test-IsSystemFolder -FullPath $full) {
+        throw "-InstallRoot non può essere una cartella di sistema o la radice di un'unità ('$full')."
     }
     if (Test-Path -LiteralPath $full -PathType Leaf) {
         throw "-InstallRoot '$full' è un file, non una cartella."
@@ -169,6 +192,256 @@ function Get-PackageServiceName {
         throw "Agent:ServiceName mancante o non valido in '$AgentSettingsPath': indica -ServiceName."
     }
     $name
+}
+
+function Get-PackageAgentDirectory {
+    <#
+    .SYNOPSIS
+      Agent:<Key> (DataDirectory o CacheDirectory) dall'appsettings.json dell'agente nel pacchetto, con le
+      variabili d'ambiente espanse come fa l'agente, senza separatore finale; '' se manca (NF-09).
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$AgentSettingsPath,
+        [Parameter(Mandatory)][ValidateSet('DataDirectory', 'CacheDirectory')][string]$Key
+    )
+    $config = Get-Content -LiteralPath $AgentSettingsPath -Raw | ConvertFrom-Json
+    $agent = $config.PSObject.Properties['Agent']
+    if ($null -eq $agent -or $null -eq $agent.Value -or $null -eq $agent.Value.PSObject.Properties[$Key]) {
+        return ''
+    }
+    $value = [Environment]::ExpandEnvironmentVariables([string]$agent.Value.$Key).Trim()
+    if ([string]::IsNullOrEmpty($value)) {
+        return ''
+    }
+    if (-not [System.IO.Path]::IsPathFullyQualified($value)) {
+        throw "Agent:$Key in '$AgentSettingsPath' deve essere un percorso assoluto (ricevuto: '$value')."
+    }
+    [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath($value))
+}
+
+function Assert-SafeDataRoot {
+    <#
+    .SYNOPSIS
+      Rifiuta una radice dei dati relativa, radice di un'unità, cartella di sistema (ProgramData compresa) o
+      diversa dalla cartella padre di Agent:DataDirectory del pacchetto (piano 053, NF-09).
+    .DESCRIPTION
+      Solo controlli sul testo del percorso: nessuna lettura del disco. Restituisce il percorso completo.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$PackageDataDirectory
+    )
+    if (-not [System.IO.Path]::IsPathFullyQualified($Path)) {
+        throw "-DataRoot deve essere un percorso assoluto (ricevuto: '$Path')."
+    }
+    $full = [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath($Path))
+    if (Test-IsSystemFolder -FullPath $full) {
+        throw "-DataRoot non può essere una cartella di sistema, ProgramData o la radice di un'unità ('$full')."
+    }
+    if ([string]::IsNullOrEmpty($PackageDataDirectory)) {
+        throw 'Agent:DataDirectory mancante nell''appsettings.json dell''agente nel pacchetto: rigenera il pacchetto con scripts/publish-station.ps1.'
+    }
+    $expected = [System.IO.Path]::GetDirectoryName($PackageDataDirectory)
+    if (-not [string]::Equals($full, $expected, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "-DataRoot '$full' è diversa dalla cartella padre di Agent:DataDirectory del pacchetto ('$expected'): l'agente userebbe un'altra radice. Allinea -DataRoot o la configurazione dell'agente."
+    }
+    $full
+}
+
+function Get-StationPathAttribute {
+    <#
+    .SYNOPSIS
+      Attributi dell'elemento al percorso, letti senza seguire i collegamenti, o $null se non esiste.
+    .DESCRIPTION
+      Come l'agente (piano 052): FileInfo.Attributes legge l'elemento stesso, anche una junction o un collegamento
+      simbolico con destinazione assente; per un percorso inesistente vale -1.
+    #>
+    [CmdletBinding()]
+    [OutputType([System.IO.FileAttributes])]
+    param([Parameter(Mandatory)][string]$Path)
+    $attributes = [System.IO.FileInfo]::new($Path).Attributes
+    if ([int]$attributes -eq -1) {
+        return $null
+    }
+    $attributes
+}
+
+function Get-StationDirectoryProblem {
+    <#
+    .SYNOPSIS
+      Messaggio d'errore se la cartella esistente non è sicura (collegamento, file, proprietario diverso da
+      SYSTEM o Administrators), $null se è assente o sicura. Sola lettura: non segue i collegamenti.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string[]]$TrustedOwnerSids
+    )
+    $attributes = Get-StationPathAttribute -Path $Path
+    if ($null -eq $attributes) {
+        return $null
+    }
+    if (($attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        return "La cartella dei dati '$Path' è un collegamento (junction o collegamento simbolico): controllarla e rimuoverla a mano prima di installare. Nessuna modifica eseguita."
+    }
+    if (($attributes -band [System.IO.FileAttributes]::Directory) -eq 0) {
+        return "'$Path' esiste ma non è una cartella: controllarla e rimuoverla a mano prima di installare. Nessuna modifica eseguita."
+    }
+    $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier])
+    $ownerSid = if ($null -ne $owner) { $owner.Value } else { '' }
+    if ($TrustedOwnerSids -notcontains $ownerSid) {
+        return "La cartella dei dati '$Path' è stata creata da un altro utente (proprietario '$ownerSid', attesi SYSTEM o Administrators): controllarla e rimuoverla a mano prima di installare. Nessuna modifica eseguita."
+    }
+    $null
+}
+
+function Assert-StationDataTree {
+    <#
+    .SYNOPSIS
+      Verifica dall'alto verso il basso la radice dei dati e le sottocartelle dell'agente già esistenti
+      (Agent, Cache, media) e si ferma alla prima non sicura, senza scendere oltre un collegamento.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string[]]$Paths,
+        [Parameter(Mandatory)][string[]]$TrustedOwnerSids
+    )
+    foreach ($path in $Paths) {
+        $problem = Get-StationDirectoryProblem -Path $path -TrustedOwnerSids $TrustedOwnerSids
+        if ($null -ne $problem) {
+            throw $problem
+        }
+    }
+}
+
+function New-StationDataRootSecurity {
+    <#
+    .SYNOPSIS
+      ACL della radice dei dati, identica a ProtectedDirectories.TraversableAcl dell'agente (piano 052, par. 5.1).
+    .DESCRIPTION
+      Protetta e senza voci copiate dal padre; FullControlSids (SYSTEM, Administrators) controllo completo ereditato
+      da file e sottocartelle; SID del cliente ReadAndExecute solo su questa cartella (attraversamento verso
+      Cache\media, nessuna scrittura). Nessuna voce per Users, Authenticated Users, Everyone o CREATOR OWNER.
+      Equivalente: icacls <radice> /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*<SID cliente>:(RX)".
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Costruisce solo un oggetto in memoria: l''ACL la applica il chiamante dietro ShouldProcess.')]
+    [CmdletBinding()]
+    [OutputType([System.Security.AccessControl.DirectorySecurity])]
+    param(
+        [Parameter(Mandatory)][string[]]$FullControlSids,
+        [Parameter(Mandatory)][string]$ClientSid
+    )
+    $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetAccessRuleProtection($true, $false)
+    $toChildren = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $propagation = [System.Security.AccessControl.PropagationFlags]::None
+    $allow = [System.Security.AccessControl.AccessControlType]::Allow
+    foreach ($sid in $FullControlSids) {
+        $identity = [System.Security.Principal.SecurityIdentifier]::new($sid)
+        $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($identity, [System.Security.AccessControl.FileSystemRights]::FullControl, $toChildren, $propagation, $allow))
+    }
+    $client = [System.Security.Principal.SecurityIdentifier]::new($ClientSid)
+    $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($client, [System.Security.AccessControl.FileSystemRights]::ReadAndExecute,
+            [System.Security.AccessControl.InheritanceFlags]::None, $propagation, $allow))
+    $acl
+}
+
+function Get-StationAclKey {
+    <#
+    .SYNOPSIS
+      Voci di un'ACL normalizzate come nell'agente: raggruppate per SID, tipo, ereditarietà e propagazione,
+      con i diritti uniti (Windows può dividere o unire le voci).
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rules)
+    $groups = @{}
+    foreach ($rule in $Rules) {
+        $key = '{0}|{1}|{2}|{3}' -f $rule.IdentityReference.Value, [int]$rule.AccessControlType, [int]$rule.InheritanceFlags, [int]$rule.PropagationFlags
+        $current = if ($groups.ContainsKey($key)) { $groups[$key] } else { 0 }
+        $groups[$key] = $current -bor [int]$rule.FileSystemRights
+    }
+    @($groups.Keys | ForEach-Object { '{0}|{1}' -f $_, $groups[$_] } | Sort-Object)
+}
+
+function Test-StationDirectoryAcl {
+    <#
+    .SYNOPSIS
+      Vero se l'ACL è protetta, senza voci ereditate e con le stesse voci di quella attesa (stesso confronto
+      di WindowsFileSystemSecurity.MatchesExpected nell'agente, piano 052).
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][System.Security.AccessControl.FileSystemSecurity]$Actual,
+        [Parameter(Mandatory)][System.Security.AccessControl.FileSystemSecurity]$Expected
+    )
+    if (-not $Actual.AreAccessRulesProtected) {
+        return $false
+    }
+    $sidType = [System.Security.Principal.SecurityIdentifier]
+    $actualRules = @($Actual.GetAccessRules($true, $true, $sidType))
+    if (@($actualRules | Where-Object { $_.IsInherited }).Count -gt 0) {
+        return $false
+    }
+    $expectedRules = @($Expected.GetAccessRules($true, $false, $sidType))
+    $left = @(Get-StationAclKey -Rules $actualRules)
+    $right = @(Get-StationAclKey -Rules $expectedRules)
+    ($left -join "`n") -ceq ($right -join "`n")
+}
+
+function New-StationProtectedDirectory {
+    <#
+    .SYNOPSIS
+      Crea la cartella già con l'ACL indicata (nessun istante con l'ACL ereditata dal padre). La conferma
+      ShouldProcess la chiede il chiamante.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'La conferma la chiede Initialize-StationDataRoot prima di chiamarla.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][System.Security.AccessControl.DirectorySecurity]$Security
+    )
+    [System.IO.FileSystemAclExtensions]::Create([System.IO.DirectoryInfo]::new($Path), $Security)
+}
+
+function Initialize-StationDataRoot {
+    <#
+    .SYNOPSIS
+      Crea la radice dei dati già protetta oppure, se esiste ed è sicura, ne riallinea l'ACL se diversa
+      (piano 053, SC-01, SC-07). Un collegamento o una cartella di un altro proprietario ferma lo script
+      senza modifiche. Le sottocartelle Agent, Cache e media le crea l'agente (piano 052).
+    #>
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][System.Security.AccessControl.DirectorySecurity]$Security,
+        [Parameter(Mandatory)][string[]]$TrustedOwnerSids
+    )
+    # Verifica ripetuta subito prima di agire: la radice può essere cambiata dopo i controlli iniziali.
+    $problem = Get-StationDirectoryProblem -Path $Path -TrustedOwnerSids $TrustedOwnerSids
+    if ($null -ne $problem) {
+        throw $problem
+    }
+    if ($null -eq (Get-StationPathAttribute -Path $Path)) {
+        if ($PSCmdlet.ShouldProcess($Path, 'Creazione della radice dei dati già protetta: SYSTEM e Administrators controllo completo, cliente lettura ed esecuzione sulla sola cartella')) {
+            New-StationProtectedDirectory -Path $Path -Security $Security
+        }
+        return
+    }
+    if (Test-StationDirectoryAcl -Actual (Get-Acl -LiteralPath $Path) -Expected $Security) {
+        Write-Verbose "La radice dei dati '$Path' ha già l'ACL attesa: nessuna modifica."
+        return
+    }
+    if ($PSCmdlet.ShouldProcess($Path, 'Riallineamento dell''ACL della radice dei dati: SYSTEM e Administrators controllo completo, cliente lettura ed esecuzione sulla sola cartella, ereditarietà disattivata')) {
+        # DA VERIFICARE SUL PC PILOTA: 'icacls <DataRoot>' mostra solo le tre voci, nessuna (I) ereditata da ProgramData.
+        Set-Acl -LiteralPath $Path -AclObject $Security
+    }
 }
 
 function Get-StationClientUser {
@@ -433,6 +706,10 @@ if ([string]::IsNullOrEmpty($ServiceName)) {
 elseif ($ServiceName -ne $packageServiceName) {
     Write-Warning "-ServiceName '$ServiceName' è diverso da Agent:ServiceName ('$packageServiceName') del pacchetto: allinea la configurazione dell'agente."
 }
+$agentPackageSettings = Join-Path -Path $agentPackage -ChildPath 'appsettings.json'
+$packageDataDirectory = Get-PackageAgentDirectory -AgentSettingsPath $agentPackageSettings -Key 'DataDirectory'
+$packageCacheDirectory = Get-PackageAgentDirectory -AgentSettingsPath $agentPackageSettings -Key 'CacheDirectory'
+$data = Assert-SafeDataRoot -Path $DataRoot -PackageDataDirectory $packageDataDirectory
 
 $clientUser = Get-StationClientUser -Name $ClientUserName
 if ($null -eq $clientUser) {
@@ -444,6 +721,18 @@ if (Test-ClientUserIsAdministrator -UserName $ClientUserName -UserSid ([string]$
 if (-not (Test-WebView2Runtime -RegistryKeys $settings.WebView2ClientKeys)) {
     Write-Warning 'WebView2 Runtime non trovato: la shell non partirà finché non lo installi (Evergreen, per la macchina; Q75).'
 }
+
+# Radice dei dati e sottocartelle dell'agente già esistenti (piano 053): un collegamento o una cartella creata da un
+# altro utente ferma lo script qui, prima di qualunque modifica. L'ordine è dall'alto verso il basso.
+$dataTree = [System.Collections.Generic.List[string]]::new()
+$dataTree.Add($data)
+$dataTree.Add($packageDataDirectory)
+if (-not [string]::IsNullOrEmpty($packageCacheDirectory)) {
+    $dataTree.Add($packageCacheDirectory)
+    $dataTree.Add((Join-Path -Path $packageCacheDirectory -ChildPath $settings.DataRoot.MediaFolder))
+}
+Assert-StationDataTree -Paths $dataTree.ToArray() -TrustedOwnerSids $settings.DataRoot.TrustedOwnerSids
+$dataRootSecurity = New-StationDataRootSecurity -FullControlSids $settings.DataRoot.FullControlSids -ClientSid ([string]$clientUser.SID)
 
 $agentDir = Join-Path -Path $root -ChildPath $settings.Components.Agent
 $shellDir = Join-Path -Path $root -ChildPath $settings.Components.Shell
@@ -501,7 +790,13 @@ if (Test-Path -LiteralPath $shellSettings -PathType Leaf) {
     Update-ShellPathSetting -SettingsPath $shellSettings -AgentExecutablePath $agentExe -ClientUiDirectory $clientUiDir
 }
 
-# --- 6. Servizio ------------------------------------------------------------------------------------------
+# --- 6. Radice dei dati (piano 053) ------------------------------------------------------------------------
+
+# Dopo la copia, prima del servizio: l'agente trova la radice già protetta al primo avvio e non la crea mai lui
+# con l'ACL ereditata da ProgramData (in cui un utente standard può creare cartelle).
+Initialize-StationDataRoot -Path $data -Security $dataRootSecurity -TrustedOwnerSids $settings.DataRoot.TrustedOwnerSids
+
+# --- 7. Servizio ------------------------------------------------------------------------------------------
 
 if ($null -eq $existingService) {
     if ($PSCmdlet.ShouldProcess($ServiceName, "Creazione del servizio LocalSystem ad avvio automatico ('$agentExe')")) {
@@ -518,7 +813,7 @@ if ($PSCmdlet.ShouldProcess($ServiceName, "Ripristino: $($settings.Service.Recov
     Invoke-ServiceControl -Arguments @('failureflag', $ServiceName, '1')
 }
 
-# --- 7. Sorgenti del registro eventi ----------------------------------------------------------------------
+# --- 8. Sorgenti del registro eventi ----------------------------------------------------------------------
 
 foreach ($source in $settings.EventSources) {
     if (-not (Test-StationEventSource -Name $source) -and
@@ -527,7 +822,7 @@ foreach ($source in $settings.EventSources) {
     }
 }
 
-# --- 8. Avvio facoltativo ----------------------------------------------------------------------------------
+# --- 9. Avvio facoltativo ----------------------------------------------------------------------------------
 
 if ($Start) {
     if ($PSCmdlet.ShouldProcess($ServiceName, 'Avvio del servizio')) {

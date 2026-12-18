@@ -72,14 +72,65 @@ public static class AclHelpers
     }
 }
 
-/// <summary>ACL finta: crea la cartella senza toccare l'ACL e riporta il valore scelto dal test.</summary>
+/// <summary>ACL finta: riporta il valore scelto dal test.</summary>
 internal sealed class FakeAclInspector : IAclInspector
 {
     public bool Broad { get; set; }
 
-    public void CreateRestricted(string path) => Directory.CreateDirectory(path);
+    public HashSet<string> BroadPaths { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public bool GrantsAccessToBroadGroups(string path) => Broad;
+    public bool GrantsAccessToBroadGroups(string path) => Broad || BroadPaths.Contains(FakeFileSystemSecurity.Key(path));
+}
+
+/// <summary>
+/// File system finto per le cartelle protette (piano 052): esistenza e tipo dal disco (cartelle temporanee), piu' reparse point,
+/// proprietari e ACL diverse scelti dal test. Crea le cartelle senza ACL e registra le chiamate; mai SetAccessControl.
+/// </summary>
+internal sealed class FakeFileSystemSecurity : IFileSystemSecurity
+{
+    private readonly WindowsFileSystemSecurity _real = new();
+
+    public HashSet<string> ReparsePoints { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<string, SecurityIdentifier> Owners { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public HashSet<string> Mismatched { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public ConcurrentQueue<string> Calls { get; } = new();
+
+    public ConcurrentDictionary<string, DirectorySecurity> Applied { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public static string Key(string path) => Path.GetFullPath(path).TrimEnd('\\');
+
+    public bool Exists(string path) => ReparsePoints.Contains(Key(path)) || _real.Exists(path);
+
+    public bool IsDirectory(string path) => ReparsePoints.Contains(Key(path)) || (_real.Exists(path) && _real.IsDirectory(path));
+
+    public bool IsReparsePoint(string path) => ReparsePoints.Contains(Key(path)) || (_real.Exists(path) && _real.IsReparsePoint(path));
+
+    public SecurityIdentifier? GetOwner(string path) =>
+        Owners.TryGetValue(Key(path), out var owner) ? owner : new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+
+    public bool MatchesExpected(string path, DirectorySecurity expected) => !Mismatched.Contains(Key(path));
+
+    public void CreateProtected(string path, DirectorySecurity security)
+    {
+        Calls.Enqueue("create:" + Key(path));
+        Applied[Key(path)] = security;
+        if (!Directory.Exists(Path.GetDirectoryName(Key(path))))
+        {
+            throw new InvalidOperationException("Padre assente: ProtectedDirectories non deve creare i padri.");
+        }
+
+        Directory.CreateDirectory(path);
+    }
+
+    public void ApplyProtected(string path, DirectorySecurity security)
+    {
+        Calls.Enqueue("apply:" + Key(path));
+        Applied[Key(path)] = security;
+        Mismatched.Remove(Key(path));
+    }
 }
 
 /// <summary>Console finta: registra tutto l'output; il codice segreto si sceglie dal test.</summary>
