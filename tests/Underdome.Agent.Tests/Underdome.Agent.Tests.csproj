@@ -25,4 +25,8 @@
     <!-- Piano 037: orologio finto con timer gia' usato dai test del server (nessun pacchetto in piu'). -->
     <Compile Include="..\Underdome.Server.Tests\Support\TimerTimeProvider.cs" Link="Support\TimerTimeProvider.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Piano 047, par. 5.2-5.3: elenchi dei testi vietati, dei pacchetti e delle DLL native ammessi, con il motivo. -->
+    <None Update="Architecture\anticheat-constraints.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

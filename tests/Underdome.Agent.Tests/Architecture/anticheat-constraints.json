@@ -1,0 +1,58 @@
+{
+  "$comment": "Piano 047 (AG-11, AG-12, AG-13, D-05): elenchi chiusi usati da ForbiddenApiSourceScanTests. Ogni voce ha il motivo. Aggiungere un'eccezione richiede un piano approvato.",
+  "forbiddenSourceTokens": [
+    { "token": "SetWindowsHookEx", "reason": "Hook globale su tastiera/mouse/finestre: gli anticheat lo considerano un keylogger o un cheat (AG-11)." },
+    { "token": "SetWinEventHook", "reason": "Hook sugli eventi delle finestre di altri processi (AG-11)." },
+    { "token": "RegisterHotKey", "reason": "Scorciatoia globale intercettata nel codice: le scorciatoie si bloccano solo con criteri e registro (AG-13)." },
+    { "token": "RegisterRawInputDevices", "reason": "Lettura dell'input grezzo di tastiera e mouse anche fuori dalla propria finestra (AG-11, AG-13)." },
+    { "token": "ReadProcessMemory", "reason": "Lettura della memoria di altri processi, cioe' dei giochi (AG-11)." },
+    { "token": "WriteProcessMemory", "reason": "Scrittura della memoria di altri processi (AG-11)." },
+    { "token": "VirtualAllocEx", "reason": "Allocazione di memoria in un altro processo, primo passo dell'iniezione (AG-11)." },
+    { "token": "VirtualProtectEx", "reason": "Modifica della protezione della memoria di un altro processo (AG-11)." },
+    { "token": "CreateRemoteThread", "reason": "Thread in un altro processo: iniezione di codice (AG-11)." },
+    { "token": "NtCreateThreadEx", "reason": "Variante non documentata della creazione di thread remoti (AG-11)." },
+    { "token": "QueueUserAPC", "reason": "Accodamento di codice su thread altrui, tecnica d'iniezione (AG-11)." },
+    { "token": "SetThreadContext", "reason": "Modifica dei registri di un thread, tecnica d'iniezione (AG-11)." },
+    { "token": "DebugActiveProcess", "reason": "Debugger attaccato a un processo: espulsione immediata dagli anticheat (AG-11)." },
+    { "token": "LoadLibrary", "reason": "Caricamento dinamico di DLL native: base della DLL injection; agente e shell usano solo import statici in elenco (AG-11, AG-12)." },
+    { "token": "SendInput", "reason": "Input simulato verso altre finestre (AG-11, AG-13)." },
+    { "token": "keybd_event", "reason": "Input simulato da tastiera (AG-11, AG-13)." },
+    { "token": "mouse_event", "reason": "Input simulato del mouse (AG-11, AG-13)." },
+    { "token": "DeviceIoControl", "reason": "Comunicazione con driver: agente e shell non usano driver (AG-11, D-05)." },
+    { "token": ".MainModule", "reason": "Process.MainModule apre il processo con diritti di lettura della memoria (AG-11; piano 044, Q64)." },
+    { "token": ".Modules", "reason": "Process.Modules legge l'elenco dei moduli dalla memoria del processo (AG-11; piano 044, Q64)." },
+    { "token": "PROCESS_VM_", "reason": "Diritti di lettura/scrittura/operazioni sulla memoria di un processo (AG-11)." },
+    { "token": "PROCESS_ALL_ACCESS", "reason": "Accesso completo a un processo: ammessi solo QueryLimitedInformation, Synchronize, Terminate (AG-11, AG-12)." },
+    { "token": "PROCESS_CREATE_THREAD", "reason": "Diritto di creare thread in un processo: iniezione (AG-11)." },
+    { "token": "Topmost=\"True\"", "reason": "Finestra sempre in primo piano sopra i giochi: nessun overlay (AG-11, FE-08)." },
+    { "token": "Topmost = true", "reason": "Finestra sempre in primo piano sopra i giochi, da codice (AG-11, FE-08)." },
+    { "token": "WS_EX_TOPMOST", "reason": "Stile di finestra sempre in primo piano (AG-11)." },
+    { "token": "HWND_TOPMOST", "reason": "Finestra portata sopra le altre con SetWindowPos (AG-11)." },
+    { "token": "SetWindowPos", "reason": "Spostamento o ordine Z di finestre, anche altrui: niente finestre sopra i giochi (AG-11)." },
+    { "token": "SetParent", "reason": "Riparentare finestre di altri processi (overlay o cattura) (AG-11)." },
+    { "token": "SetWindowLong", "reason": "Modifica di stile o procedura di finestre (subclassing, topmost, trasparenza) (AG-11)." },
+    { "token": "CreateService", "reason": "Creazione di servizi o driver dal codice: l'installazione la fa solo lo script della postazione (AG-11, D-05)." },
+    { "token": "sc.exe", "reason": "Gestione di servizi o driver dal codice (AG-11, D-05)." },
+    { "token": "AddHook(", "reason": "Hook della procedura di finestra della shell (HwndSource.AddHook), vietato dal piano 042, par. 5.9; consolidato qui dal piano 047 (AG-13)." }
+  ],
+  "allowedPackages": [
+    { "pattern": "Microsoft.Extensions.*", "reason": "Hosting, configurazione, logging (servizio di Windows, registro eventi)." },
+    { "pattern": "Microsoft.AspNetCore.SignalR.Client", "reason": "Collegamento in uscita al server (AG-02, piano 037)." },
+    { "pattern": "Microsoft.Data.Sqlite", "reason": "Journal locale e coda offline (piano 036)." },
+    { "pattern": "System.Security.Cryptography.ProtectedData", "reason": "Token della postazione cifrato con DPAPI (piano 036, SC-13)." },
+    { "pattern": "Microsoft.Web.WebView2", "reason": "Host del frontend della postazione nella shell (piano 042)." }
+  ],
+  "allowedNativeDlls": [
+    { "name": "e_sqlite3.dll", "reason": "Motore SQLite nativo del pacchetto Microsoft.Data.Sqlite (piano 036)." },
+    { "name": "WebView2Loader.dll", "reason": "Caricatore del runtime WebView2 del pacchetto Microsoft.Web.WebView2 (piano 042)." }
+  ],
+  "allowedNativeExecutables": [
+    { "name": "Underdome.Agent.exe", "reason": "Apphost .NET dell'agente (piano 046)." },
+    { "name": "Underdome.Shell.exe", "reason": "Apphost .NET della shell (piano 046)." }
+  ],
+  "forbiddenFileExtensions": [
+    { "extension": ".sys", "reason": "Driver in modalita' kernel (AG-11, D-05)." },
+    { "extension": ".inf", "reason": "Installazione di driver (AG-11, D-05)." },
+    { "extension": ".cat", "reason": "Catalogo firmato di un pacchetto driver (AG-11, D-05)." }
+  ]
+}

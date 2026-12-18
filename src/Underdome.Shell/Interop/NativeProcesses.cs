@@ -7,7 +7,7 @@ namespace Underdome.Shell.Interop;
 
 /// <summary>
 /// Letture sui processi e sulle finestre tramite gli import ammessi (piano 042, par. 5.4, 5.6, 5.7). Nessun accesso alla
-/// memoria o ai moduli di altri processi (niente <c>Process.MainModule</c>, AG-11).
+/// memoria o ai moduli di altri processi (niente modulo principale né elenco dei moduli, AG-11).
 /// </summary>
 // Req: AG-11, AG-12, SC-01
 internal static unsafe class NativeProcesses

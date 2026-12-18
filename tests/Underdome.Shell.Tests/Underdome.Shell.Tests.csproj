@@ -24,4 +24,8 @@
     <ProjectReference Include="..\..\src\Underdome.Shell\Underdome.Shell.csproj" />
     <ProjectReference Include="..\..\src\Underdome.Contracts\Underdome.Contracts.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Piano 047, par. 5.1: lettura degli import nativi condivisa con i test di architettura dell'agente. -->
+    <Compile Include="..\Underdome.Agent.Tests\Architecture\NativeImportInspector.cs" Link="Architecture\NativeImportInspector.cs" />
+  </ItemGroup>
 </Project>

@@ -116,7 +116,7 @@ Annota esito, data e versione in `docs/06-collaudo-pilota.md`.
 4. [ ] `icacls "$env:ProgramFiles\Underdome"`: `Users` solo lettura ed esecuzione; come `Cliente`, creare un file in `%ProgramFiles%\Underdome\Agent` fallisce con "Accesso negato" (SC-01).
 5. [ ] `Uninstall-UnderdomeStation.ps1` e reinstallazione (paragrafi 4 e 7, senza nuovo `enroll`): la postazione torna `Online` con lo stesso numero, senza nuova registrazione (dati conservati, NF-08).
 
-Poi le prove sul pilota dei piani 036–045 (sezione "Collaudo sul PC pilota" di ciascun piano: registrazione, collegamento e coda offline, comandi e pulizia, catalogo, supervisione della shell, pipe, WebView2, frontend, avvio dei giochi, chiusura delle app) e la verifica anticheat del piano 047.
+Poi il collaudo completo di M4 del paragrafo 12 (piani 036–047).
 
 ## 9. Aggiornamento e disinstallazione
 
@@ -147,3 +147,56 @@ Avvia il server (se non risponde già), compila `client-ui`, compila agente e sh
 - `Get-LocalGroupMember` in PowerShell 7: con membri orfani o account Microsoft Entra nel gruppo Administrators può fallire; in quel caso lo script si ferma e chiede di controllare a mano.
 - ACL: `icacls` dopo l'installazione mostra solo le tre voci, propagate a tutti i file.
 - Riavvio con `failureflag`: un'uscita con codice diverso da 0 (per esempio configurazione non valida, codice 3) fa ripartire il servizio ogni 5 s finché non si corregge; per fermarlo `Stop-Service Underdome.Agent`.
+
+## 12. Collaudo M4 sul PC pilota (piano 047)
+
+Ultima prova di M4: agente e shell installati insieme ai 4 giochi con anticheat. Si fa **solo sul PC pilota** (D-15), dall'utente o da Max, con il pacchetto generato da `publish-station.ps1`. Gli esiti si scrivono nel modello di `docs/06-collaudo-pilota.md` (data, versione, esito, note), una riga per voce, **in quest'ordine**.
+
+Prima di partire, sul PC di sviluppo: `./scripts/test.ps1` verde. Dopo `./scripts/publish-station.ps1` riesegui anche `dotnet test tests/Underdome.Agent.Tests`: il test `PublishedStation_HasOnlyAllowedNativeBinaries_AndNoDrivers` controlla `artifacts/station` (nessun driver, DLL native solo `e_sqlite3.dll` e `WebView2Loader.dll`, eseguibili nativi solo gli apphost di agente e shell). Annota la versione del pacchetto (data della build o commit) nella colonna "Versione".
+
+| # | Prova | Come | Atteso (requisiti) |
+| --- | --- | --- | --- |
+| 1 | Installazione e avvio senza accesso | Paragrafi 4, 7 e 8 (piano 046) | Servizio `Auto`, `LocalSystem`, `Running` prima dell'accesso; postazione `Online`; riparte dopo `Stop-Process -Force`; ACL corrette (AG-01, SC-01, NF-08) |
+| 2 | Registrazione, collegamento, cavo staccato | `enroll` (paragrafo 5); cavo di rete staccato 2 minuti con una sessione aperta, poi riattaccato (piani 036, 037) | MAC giusto nel pannello; `Offline` e poi `Online` entro ~30 s dal riattacco; nessun evento perso, tempo riconciliato (AG-02, TR-04, WL-01) |
+| 3 | Sessione completa con pulizia | Richiesta di accesso dalla postazione, accettazione, "Termina sessione", "Chiudi conto"; con e senza il consenso del paragrafo 6 (piano 038) | Senza consenso `Blocked`; con consenso `Ready`; "Invia messaggio" compare sulla postazione (AG-03, AG-04, AG-05) |
+| 4 | Catalogo e installati | Catalogo con Fortnite, League of Legends, Warzone, Rocket League, Steam, Discord; poi tablet spento e riavvio della postazione (piano 039) | Installate solo le voci presenti; catalogo e copertine disponibili anche senza tablet (FE-09, FE-10) |
+| 5 | Shell | Accesso come `Cliente`; Gestione attività → Dettagli, colonna "Elevato"; da amministratore terminare `Underdome.Shell.exe` **3 volte** misurando il tempo nel Visualizzatore eventi; poi 6 volte in un minuto (piani 040, 042) | Schermo intero senza bordi, non in primo piano fisso, "Elevato" = No; riavvio ≤ 3000 ms in tutte e 3 le misure (annotarle); avviso `shell-crash-loop` nel pannello (AG-06, AG-08, SC-01) |
+| 6 | Pipe | Con l'utente `Cliente`, da PowerShell, un client della pipe `Agent:Pipe:Name` che non è la shell; poi con un secondo utente standard (piano 041) | Client estraneo disconnesso con avviso `pipe-client-rejected`; secondo utente: accesso negato (SC-01) |
+| 7a | Fortnite (EAC) | Vedi "Prova per ciascun gioco" sotto | Tutte le voci della prova verdi (NF-01, AG-07, AG-09, AG-10, AG-11, TR-03) |
+| 7b | League of Legends (Vanguard) | Come 7a | Come 7a |
+| 7c | Warzone (Ricochet) | Come 7a | Come 7a |
+| 7d | Rocket League | Come 7a | Come 7a |
+| 8 | Alimentazione | Con la postazione `Ready`: "Spegni" dal pannello, poi Wake-on-LAN dal pannello; "Riavvia"; "Termina sessione e spegni" con una sessione aperta (piano 045) | Spenta entro ~15 s, poi `Online` entro 3 minuti passando da `Avvio` e `Pulizia`; riavvio con ritorno a `Ready`; conto, pulizia e spegnimento in quest'ordine (WL-05, WL-03, D-20) |
+| 9 | CPU e memoria durante una partita | Comandi sotto, durante la partita di uno dei giochi (prima misura; quella definitiva è in M7) | Agente e shell < 1% CPU in media e < 300 MB insieme (NF-03) |
+| 10 | Prove di fuga | Win, Win+R, Ctrl+Shift+Esc, Alt+Tab, Ctrl+Alt+Canc, AppLocker | **Non in M4**: scrivere "rimandate a M6" (AG-13, SC-03, SC-04) |
+
+### Prova per ciascun gioco (voci 7a–7d)
+
+1. Dalla shell, "Avvia" sulla voce del gioco: il launcher si apre; durante accesso e aggiornamenti il pannello mostra la sessione **senza** tempo partito.
+2. All'apertura del gioco il tempo parte (TR-03): annota il ritardo tra la comparsa del gioco e la partenza del tempo (atteso 2–4 s).
+3. Una partita **completa**, senza espulsioni, errori né avvisi dell'anticheat (NF-01, AG-11). Se l'anticheat reagisce, la voce è rossa: annota il messaggio esatto e l'ora.
+4. Avviato lo stesso gioco dall'interno del launcher, senza "Avvia": il tempo parte lo stesso. Aperti solo Steam o Discord: il tempo non parte.
+5. "Chiudi app" dal pannello durante la partita: annota se il gioco si chiude con `WM_CLOSE` o solo con la terminazione, e se l'anticheat segnala qualcosa (AG-10).
+6. Dal registro eventi (`Underdome.Agent`): annota il nome reale del processo, il percorso, se `QueryFullProcessImageName` sul processo del gioco riesce o è negato, e se `PROCESS_TERMINATE` è stato concesso (Q64). Un diniego **non** è un errore dell'agente: vale solo il nome del file e, se la chiusura fallisce, la postazione va in `Blocked` (SC-10).
+
+### Misura di CPU e memoria (voce 9)
+
+Da PowerShell come amministratore, con la partita in corso da almeno 2 minuti:
+
+```powershell
+$cores = [Environment]::ProcessorCount
+foreach ($name in 'Underdome.Agent', 'Underdome.Shell') {
+    $samples = (Get-Counter "\Process($name)\% Processor Time" -SampleInterval 5 -MaxSamples 12).CounterSamples
+    $cpu = ($samples | Measure-Object CookedValue -Average).Average / $cores
+    $mb = (Get-Process -Name $name).WorkingSet64 / 1MB
+    '{0}: CPU media {1:N2}% - memoria {2:N0} MB' -f $name, $cpu, $mb
+}
+Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum |
+    ForEach-Object { 'WebView2: {0:N0} MB' -f ($_.Sum / 1MB) }
+```
+
+Con Windows in italiano il contatore si chiama `\Processo(<nome>)\% Tempo processore`. Annota i tre valori nella voce 9.
+
+### Esito
+
+"Passato" solo con tutte le voci da 1 a 9 verdi (la 10 è rimandata a M6), come da `pilot-pc-checklist`. Altrimenti apri un problema con l'ID del requisito (per un anticheat che reagisce: `AG-11` e il piano coinvolto) e **non** estendere a 3 postazioni.

@@ -1,9 +1,12 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using Underdome.Agent.Tests.Architecture;
+using Underdome.Tests.Architecture;
 
 namespace Underdome.Agent.Tests;
 
-// Req: D-03, AG-12 - confini dell'assembly dell'agente (docs/04-progettazione-tecnica.md par. 1, piani 002, 036, 037).
+// Req: D-03, AG-12 - confini dell'assembly dell'agente (docs/04-progettazione-tecnica.md par. 1, piani 002, 036, 037, 047).
+// La scansione del sorgente per API e pattern vietati di agente e shell sta in ForbiddenApiSourceScanTests (piano 047).
 public sealed class ArchitectureTests
 {
     private const string InteropNamespace = "Underdome.Agent.Interop";
@@ -79,12 +82,29 @@ public sealed class ArchitectureTests
     [Trait("Req", "AG-12")]
     public void AgentAssembly_NativeImports_AreInAllowlist()
     {
-        var violations = NativeImports()
-            .Where(i => !NativeApiAllowlist.Entries.Contains((i.Dll, i.EntryPoint)))
-            .Select(i => $"{i.Method.DeclaringType?.FullName}.{i.Method.Name} -> {i.Dll}!{i.EntryPoint}")
-            .ToList();
+        Assert.Empty(NativeImportInspector.NotInAllowlist(NativeImports(), NativeApiAllowlist.Entries));
+    }
 
-        Assert.Empty(violations);
+    [Fact]
+    [Trait("Req", "AG-12")]
+    public void AgentAllowlist_EveryEntry_IsStillImported()
+    {
+        // Piano 047, par. 5.1: l'elenco chiuso resta minimo, una voce non piu' usata fa fallire il test.
+        Assert.Empty(NativeImportInspector.UnusedAllowlistEntries(NativeImports(), NativeApiAllowlist.Entries));
+    }
+
+    [Fact]
+    [Trait("Req", "AG-11")]
+    public void NativeImportCheck_FlagsForbiddenHookImport_InProbeAssembly()
+    {
+        // Piano 047, par. 7: prova di regressione del controllo stesso con un LibraryImport("user32", "SetWindowsHookExW")
+        // dichiarato solo nell'assembly dei test.
+        var probeImports = NativeImportInspector.Imports([typeof(ForbiddenImportProbe)]);
+
+        Assert.Contains(probeImports, i => i.Key == ("user32.dll", "SetWindowsHookExW"));
+        var violations = NativeImportInspector.NotInAllowlist(probeImports, NativeApiAllowlist.Entries);
+        Assert.Contains(violations, v => v.EndsWith("user32.dll!SetWindowsHookExW", StringComparison.Ordinal));
+        Assert.DoesNotContain(probeImports, i => i.Method.DeclaringType?.Assembly == AgentAssembly);
     }
 
     [Fact]
@@ -92,7 +112,7 @@ public sealed class ArchitectureTests
     public void AgentAssembly_NativeImports_AreOnlyInInteropNamespace()
     {
         var declared = AllMethods()
-            .Where(m => IsNativeImport(m) || m.GetCustomAttribute<LibraryImportAttribute>() is not null)
+            .Where(m => NativeImportInspector.IsNativeImport(m) || m.GetCustomAttribute<LibraryImportAttribute>() is not null)
             .Where(m => !(m.DeclaringType?.Namespace ?? string.Empty).StartsWith(InteropNamespace, StringComparison.Ordinal))
             .Select(m => $"{m.DeclaringType?.FullName}.{m.Name}")
             .ToList();
@@ -106,7 +126,7 @@ public sealed class ArchitectureTests
     public void AgentAssembly_NativeImports_ArePresentAndDetected()
     {
         // Il controllo dell'elenco chiuso deve vedere davvero gli import generati da LibraryImport (piano 040).
-        var imports = NativeImports().Select(i => (i.Dll, i.EntryPoint)).ToHashSet();
+        var imports = NativeImports().Select(i => i.Key).ToHashSet();
         Assert.Contains(("kernel32.dll", "OpenProcess"), imports);
         Assert.Contains(("advapi32.dll", "CreateProcessAsUserW"), imports);
     }
@@ -142,20 +162,6 @@ public sealed class ArchitectureTests
             "CreateRemoteThread", "CreateRemoteThreadEx", "VirtualAllocEx", "NtReadVirtualMemory", "NtWriteVirtualMemory",
         ];
         Assert.DoesNotContain(NativeImports(), i => forbidden.Contains(i.EntryPoint, StringComparer.OrdinalIgnoreCase));
-    }
-
-    [Fact]
-    [Trait("Req", "AG-11")]
-    [Trait("Req", "AG-12")]
-    public void AgentSources_NeverReadProcessModulesOrMemory()
-    {
-        // Piano 044, criterio 6: nessun accesso ai moduli o alla memoria dei processi (giochi con anticheat).
-        string[] forbidden = ["MainModule", ".Modules", "ReadProcessMemory", "WriteProcessMemory", "PROCESS_VM", "SetWindowsHookEx", "CreateRemoteThread"];
-        var violations = AgentSourceFiles()
-            .SelectMany(file => forbidden.Where(token => File.ReadAllText(file).Contains(token, StringComparison.Ordinal)).Select(token => $"{file}: {token}"))
-            .ToList();
-
-        Assert.Empty(violations);
     }
 
     [Fact]
@@ -233,27 +239,7 @@ public sealed class ArchitectureTests
         return files;
     }
 
-    private static IEnumerable<MethodInfo> AllMethods() =>
-        AgentAssembly.GetTypes().SelectMany(type => type.GetMethods(AllDeclaredMethods));
+    private static IEnumerable<MethodInfo> AllMethods() => NativeImportInspector.AllMethods(AgentAssembly);
 
-    private static IEnumerable<(MethodInfo Method, string Dll, string EntryPoint)> NativeImports()
-    {
-        foreach (var method in AllMethods().Where(IsNativeImport))
-        {
-            var dllImport = method.GetCustomAttribute<DllImportAttribute>();
-            var library = method.GetCustomAttribute<LibraryImportAttribute>();
-            var dll = (dllImport?.Value ?? library?.LibraryName ?? string.Empty).ToLowerInvariant();
-            if (dll.Length > 0 && !dll.EndsWith(".dll", StringComparison.Ordinal))
-            {
-                dll += ".dll";
-            }
-
-            var entryPoint = dllImport?.EntryPoint ?? library?.EntryPoint ?? method.Name;
-            yield return (method, dll, entryPoint);
-        }
-    }
-
-    private static bool IsNativeImport(MethodInfo method) =>
-        (method.Attributes & MethodAttributes.PinvokeImpl) != 0
-        || method.GetCustomAttribute<DllImportAttribute>() is not null;
+    private static List<NativeImportInspector.NativeImport> NativeImports() => NativeImportInspector.Imports(AgentAssembly);
 }

@@ -1,40 +1,40 @@
 namespace Underdome.Agent.Tests;
 
 /// <summary>
-/// Elenco chiuso delle API native che l'agente puo' importare (AG-11, AG-12; piano 036, par. 5.7). Vuoto nel piano 036:
-/// i piani 040-045 aggiungono solo le voci elencate esplicitamente nel proprio paragrafo, il 047 lo chiude.
-/// Ogni voce: DLL (minuscolo, con estensione) e punto d'ingresso esatto. Mai SetWindowsHookEx, ReadProcessMemory,
-/// WriteProcessMemory, CreateRemoteThread, VirtualAllocEx, LoadLibrary in altri processi o API di driver.
+/// Elenco chiuso definitivo delle API native che l'agente puo' importare (AG-11, AG-12). Aperto vuoto dal piano 036,
+/// riempito solo con le voci dichiarate dai piani 040, 041 e 045 e chiuso dal piano 047: coincide esattamente con gli
+/// import dell'assembly (un import fuori elenco o una voce non piu' usata fanno fallire <see cref="ArchitectureTests"/>).
+/// Ogni voce: DLL (minuscolo, con estensione), punto d'ingresso esatto e piano che la giustifica. Mai SetWindowsHookEx,
+/// ReadProcessMemory, WriteProcessMemory, CreateRemoteThread, VirtualAllocEx, LoadLibrary in altri processi o API di driver.
 /// </summary>
 internal static class NativeApiAllowlist
 {
     public static IReadOnlySet<(string Dll, string EntryPoint)> Entries { get; } = new HashSet<(string, string)>
     {
-        // Piano 040, par. 5.5: sessione del cliente, avvio come utente, percorso dell'immagine (solo le voci usate;
-        // ProcessIdToSessionId e OpenProcessToken, ammessi dal piano, non servono e restano fuori).
-        ("kernel32.dll", "WTSGetActiveConsoleSessionId"),
-        ("kernel32.dll", "OpenProcess"),
-        ("kernel32.dll", "QueryFullProcessImageNameW"),
-        ("kernel32.dll", "CloseHandle"),
-        ("wtsapi32.dll", "WTSQueryUserToken"),
-        ("wtsapi32.dll", "WTSQuerySessionInformationW"),
-        ("wtsapi32.dll", "WTSFreeMemory"),
-        ("advapi32.dll", "DuplicateTokenEx"),
-        ("advapi32.dll", "CreateProcessAsUserW"),
-        ("advapi32.dll", "GetTokenInformation"),
-        ("userenv.dll", "CreateEnvironmentBlock"),
-        ("userenv.dll", "DestroyEnvironmentBlock"),
+        // Piano 040, par. 5.5: sessione del cliente, avvio come utente, percorso dell'immagine.
+        ("kernel32.dll", "WTSGetActiveConsoleSessionId"), // Req: AG-12 - piano 040, sessione attiva della console
+        ("kernel32.dll", "OpenProcess"), // Req: AG-12 - piano 040 (diritti chiusi: QueryLimitedInformation, Synchronize, Terminate dal 045)
+        ("kernel32.dll", "QueryFullProcessImageNameW"), // Req: AG-12 - piano 040/044, percorso dell'immagine (Q64)
+        ("kernel32.dll", "CloseHandle"), // Req: AG-12 - piano 040
+        ("wtsapi32.dll", "WTSQueryUserToken"), // Req: AG-12 - piano 040, token dell'utente della sessione
+        ("wtsapi32.dll", "WTSQuerySessionInformationW"), // Req: AG-12 - piano 040, nome utente della sessione
+        ("wtsapi32.dll", "WTSFreeMemory"), // Req: AG-12 - piano 040
+        ("advapi32.dll", "DuplicateTokenEx"), // Req: AG-12 - piano 040, token primario per CreateProcessAsUser
+        ("advapi32.dll", "CreateProcessAsUserW"), // Req: AG-12 - piano 040, shell e voci del catalogo nella sessione del cliente
+        ("advapi32.dll", "GetTokenInformation"), // Req: AG-12 - piano 040/041, utente e livello del token
+        ("userenv.dll", "CreateEnvironmentBlock"), // Req: AG-12 - piano 040, ambiente dell'utente
+        ("userenv.dll", "DestroyEnvironmentBlock"), // Req: AG-12 - piano 040
 
         // Piano 041, par. 5.2 e 5.8: verifica del chiamante della pipe della shell (processo, sessione, utente del token).
-        ("kernel32.dll", "GetNamedPipeClientProcessId"),
-        ("kernel32.dll", "ProcessIdToSessionId"),
-        ("advapi32.dll", "OpenProcessToken"),
+        ("kernel32.dll", "GetNamedPipeClientProcessId"), // Req: AG-12 - piano 041
+        ("kernel32.dll", "ProcessIdToSessionId"), // Req: AG-12 - piano 041
+        ("advapi32.dll", "OpenProcessToken"), // Req: AG-12 - piano 041 (e 045, token del processo dell'agente per il privilegio)
 
         // Piano 045, par. 5.4: terminazione dei processi del cliente rimasti dopo WM_CLOSE (solo AppCloser) e spegnimento
         // ordinato (solo WindowsPowerApi, registrata solo con SessionMode = Wts).
-        ("kernel32.dll", "TerminateProcess"),
-        ("advapi32.dll", "InitiateShutdownW"),
-        ("advapi32.dll", "AdjustTokenPrivileges"),
-        ("advapi32.dll", "LookupPrivilegeValueW"),
+        ("kernel32.dll", "TerminateProcess"), // Req: AG-12 - piano 045, solo AppCloser
+        ("advapi32.dll", "InitiateShutdownW"), // Req: AG-12 - piano 045, solo NativePower
+        ("advapi32.dll", "AdjustTokenPrivileges"), // Req: AG-12 - piano 045, SeShutdownPrivilege dell'agente
+        ("advapi32.dll", "LookupPrivilegeValueW"), // Req: AG-12 - piano 045
     };
 }

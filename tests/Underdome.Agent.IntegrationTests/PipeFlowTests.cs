@@ -18,8 +18,12 @@ using ServerAccessRequestStatus = Underdome.Server.Persistence.Entities.AccessRe
 
 namespace Underdome.Agent.IntegrationTests;
 
-/// <summary>I test che avviano o uccidono <c>Underdome.Agent.TestApp</c> non girano in parallelo tra loro.</summary>
-[CollectionDefinition(Name)]
+/// <summary>
+/// I test che avviano o uccidono <c>Underdome.Agent.TestApp</c> non girano in parallelo tra loro, e nemmeno con le altre
+/// collezioni dell'assembly (<c>DisableParallelization</c>): usano processi veri e, per AG-08, un cronometro reale che non
+/// deve dipendere dal carico degli altri test d'integrazione nello stesso processo.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class TestAppProcessesGroup
 {
     public const string Name = "TestApp processes";

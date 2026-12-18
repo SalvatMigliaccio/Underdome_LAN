@@ -4,10 +4,13 @@ using System.Reflection.Emit;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Underdome.Shell.Tests.Support;
+using Underdome.Tests.Architecture;
 
 namespace Underdome.Shell.Tests;
 
-// Req: AG-11, AG-12, AG-13, SC-01 - vincoli anticheat della shell (piano 042, par. 5.8-5.9; criteri 1 e 8).
+// Req: AG-11, AG-12, AG-13, SC-01 - vincoli anticheat della shell (piano 042, par. 5.8-5.9; criteri 1 e 8; piano 047).
+// La scansione del sorgente per API e pattern vietati di agente e shell sta in
+// tests/Underdome.Agent.Tests/ForbiddenApiSourceScanTests.cs (piano 047, par. 5.2).
 public sealed partial class ShellArchitectureTests
 {
     private const string InteropNamespace = "Underdome.Shell.Interop";
@@ -29,12 +32,15 @@ public sealed partial class ShellArchitectureTests
     [Trait("Req", "AG-12")]
     public void ShellAssembly_NativeImports_AreInAllowlist()
     {
-        var violations = NativeImports()
-            .Where(i => !NativeApiAllowlist.Entries.Contains((i.Dll, i.EntryPoint)))
-            .Select(i => $"{i.Method.DeclaringType?.FullName}.{i.Method.Name} -> {i.Dll}!{i.EntryPoint}")
-            .ToList();
+        Assert.Empty(NativeImportInspector.NotInAllowlist(NativeImports(), NativeApiAllowlist.Entries));
+    }
 
-        Assert.Empty(violations);
+    [Fact]
+    [Trait("Req", "AG-12")]
+    public void ShellAllowlist_EveryEntry_IsStillImported()
+    {
+        // Piano 047, par. 5.1: l'elenco chiuso resta minimo, una voce non piu' usata fa fallire il test.
+        Assert.Empty(NativeImportInspector.UnusedAllowlistEntries(NativeImports(), NativeApiAllowlist.Entries));
     }
 
     [Fact]
@@ -43,10 +49,10 @@ public sealed partial class ShellArchitectureTests
     public void ShellAssembly_NativeImports_ArePresentAndDetected()
     {
         // Il controllo dell'elenco chiuso deve vedere davvero gli import generati da LibraryImport.
-        var imports = NativeImports().Select(i => (i.Dll, i.EntryPoint)).ToHashSet();
+        var imports = NativeImports().Select(i => i.Key).ToHashSet();
         Assert.Contains(("user32.dll", "PostMessageW"), imports);
         Assert.Contains(("kernel32.dll", "GetNamedPipeServerProcessId"), imports);
-        Assert.Equal(NativeApiAllowlist.Entries.Count, imports.Count);
+        Assert.True(imports.SetEquals(NativeApiAllowlist.Entries));
     }
 
     [Fact]
@@ -54,7 +60,7 @@ public sealed partial class ShellArchitectureTests
     public void ShellAssembly_NativeImports_AreOnlyInInteropNamespace()
     {
         var declared = AllMethods()
-            .Where(m => IsNativeImport(m) || m.GetCustomAttribute<LibraryImportAttribute>() is not null)
+            .Where(m => NativeImportInspector.IsNativeImport(m) || m.GetCustomAttribute<LibraryImportAttribute>() is not null)
             .Where(m => !(m.DeclaringType?.Namespace ?? string.Empty).StartsWith(InteropNamespace, StringComparison.Ordinal))
             .Select(m => $"{m.DeclaringType?.FullName}.{m.Name}")
             .ToList();
@@ -129,20 +135,6 @@ public sealed partial class ShellArchitectureTests
     }
 
     [Fact]
-    [Trait("Req", "AG-13")]
-    public void ShellSources_NoHotKeysHooksOrSimulatedInput()
-    {
-        string[] forbidden = ["RegisterHotKey", "SetWindowsHookEx", "SetWinEventHook", "SendInput", "keybd_event", "mouse_event", "HwndSource.AddHook", "AddHook("];
-        var violations = RepoPaths.ShellSourceFiles(".cs", ".xaml")
-            .SelectMany(f => File.ReadAllLines(f).Select(line => (File: f, Line: line)))
-            .Where(x => !x.Line.TrimStart().StartsWith("//", StringComparison.Ordinal))
-            .Where(x => forbidden.Any(token => x.Line.Contains(token, StringComparison.Ordinal)))
-            .Select(x => $"{Path.GetFileName(x.File)}: {x.Line.Trim()}")
-            .ToList();
-        Assert.Empty(violations);
-    }
-
-    [Fact]
     [Trait("Req", "SC-01")]
     public void ShellProject_ManifestAbsentOrAsInvoker()
     {
@@ -170,8 +162,7 @@ public sealed partial class ShellArchitectureTests
     [GeneratedRegex("Topmost\\s*=\\s*\"?\\s*true", RegexOptions.IgnoreCase)]
     private static partial Regex TopmostTrue();
 
-    private static IEnumerable<MethodInfo> AllMethods() =>
-        ShellAssembly.GetTypes().SelectMany(type => type.GetMethods(AllDeclared));
+    private static IEnumerable<MethodInfo> AllMethods() => NativeImportInspector.AllMethods(ShellAssembly);
 
     private static IEnumerable<MethodBase> AllMethodsAndConstructors() =>
         ShellAssembly.GetTypes().SelectMany(type => type.GetMethods(AllDeclared).Cast<MethodBase>().Concat(type.GetConstructors(AllDeclared)));
@@ -217,24 +208,5 @@ public sealed partial class ShellArchitectureTests
         return callers;
     }
 
-    private static IEnumerable<(MethodInfo Method, string Dll, string EntryPoint)> NativeImports()
-    {
-        foreach (var method in AllMethods().Where(IsNativeImport))
-        {
-            var dllImport = method.GetCustomAttribute<DllImportAttribute>();
-            var library = method.GetCustomAttribute<LibraryImportAttribute>();
-            var dll = (dllImport?.Value ?? library?.LibraryName ?? string.Empty).ToLowerInvariant();
-            if (dll.Length > 0 && !dll.EndsWith(".dll", StringComparison.Ordinal))
-            {
-                dll += ".dll";
-            }
-
-            var entryPoint = dllImport?.EntryPoint ?? library?.EntryPoint ?? method.Name;
-            yield return (method, dll, entryPoint);
-        }
-    }
-
-    private static bool IsNativeImport(MethodBase method) =>
-        (method.Attributes & MethodAttributes.PinvokeImpl) != 0
-        || method.GetCustomAttribute<DllImportAttribute>() is not null;
+    private static List<NativeImportInspector.NativeImport> NativeImports() => NativeImportInspector.Imports(ShellAssembly);
 }
