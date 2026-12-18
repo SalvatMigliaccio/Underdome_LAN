@@ -1,5 +1,5 @@
 #Requires -Version 7.4
-# Test Pester (>= 6.0) di Install-UnderdomeStation.ps1 (piano 046).
+# Test Pester (>= 6.0) di Install-UnderdomeStation.ps1 (piani 046 e 053).
 # REGOLA 6 di CLAUDE.md: lo script gira solo dentro i Mock. Servizi (New-Service, Set-Service, Stop-Service,
 # Start-Service), sc.exe, Set-Acl, registro eventi, utenti e gruppi sono tutti simulati; i file si copiano
 # solo in TestDrive. Nessun servizio, ACL, utente o sorgente del registro eventi viene toccato davvero.
@@ -525,7 +525,7 @@ Describe 'SC-01 data root: installazione con -DataRoot in TestDrive (piano 053, 
         $script:clientSid = 'S-1-5-21-1000-2000-3000-1001'
         $script:expectedAcl = New-StationDataRootSecurity -FullControlSids @('S-1-5-18', 'S-1-5-32-544') -ClientSid $script:clientSid
 
-        function New-TestDirectorySecurity {
+        function Get-TestDirectorySecurity {
             param([string]$OwnerSid, [switch]$WithUsers)
             $security = New-StationDataRootSecurity -FullControlSids @('S-1-5-18', 'S-1-5-32-544') -ClientSid 'S-1-5-21-1000-2000-3000-1001'
             if ($WithUsers) {
@@ -581,8 +581,8 @@ Describe 'SC-01 data root: installazione con -DataRoot in TestDrive (piano 053, 
         $ownerSid = $Owner
         Mock Get-StationPathAttribute { $attributes } -ParameterFilter { $Path -eq $target }
         Mock Get-StationPathAttribute { [System.IO.FileAttributes]::Directory } -ParameterFilter { $parentList -contains $Path }
-        Mock Get-Acl { New-TestDirectorySecurity -OwnerSid $ownerSid } -ParameterFilter { $LiteralPath -eq $target }
-        Mock Get-Acl { New-TestDirectorySecurity -OwnerSid 'S-1-5-18' } -ParameterFilter { $parentList -contains $LiteralPath }
+        Mock Get-Acl { Get-TestDirectorySecurity -OwnerSid $ownerSid } -ParameterFilter { $LiteralPath -eq $target }
+        Mock Get-Acl { Get-TestDirectorySecurity -OwnerSid 'S-1-5-18' } -ParameterFilter { $parentList -contains $LiteralPath }
         Mock Copy-Item {}
 
         { & $script:installScript -PackagePath $script:package -ClientUserName 'Cliente' -InstallRoot $script:root -DataRoot $script:dataRoot -Start -Confirm:$false } |
@@ -614,7 +614,7 @@ Describe 'SC-01 data root: installazione con -DataRoot in TestDrive (piano 053, 
         $ownerSid = $Owner
         $users = $WithUsers
         Mock Get-StationPathAttribute { [System.IO.FileAttributes]::Directory } -ParameterFilter { $Path -eq $dataRoot }
-        Mock Get-Acl { New-TestDirectorySecurity -OwnerSid $ownerSid -WithUsers:$users } -ParameterFilter { $LiteralPath -eq $dataRoot }
+        Mock Get-Acl { Get-TestDirectorySecurity -OwnerSid $ownerSid -WithUsers:$users } -ParameterFilter { $LiteralPath -eq $dataRoot }
 
         & $script:installScript -PackagePath $script:package -ClientUserName 'Cliente' -InstallRoot $script:root -DataRoot $script:dataRoot -Confirm:$false
 
