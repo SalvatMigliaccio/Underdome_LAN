@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Underdome.Agent.Closing;
 using Underdome.Agent.Launching;
 using Underdome.Agent.Processes;
 using Underdome.Agent.Session;
@@ -25,12 +26,13 @@ internal sealed class FakeSessionTracker : IClientSessionTracker
     }
 }
 
-/// <summary>Processi finti: avvio, elenco e uscita controllati dal test.</summary>
-internal sealed class FakeProcesses : IUserProcessLauncher, IProcessSnapshot, IProcessExitWaiter
+/// <summary>Processi finti: avvio, elenco, sorveglianza, terminazione e uscita controllati dal test.</summary>
+internal sealed class FakeProcesses : IUserProcessLauncher, IProcessSnapshot, IProcessExitWaiter, IProcessTerminator
 {
     private readonly TimeProvider _time;
     private readonly ConcurrentDictionary<int, (ProcessEntry Entry, string Path, TaskCompletionSource Exit)> _running = new();
     private int _nextPid = 1000;
+    private int _openWatches;
 
     public FakeProcesses(TimeProvider time) => _time = time;
 
@@ -75,6 +77,56 @@ internal sealed class FakeProcesses : IUserProcessLauncher, IProcessSnapshot, IP
 
     public string? TryGetImagePath(int processId) => _running.TryGetValue(processId, out var p) ? p.Path : null;
 
-    public Task WaitForExitAsync(int processId, CancellationToken cancellationToken) =>
-        _running.TryGetValue(processId, out var p) ? p.Exit.Task.WaitAsync(cancellationToken) : Task.CompletedTask;
+    /// <summary>Sorveglianze aperte e non ancora rilasciate (piano 054, criterio 8).</summary>
+    public int OpenWatches => Volatile.Read(ref _openWatches);
+
+    /// <summary>Vero: la sorveglianza non riesce ad aprire il processo (piano 054, criterio 8).</summary>
+    public Func<int, bool> FailWatch { get; set; } = _ => false;
+
+    /// <summary>Esito della terminazione (predefinito: il processo esce subito).</summary>
+    public Func<int, ProcessTerminateOutcome> TerminateBehavior { get; set; } = _ => ProcessTerminateOutcome.Terminated;
+
+    /// <summary>Vero: il processo terminato esce davvero (falso = resta vivo, es. non libera il mutex in tempo).</summary>
+    public Func<int, bool> ExitOnTerminate { get; set; } = _ => true;
+
+    public ConcurrentQueue<(int Pid, DateTimeOffset At)> Terminations { get; } = new();
+
+    public IProcessExitWatch? TryWatch(int processId)
+    {
+        if (FailWatch(processId) || !_running.TryGetValue(processId, out var p))
+        {
+            return null;
+        }
+
+        Interlocked.Increment(ref _openWatches);
+        return new Watch(p.Exit.Task, () => Interlocked.Decrement(ref _openWatches));
+    }
+
+    public ProcessTerminateOutcome TryTerminate(int processId, out int win32Error)
+    {
+        Terminations.Enqueue((processId, _time.GetUtcNow()));
+        var outcome = TerminateBehavior(processId);
+        win32Error = outcome == ProcessTerminateOutcome.AccessDenied ? 5 : 0;
+        if (outcome == ProcessTerminateOutcome.Terminated && ExitOnTerminate(processId))
+        {
+            Exit(processId);
+        }
+
+        return outcome;
+    }
+
+    private sealed class Watch(Task exited, Action release) : IProcessExitWatch
+    {
+        private int _disposed;
+
+        public Task Exited { get; } = exited;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                release();
+            }
+        }
+    }
 }

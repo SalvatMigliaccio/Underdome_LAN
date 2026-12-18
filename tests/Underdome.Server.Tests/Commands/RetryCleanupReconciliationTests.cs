@@ -58,6 +58,36 @@ public sealed class RetryCleanupReconciliationTests
             return new Scenario(time, factory, agent, enrolled.StationId);
         }
 
+        /// <summary>Piano 056: postazione Bloccata e non in linea; il "Riprova pulizia" resta Pending, scade
+        /// (mai consegnato) e solo dopo l'agente si collega.</summary>
+        public static async Task<(Scenario Scenario, Guid CommandId)> BlockedWithExpiredUndeliveredRetryAsync()
+        {
+            var time = new TimerTimeProvider(TestData.T0);
+            var factory = AgentTestHost.Create(time);
+            var enrolled = await FakeAgent.EnrollAsync(factory, 1);
+            var operatorId = Guid.CreateVersion7(TestData.T0);
+            Guid commandId;
+            using (var scope = factory.Services.CreateScope())
+            {
+                var state = scope.ServiceProvider.GetRequiredService<IStationStateService>();
+                await CommandValidationTests.TransitionToAsync(state, enrolled.StationId, StationState.Blocked, Ct);
+                var issued = await scope.ServiceProvider.GetRequiredService<ICommandService>()
+                    .IssueAsync(enrolled.StationId, CommandType.RetryCleanup, null, Actor.Operator(operatorId), Ct);
+                Assert.True(issued.IsIssued);
+                commandId = issued.CommandId!.Value;
+            }
+
+            time.Advance(TimeSpan.FromSeconds(31));
+            using (var scope = factory.Services.CreateScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<ICommandService>().ExpireDueAsync(Ct);
+            }
+
+            var agent = await FakeAgent.ConnectAsync(factory, enrolled.Token);
+            await agent.HelloAsync();
+            return (new Scenario(time, factory, agent, enrolled.StationId), commandId);
+        }
+
         public async Task<Guid> IssueRetryCleanupAsync()
         {
             using var scope = Factory.Services.CreateScope();
@@ -79,6 +109,25 @@ public sealed class RetryCleanupReconciliationTests
             var now = Time.GetUtcNow();
             return new AgentEvent(Guid.CreateVersion7(now), ++_sequence, type, now, payload);
         }
+
+        /// <summary>Avanza l'orologio a passi di 10 s con un heartbeat a ogni passo, cosi' la connessione dell'agente
+        /// resta in linea (Agents:OfflineAfterSeconds).</summary>
+        public async Task AdvanceOnlineAsync(TimeSpan total)
+        {
+            var step = TimeSpan.FromSeconds(10);
+            while (total > TimeSpan.Zero)
+            {
+                var next = total < step ? total : step;
+                Time.Advance(next);
+                total -= next;
+                await Agent.HeartbeatAsync(StationState.Blocked);
+            }
+        }
+
+        public List<string?> CleanupStartedWhileBlockedReasons() => Factory.Logs.GetSnapshot()
+            .Where(r => r.Id.Id == CleanupStartedWhileBlockedEventId)
+            .Select(r => r.StructuredState?.FirstOrDefault(kv => kv.Key == "Reason").Value)
+            .ToList();
 
         public Task<StationState> StateAsync() => Factory.WithDbAsync(db => db.Stations.AsNoTracking()
             .Where(s => s.Id == StationId)
@@ -296,6 +345,7 @@ public sealed class RetryCleanupReconciliationTests
         Assert.Empty(await s.AuditAsync(AuditActions.RetryCleanupReconciled));
         Assert.Single(await s.AuditAsync(AuditActions.CleanupStarted));
         Assert.Contains(s.Factory.Logs.GetSnapshot(), r => r.Id.Id == CleanupStartedWhileBlockedEventId);
+        Assert.Equal(RetryCleanupCorrelation.ReasonNoCandidate, Assert.Single(s.CleanupStartedWhileBlockedReasons()));
     }
 
     [Fact]
@@ -325,5 +375,80 @@ public sealed class RetryCleanupReconciliationTests
             .ToListAsync(Ct));
         var alert = Assert.Single(alerts);
         Assert.Contains("x-failed", alert.DetailsJson, StringComparison.Ordinal);
+    }
+
+    // ------------------------------------------------------------------ Piano 056 (Q95 = A)
+
+    [Fact]
+    [Trait("Req", "D-22")]
+    [Trait("Req", "SC-10")]
+    public async Task ExpiredNeverDelivered_NotCorrelated_StaysBlocked_CleanupSucceededRejected_ReasonExpiredNotDelivered()
+    {
+        var (s, commandId) = await Scenario.BlockedWithExpiredUndeliveredRetryAsync();
+        await using var _ = s;
+
+        var command = await s.CommandAsync(commandId);
+        Assert.Equal(CommandStatus.Expired, command.Status);
+        Assert.Null(command.DeliveredAt);
+        var eventsBefore = (await s.StateEventsAsync()).Count;
+
+        var started = s.NextEvent(AgentEventType.CleanupStarted);
+        var succeeded = s.NextEvent(AgentEventType.CleanupSucceeded);
+        var ack = await s.Agent.ReportEventsAsync(started, succeeded);
+
+        var rejected = Assert.Single(ack.Rejected);
+        Assert.Equal(succeeded.EventId, rejected.EventId);
+        Assert.Equal(EventRejectionReason.TransitionNotAllowed, rejected.Reason);
+        Assert.Equal(StationState.Blocked, await s.StateAsync());
+        Assert.Equal(eventsBefore, (await s.StateEventsAsync()).Count);
+        Assert.Empty(await s.AuditAsync(AuditActions.RetryCleanupReconciled));
+        Assert.Equal(CommandStatus.Expired, (await s.CommandAsync(commandId)).Status);
+        Assert.Equal(RetryCleanupCorrelation.ReasonExpiredNotDelivered, Assert.Single(s.CleanupStartedWhileBlockedReasons()));
+    }
+
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(200, false)]
+    [Trait("Req", "CV-02")]
+    [Trait("Req", "SC-10")]
+    public async Task DeliveredThenExpired_CorrelatedOnlyWithinSkewPlusGrace(int secondsAfterExpiry, bool correlated)
+    {
+        await using var s = await Scenario.BlockedAsync();
+        var commandId = await s.IssueRetryCleanupAsync();
+        var issued = await s.CommandAsync(commandId);
+        Assert.Equal(CommandStatus.Delivered, issued.Status);
+        Assert.NotNull(issued.DeliveredAt);
+
+        await s.AdvanceOnlineAsync(issued.ExpiresAt - s.Time.GetUtcNow() + TimeSpan.FromSeconds(1));
+        using (var scope = s.Factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ICommandService>().ExpireDueAsync(Ct);
+        }
+
+        Assert.Equal(CommandStatus.Expired, (await s.CommandAsync(commandId)).Status);
+        await s.AdvanceOnlineAsync(issued.ExpiresAt + TimeSpan.FromSeconds(secondsAfterExpiry) - s.Time.GetUtcNow());
+
+        var started = s.NextEvent(AgentEventType.CleanupStarted);
+        var succeeded = s.NextEvent(AgentEventType.CleanupSucceeded);
+        var ack = await s.Agent.ReportEventsAsync(started, succeeded);
+
+        Assert.Equal(succeeded.Sequence, ack.LastSequence);
+        Assert.Equal(CommandStatus.Expired, (await s.CommandAsync(commandId)).Status);
+        if (correlated)
+        {
+            Assert.Empty(ack.Rejected);
+            Assert.Equal(StationState.Ready, await s.StateAsync());
+            var reconciled = Assert.Single(await s.AuditAsync(AuditActions.RetryCleanupReconciled));
+            Assert.Contains(commandId.ToString(), reconciled.DetailsJson, StringComparison.Ordinal);
+            Assert.Empty(s.CleanupStartedWhileBlockedReasons());
+        }
+        else
+        {
+            var rejected = Assert.Single(ack.Rejected);
+            Assert.Equal(EventRejectionReason.TransitionNotAllowed, rejected.Reason);
+            Assert.Equal(StationState.Blocked, await s.StateAsync());
+            Assert.Empty(await s.AuditAsync(AuditActions.RetryCleanupReconciled));
+            Assert.Equal(RetryCleanupCorrelation.ReasonExpiredTooLate, Assert.Single(s.CleanupStartedWhileBlockedReasons()));
+        }
     }
 }

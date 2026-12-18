@@ -180,6 +180,10 @@ public sealed class PipeFlowTests : IAsyncLifetime
 
         var process = Process.Start(start)!;
         _clients.Add(process);
+
+        // Piano 054: senza supervisore il test fa la sua parte e pubblica il PID del client come shell sorvegliata (la verifica
+        // del percorso, della sessione e dell'utente resta quella vera).
+        agent.Services.GetRequiredService<SupervisedShellProcess>().Set(process.Id);
         var deadline = DateTime.UtcNow.AddSeconds(15);
         while (DateTime.UtcNow < deadline)
         {

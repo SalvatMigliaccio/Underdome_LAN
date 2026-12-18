@@ -88,7 +88,9 @@ public sealed class ShellPipeServerTests
         var processes = new FakeProcesses(kit.Unit.Time);
         var pid = processes.AddRunning(@"C:\Users\Cliente\evil.exe", 1);
         var identity = new FakePipeIdentity { ProcessId = pid, Sessions = { [pid] = 1 }, Sids = { [pid] = "S-1-5-21-1" } };
-        var server = NewServer(kit, identity, new FakeSessionTracker(new ClientSession(1, "S-1-5-21-1", "Cliente")), processes);
+        var supervised = new SupervisedShellProcess();
+        supervised.Set(pid); // stesso PID: il rifiuto viene dal percorso (piano 041)
+        var server = NewServer(kit, identity, new FakeSessionTracker(new ClientSession(1, "S-1-5-21-1", "Cliente")), processes, supervised);
 
         await server.StartAsync(TestContext.Current.CancellationToken);
         try
@@ -111,17 +113,165 @@ public sealed class ShellPipeServerTests
         }
     }
 
-    private static ShellPipeServer NewServer(PipeKit kit, FakePipeIdentity identity, FakeSessionTracker sessions, FakeProcesses? processes = null) =>
-        new(
+    private static ShellPipeServer NewServer(
+        PipeKit kit,
+        FakePipeIdentity identity,
+        FakeSessionTracker sessions,
+        FakeProcesses? processes = null,
+        SupervisedShellProcess? supervised = null,
+        Microsoft.Extensions.Logging.ILogger<ShellPipeServer>? logger = null)
+    {
+        supervised ??= new SupervisedShellProcess();
+        return new(
             new FakeAccounts(CurrentUser),
             identity,
-            new PipeClientVerifier(identity, processes ?? new FakeProcesses(kit.Unit.Time), sessions, kit.Options),
+            new PipeClientVerifier(identity, processes ?? new FakeProcesses(kit.Unit.Time), sessions, supervised, kit.Options),
             kit.Router,
             new Underdome.Agent.Processes.ConnectedShellProcess(),
+            supervised,
             kit.Unit.Alerts,
             kit.Unit.Time,
             kit.Options,
-            NullLogger<ShellPipeServer>.Instance);
+            logger ?? NullLogger<ShellPipeServer>.Instance);
+    }
+
+    // Req: AG-08, SC-01 - piano 054, par. 5.2, criterio 7: corsa al riavvio e shell sorvegliata sostituita.
+    private sealed class SupervisedRig : IAsyncDisposable
+    {
+        public const string ShellPath = @"C:\Underdome\Shell\Underdome.Shell.exe";
+
+        private SupervisedRig(PipeKit kit)
+        {
+            Kit = kit;
+            Pid = Processes.AddRunning(ShellPath, 1);
+            Other = Processes.AddRunning(ShellPath, 1);
+            Identity = new FakePipeIdentity { ProcessId = Pid, Sessions = { [Pid] = 1, [Other] = 1 }, Sids = { [Pid] = "S-1-5-21-1", [Other] = "S-1-5-21-1" } };
+            Server = NewServer(kit, Identity, new FakeSessionTracker(new ClientSession(1, "S-1-5-21-1", "Cliente")), Processes, Supervised, Logger);
+        }
+
+        public PipeKit Kit { get; }
+
+        public FakeProcesses Processes { get; } = new(TimeProvider.System);
+
+        public SupervisedShellProcess Supervised { get; } = new();
+
+        public Microsoft.Extensions.Logging.Testing.FakeLogger<ShellPipeServer> Logger { get; } = new();
+
+        public FakePipeIdentity Identity { get; }
+
+        public int Pid { get; }
+
+        public int Other { get; }
+
+        public ShellPipeServer Server { get; }
+
+        public static async Task<SupervisedRig> StartAsync()
+        {
+            var kit = new PipeKit(o => o.Shell.ExecutablePath = ShellPath);
+            await kit.InitializeAsync();
+            var rig = new SupervisedRig(kit);
+            await rig.Server.StartAsync(TestContext.Current.CancellationToken);
+            await WaitAsync(() => rig.Server.IsListening, "pipe in ascolto");
+            return rig;
+        }
+
+        public async Task<NamedPipeClientStream> ConnectAsync()
+        {
+            var client = new NamedPipeClientStream(".", Kit.Options.Value.Pipe.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await client.ConnectAsync(5000, TestContext.Current.CancellationToken);
+            return client;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Server.StopAsync(CancellationToken.None);
+            Server.Dispose();
+            await Kit.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    [Trait("Req", "AG-08")]
+    [Trait("Req", "SC-01")]
+    public async Task ShellConnectsBeforePidPublished_AcceptedAtSecondCheck_NoRejectionNoAlert()
+    {
+        await using var rig = await SupervisedRig.StartAsync();
+        await using var client = await rig.ConnectAsync();
+
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        rig.Supervised.Set(rig.Pid);
+        await WriteHelloAsync(client);
+        await WaitAsync(() => rig.Kit.Notifier.IsShellConnected, "shell collegata");
+
+        Assert.Equal(0, rig.Server.RejectedCount);
+        Assert.DoesNotContain(rig.Kit.Catalog.Alerts(), a => a.Code == "pipe-client-rejected");
+        Assert.DoesNotContain(rig.Logger.Collector.GetSnapshot(), r => r.Id.Id == 1853);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-01")]
+    public async Task OtherPidSupervised_RejectedImmediately_NotSupervisedShell()
+    {
+        await using var rig = await SupervisedRig.StartAsync();
+        rig.Supervised.Set(rig.Other);
+        var started = rig.Kit.Unit.Time.GetTimestamp();
+
+        await using var client = await rig.ConnectAsync();
+        var buffer = new byte[4];
+        Assert.Equal(0, await client.ReadAtLeastAsync(buffer, 4, throwOnEndOfStream: false, TestContext.Current.CancellationToken));
+
+        await WaitAsync(() => rig.Server.RejectedCount == 1, "rifiuto");
+        var record = Assert.Single(rig.Logger.Collector.GetSnapshot(), r => r.Id.Id == 1853);
+        Assert.Contains("not-supervised-shell", record.Message, StringComparison.Ordinal);
+
+        // Nessuna attesa: l'orologio finto non e' stato fatto avanzare.
+        Assert.Equal(TimeSpan.Zero, rig.Kit.Unit.Time.GetElapsedTime(started));
+    }
+
+    [Fact]
+    [Trait("Req", "SC-01")]
+    public async Task NoPidPublishedWithinWait_Rejected()
+    {
+        await using var rig = await SupervisedRig.StartAsync();
+        await using var client = await rig.ConnectAsync();
+
+        for (var i = 0; i < 100 && rig.Server.RejectedCount == 0; i++)
+        {
+            rig.Kit.Unit.Time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(1, rig.Server.RejectedCount);
+        await WaitAsync(() => rig.Kit.Unit.Alerts.Count > 0, "avviso");
+        Assert.Single(rig.Kit.Catalog.Alerts(), a => a.Code == "pipe-client-rejected");
+    }
+
+    [Fact]
+    [Trait("Req", "SC-01")]
+    public async Task SupervisedPidChangesWhileConnected_ConnectionClosed_Superseded()
+    {
+        await using var rig = await SupervisedRig.StartAsync();
+        rig.Supervised.Set(rig.Pid);
+        await using var client = await rig.ConnectAsync();
+        await WriteHelloAsync(client);
+        await WaitAsync(() => rig.Kit.Notifier.IsShellConnected, "shell collegata");
+
+        rig.Supervised.Set(rig.Other);
+
+        await WaitAsync(() => rig.Logger.Collector.GetSnapshot().Any(r => r.Id.Name == "PipeClientSuperseded"), "connessione chiusa");
+        await WaitAsync(() => !rig.Kit.Notifier.IsShellConnected, "shell scollegata");
+        Assert.Equal(0, rig.Server.RejectedCount);
+    }
+
+    private static async Task WriteHelloAsync(NamedPipeClientStream client)
+    {
+        var payload = JsonSerializer.SerializeToUtf8Bytes<ShellMessage>(new ShellHello(Guid.NewGuid(), ShellProtocol.Version, "1.0.0"), JsonSerializerOptions.Web);
+        var frame = new byte[4 + payload.Length];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(frame, payload.Length);
+        payload.CopyTo(frame, 4);
+        await client.WriteAsync(frame, TestContext.Current.CancellationToken);
+        await client.FlushAsync(TestContext.Current.CancellationToken);
+    }
 
     private static async Task WaitAsync(Func<bool> condition, string description)
     {
@@ -163,7 +313,7 @@ public sealed class PipeClientVerifierTests
         var pid = processes.AddRunning(imagePath, sessionId);
         var identity = new FakePipeIdentity { Sessions = { [pid] = sessionId }, Sids = { [pid] = sid } };
         var verifier = new PipeClientVerifier(
-            identity, processes, new FakeSessionTracker(new ClientSession(2, ClientSid, "Cliente")), AgentUnit.Options(o => o.Shell.ExecutablePath = ShellPath));
+            identity, processes, new FakeSessionTracker(new ClientSession(2, ClientSid, "Cliente")), Supervised(pid), AgentUnit.Options(o => o.Shell.ExecutablePath = ShellPath));
 
         var result = verifier.Verify(pid);
 
@@ -179,9 +329,54 @@ public sealed class PipeClientVerifierTests
         var pid = processes.AddRunning(ShellPath, 2);
         var identity = new FakePipeIdentity { Sessions = { [pid] = 2 }, Sids = { [pid] = ClientSid } };
 
-        Assert.Equal("no-client-session", new PipeClientVerifier(identity, processes, new FakeSessionTracker(null), AgentUnit.Options(o => o.Shell.ExecutablePath = ShellPath)).Verify(pid).Reason);
-        Assert.Equal("shell-not-configured", new PipeClientVerifier(identity, processes, new FakeSessionTracker(new ClientSession(2, ClientSid, "Cliente")), AgentUnit.Options()).Verify(pid).Reason);
-        Assert.Equal("unknown-process", new PipeClientVerifier(identity, processes, new FakeSessionTracker(null), AgentUnit.Options()).Verify(null).Reason);
+        Assert.Equal("no-client-session", new PipeClientVerifier(identity, processes, new FakeSessionTracker(null), Supervised(pid), AgentUnit.Options(o => o.Shell.ExecutablePath = ShellPath)).Verify(pid).Reason);
+        Assert.Equal("shell-not-configured", new PipeClientVerifier(identity, processes, new FakeSessionTracker(new ClientSession(2, ClientSid, "Cliente")), Supervised(pid), AgentUnit.Options()).Verify(pid).Reason);
+        Assert.Equal("unknown-process", new PipeClientVerifier(identity, processes, new FakeSessionTracker(null), Supervised(pid), AgentUnit.Options()).Verify(null).Reason);
+    }
+
+    // Req: SC-01, AG-07 - piano 054, par. 5.2, criterio 5: solo la shell sorvegliata.
+    [Fact]
+    [Trait("Req", "SC-01")]
+    public void Verify_RightPathSessionAndUser_ButNotSupervised_Rejected_ThenSupervisedAccepted()
+    {
+        var processes = new FakeProcesses(TimeProvider.System);
+        var pid = processes.AddRunning(ShellPath, 2);
+        var identity = new FakePipeIdentity { Sessions = { [pid] = 2 }, Sids = { [pid] = ClientSid } };
+        var supervised = new SupervisedShellProcess();
+        supervised.Set(pid + 100);
+        var verifier = new PipeClientVerifier(
+            identity, processes, new FakeSessionTracker(new ClientSession(2, ClientSid, "Cliente")), supervised, AgentUnit.Options(o => o.Shell.ExecutablePath = ShellPath));
+
+        Assert.Equal(PipeClientVerification.NotSupervisedShell, verifier.Verify(pid).Reason);
+
+        supervised.Clear(pid + 100);
+        Assert.Equal(PipeClientVerification.NotSupervisedShell, verifier.Verify(pid).Reason);
+
+        supervised.Set(pid);
+        Assert.Equal(PipeClientVerification.Ok, verifier.Verify(pid));
+    }
+
+    [Fact]
+    [Trait("Req", "SC-01")]
+    public void Verify_NotSupervisedComesAfterNoSessionAndBeforePath()
+    {
+        var processes = new FakeProcesses(TimeProvider.System);
+        var pid = processes.AddRunning(@"C:\Users\Cliente\evil.exe", 2);
+        var identity = new FakePipeIdentity { Sessions = { [pid] = 2 }, Sids = { [pid] = ClientSid } };
+        var options = AgentUnit.Options(o => o.Shell.ExecutablePath = ShellPath);
+
+        Assert.Equal("no-client-session", new PipeClientVerifier(identity, processes, new FakeSessionTracker(null), new SupervisedShellProcess(), options).Verify(pid).Reason);
+        Assert.Equal(
+            PipeClientVerification.NotSupervisedShell,
+            new PipeClientVerifier(identity, processes, new FakeSessionTracker(new ClientSession(2, ClientSid, "Cliente")), new SupervisedShellProcess(), options).Verify(pid).Reason);
+        Assert.Equal("path-mismatch", new PipeClientVerifier(identity, processes, new FakeSessionTracker(new ClientSession(2, ClientSid, "Cliente")), Supervised(pid), options).Verify(pid).Reason);
+    }
+
+    private static SupervisedShellProcess Supervised(int pid)
+    {
+        var supervised = new SupervisedShellProcess();
+        supervised.Set(pid);
+        return supervised;
     }
 }
 

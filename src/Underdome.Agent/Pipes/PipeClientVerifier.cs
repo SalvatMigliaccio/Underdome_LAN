@@ -4,6 +4,7 @@ using Underdome.Agent.Configuration;
 using Underdome.Agent.Interop;
 using Underdome.Agent.Processes;
 using Underdome.Agent.Session;
+using Underdome.Agent.Shell;
 
 namespace Underdome.Agent.Pipes;
 
@@ -40,13 +41,18 @@ internal readonly record struct PipeClientVerification(bool Accepted, string Rea
 {
     public static PipeClientVerification Ok { get; } = new(true, "ok");
 
+    /// <summary>Piano 054: processo diverso dalla shell avviata o adottata dal supervisore.</summary>
+    public const string NotSupervisedShell = "not-supervised-shell";
+
     public static PipeClientVerification Reject(string reason) => new(false, reason);
 }
 
 /// <summary>
 /// Verifica del processo collegato alla pipe prima di leggere qualunque messaggio (piano 041, par. 5.2): immagine uguale a
-/// <c>Agent:Shell:ExecutablePath</c>, sessione uguale a quella del cliente, utente del token uguale al cliente. Alza
-/// l'asticella; la protezione principale resta l'elenco chiuso delle richieste (SC-01, AG-07).
+/// <c>Agent:Shell:ExecutablePath</c>, sessione uguale a quella del cliente, utente del token uguale al cliente; dal piano 054
+/// (rilievo I-B) anche PID uguale a quello della shell sorvegliata (<see cref="SupervisedShellProcess"/>): una copia avviata a
+/// mano dal cliente, con il proprio ambiente, non e' accettata. Alza l'asticella; la protezione principale resta l'elenco
+/// chiuso delle richieste (SC-01, AG-07).
 /// </summary>
 // Req: SC-01
 internal sealed class PipeClientVerifier
@@ -54,14 +60,21 @@ internal sealed class PipeClientVerifier
     private readonly IPipeClientIdentity _identity;
     private readonly IProcessSnapshot _processes;
     private readonly IClientSessionTracker _sessions;
+    private readonly SupervisedShellProcess _supervised;
     private readonly AgentOptions _options;
 
-    public PipeClientVerifier(IPipeClientIdentity identity, IProcessSnapshot processes, IClientSessionTracker sessions, IOptions<AgentOptions> options)
+    public PipeClientVerifier(
+        IPipeClientIdentity identity,
+        IProcessSnapshot processes,
+        IClientSessionTracker sessions,
+        SupervisedShellProcess supervised,
+        IOptions<AgentOptions> options)
     {
         ArgumentNullException.ThrowIfNull(options);
         _identity = identity;
         _processes = processes;
         _sessions = sessions;
+        _supervised = supervised;
         _options = options.Value;
     }
 
@@ -81,6 +94,11 @@ internal sealed class PipeClientVerifier
         if (_sessions.Current is not { } session)
         {
             return PipeClientVerification.Reject("no-client-session");
+        }
+
+        if (_supervised.ProcessId != pid)
+        {
+            return PipeClientVerification.Reject(PipeClientVerification.NotSupervisedShell);
         }
 
         var path = _processes.TryGetImagePath(pid);

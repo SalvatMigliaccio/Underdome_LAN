@@ -64,7 +64,7 @@ Lo script chiede conferma per ogni passo (rispondi `S`, o `T` per "Sì a tutti")
 | Copia | `%ProgramFiles%\Underdome\Agent`, `\Shell`, `\ClientUi` sostituiti per intero; un `appsettings.Local.json` già installato resta |
 | ACL | `SYSTEM` e `Administrators` controllo completo, `Users` lettura ed esecuzione, ereditarietà disattivata |
 | Configurazione | `Agent\appsettings.Local.json` (solo se manca) con `Agent:ClientUserName` e `Agent:Shell:ExecutablePath`; nessun segreto, nessun consenso alla pulizia parziale |
-| Radice dei dati | `%ProgramData%\Underdome` creata **già protetta** (nessun istante con l'ACL ereditata da `ProgramData`), oppure ACL riallineata se diversa: `SYSTEM` e `Administrators` controllo completo ereditato, `Cliente` solo lettura ed esecuzione sulla sola cartella, ereditarietà disattivata (piano 053). `Agent`, `Cache` e `Cache\media` le crea l'agente al primo avvio (piano 052) |
+| Radice dei dati | `%ProgramData%\Underdome` creata **già protetta** (nessun istante con l'ACL ereditata da `ProgramData`), oppure ACL riallineata se diversa: `SYSTEM` e `Administrators` controllo completo ereditato, `Cliente` solo lettura ed esecuzione sulla sola cartella, ereditarietà disattivata (piano 053). Proprietario `BUILTIN\Administrators` impostato dallo script; verifica subito dopo la creazione (tipo, proprietario, ACL): se la radice risulta cambiata nel frattempo (collegamento, altro proprietario, ACL diversa) lo script si ferma con "è cambiata durante la creazione" e il servizio **non** viene creato; in quel caso controlla e rimuovi la radice a mano e ripeti (piano 055). Una radice già esistente e sicura non cambia proprietario. `-DataRoot` deve stare direttamente in `ProgramData`. `Agent`, `Cache` e `Cache\media` le crea l'agente al primo avvio (piano 052) |
 | Servizio | `Underdome.Agent` (nome da `Agent:ServiceName`), `LocalSystem`, avvio automatico; ripristino: riavvio dopo 1 s, 1 s, 5 s (azzeramento dopo 24 h), anche quando l'agente esce con codice diverso da 0 (`failureflag`) |
 | Registro eventi | sorgenti `Underdome.Agent` e `Underdome.Shell` nel registro Application |
 
@@ -131,10 +131,40 @@ Annota esito, data e versione in `docs/06-collaudo-pilota.md`.
 3. [ ] `Stop-Process -Name Underdome.Agent -Force` da amministratore: il servizio riparte da solo entro pochi secondi (AG-01).
 4. [ ] `icacls "$env:ProgramFiles\Underdome"`: `Users` solo lettura ed esecuzione; come `Cliente`, creare un file in `%ProgramFiles%\Underdome\Agent` fallisce con "Accesso negato" (SC-01).
 5. [ ] `Uninstall-UnderdomeStation.ps1` e reinstallazione (paragrafi 4 e 7, senza nuovo `enroll`): la postazione torna `Online` con lo stesso numero, senza nuova registrazione (dati conservati, NF-08).
-6. [ ] Piano 053: dopo l'installazione e prima dell'avvio del servizio, `icacls "$env:ProgramData\Underdome"` mostra solo le tre voci del paragrafo 4, senza `(I)`; come `Cliente` non si crea nulla nella radice. Poi avvio del servizio e verifica delle sottocartelle `Agent`, `Cache`, `Cache\media` (collaudo del piano 052, passo 2). Una reinstallazione non cambia l'ACL della radice (già quella attesa).
+6. [ ] Piano 053: dopo l'installazione e prima dell'avvio del servizio, `icacls "$env:ProgramData\Underdome"` mostra solo le tre voci del paragrafo 4, senza `(I)`; come `Cliente` non si crea nulla nella radice. Poi avvio del servizio e verifica delle sottocartelle `Agent`, `Cache`, `Cache\media` (collaudo del piano 052, passo 2). Una reinstallazione non cambia l'ACL della radice (già quella attesa). Piano 055, sempre prima dell'avvio del servizio: `(Get-Acl "$env:ProgramData\Underdome").Owner` → `BUILTIN\Administrators` (nome in italiano se Windows è in italiano); dopo l'avvio del servizio `Agent`, `Cache` e `Cache\media` hanno proprietario `NT AUTHORITY\SYSTEM` (passo C1, paragrafo 14, passo 6).
 7. [ ] Piano 053, rifiuto (solo con l'utente, a servizio fermo): rinominare `C:\ProgramData\Underdome` in `Underdome.prova`, creare una junction (`New-Item -ItemType Junction -Path C:\ProgramData\Underdome -Target C:\ProgramData\Underdome.prova`) e rilanciare `Install-UnderdomeStation.ps1 -WhatIf`: lo script si ferma con "è un collegamento", senza modifiche (`icacls` di `Underdome.prova` uguale prima e dopo). Ripristinare (`[System.IO.Directory]::Delete('C:\ProgramData\Underdome')` toglie solo la junction, poi rinominare `Underdome.prova` in `Underdome`).
 
-Vedi anche i collaudi dei piani 051 (ambiente della shell) e 052 (cartelle in `ProgramData`) nei rispettivi piani in `docs/plans/`.
+Dopo questi passi: ambiente dei processi del cliente (paragrafo 13), cartelle in `ProgramData` (paragrafo 14) e shell sorvegliata con la pipe (paragrafo 15). Per "Riprova pulizia" (passo 6 del collaudo delle cartelle e collaudo del piano 050) vale la sezione qui sotto.
+
+### Riprova pulizia (piani 050, 052, 056)
+
+Sostituisce il collaudo del piano 050 ("cavo staccato, Riprova pulizia, cavo ricollegato: torna `Pronta`"), che era sbagliato: con il cavo già staccato il comando non arriva all'agente, l'agente non pulisce e dopo la scadenza la postazione **deve** restare `Bloccata` (D-22). Il caso "esito perso dopo una pulizia vera" non si riproduce a mano in modo affidabile ed è coperto dai test automatici dei piani 050 e 056.
+
+Preparazione (tablet e PC pilota): server e agente aggiornati; consenso alla pulizia parziale **assente** (paragrafo 6: nessuna riga `Cleanup` in `appsettings.Local.json`); apri e chiudi una sessione dal pannello (Termina sessione, Chiudi conto) finché la postazione è `Bloccata`. Per leggere il registro del server, sul tablet:
+
+```powershell
+Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'UnderdomeServer'; Id = 1364 } -MaxEvents 20 -ErrorAction SilentlyContinue |
+    Select-Object TimeCreated, Message
+```
+
+L'evento 1364 (`Warning`, `CleanupStartedWhileBlocked`) indica una pulizia arrivata con la postazione `Bloccata` e **non** collegata a un "Riprova pulizia"; il messaggio riporta il motivo (`no-candidate`, `expired-not-delivered`, `expired-too-late`). Il pannello oggi non mostra lo stato dei comandi (`Scaduto`, `Riuscito`) né il registro di controllo: si giudica dallo stato della postazione e dall'evento 1364.
+
+1. **Caso normale** (SC-10, CV-01)
+   1. [ ] Postazione `Bloccata` sul pannello, consenso assente.
+   2. [ ] Imposta il consenso (paragrafo 6), poi da amministratore `Restart-Service Underdome.Agent`; attendi che il pannello mostri di nuovo la postazione `Online` e `Bloccata`.
+   3. [ ] Dal pannello premi **Riprova pulizia**: la postazione passa a `Pulizia` e poi a `Pronta` entro pochi secondi.
+   4. [ ] Nessun evento 1364 nuovo sul tablet.
+2. **Cavo staccato prima di premere** (D-22, piano 056)
+   1. [ ] Riporta la postazione in `Bloccata`: togli il consenso e `Restart-Service Underdome.Agent`, apri e chiudi una sessione dal pannello; poi rimetti il consenso, riavvia di nuovo l'agente e attendi `Online` e `Bloccata` sul pannello.
+   2. [ ] Stacca il cavo di rete del PC pilota e premi **subito** **Riprova pulizia**, mentre il pannello mostra ancora la postazione `Online` (con la postazione `Offline` il pulsante è disattivato; il server se ne accorge entro circa 30 s). Sul server il comando può restare in attesa o risultare consegnato: l'invio su una connessione già morta non arriva all'agente.
+   3. [ ] Con il cavo ancora staccato attendi almeno 60 s (il comando scade dopo 30 s; la postazione diventa `Offline` sul pannello).
+   4. [ ] Ricollega il cavo: la postazione torna `Online` e **resta `Bloccata`** (nessun passaggio da `Pulizia`, anche dopo qualche minuto); sul tablet l'evento 1364 è assente (nessuna pulizia è partita) oppure, se presente, ha un motivo fra quelli sopra (nessun collegamento).
+   5. [ ] Con il consenso impostato, premi di nuovo **Riprova pulizia**: `Pulizia` → `Pronta`.
+3. **Senza consenso alla pulizia parziale** (SC-10)
+   1. [ ] Postazione `Bloccata`; togli la riga `Cleanup` da `appsettings.Local.json` (o mettila a `false`) e `Restart-Service Underdome.Agent`.
+   2. [ ] Premi **Riprova pulizia**: `Pulizia` → di nuovo `Bloccata`, con l'avviso di pulizia non completata sul pannello.
+
+Annota esiti, data e versioni in `docs/06-collaudo-pilota.md` (voce 15). Alla fine rimetti il consenso come prima del collaudo.
 
 Poi il collaudo completo di M4 del paragrafo 12 (piani 036–047).
 
@@ -167,6 +197,7 @@ Avvia il server (se non risponde già), compila `client-ui`, compila agente e sh
 - `Get-LocalGroupMember` in PowerShell 7: con membri orfani o account Microsoft Entra nel gruppo Administrators può fallire; in quel caso lo script si ferma e chiede di controllare a mano.
 - ACL: `icacls` dopo l'installazione mostra solo le tre voci, propagate a tutti i file.
 - Radice dei dati (piano 053): `icacls "$env:ProgramData\Underdome"` subito dopo l'installazione mostra solo SYSTEM e Administrators `(OI)(CI)(F)` e `Cliente:(RX)`, nessuna `(I)`; dopo il primo avvio dell'agente l'ACL della radice resta uguale (l'agente non la riapplica, segno che le due definizioni coincidono). Se cambia, annotare l'output di `icacls` prima e dopo.
+- Account Administrator integrato (piano 055): se sul pilota è attivo, eseguire l'installazione **anche** una volta con quell'account (PowerShell 7 come amministratore), a radice rimossa prima (paragrafo 4). Atteso: `(Get-Acl "$env:ProgramData\Underdome").Owner` → `BUILTIN\Administrators`, l'agente parte e nel registro eventi non compare l'evento 1013 `DataDirectoryUnsafe` con motivo `untrusted-owner`. Se l'account non è attivo, annotare "non provato" in `docs/06-collaudo-pilota.md`.
 - Riavvio con `failureflag`: un'uscita con codice diverso da 0 (per esempio configurazione non valida, codice 3) fa ripartire il servizio ogni 5 s finché non si corregge; per fermarlo `Stop-Service Underdome.Agent`.
 
 ## 12. Collaudo M4 sul PC pilota (piano 047)
@@ -221,3 +252,168 @@ Con Windows in italiano il contatore si chiama `\Processo(<nome>)\% Tempo proces
 ### Esito
 
 "Passato" solo con tutte le voci da 1 a 9 verdi (la 10 è rimandata a M6), come da `pilot-pc-checklist`. Altrimenti apri un problema con l'ID del requisito (per un anticheat che reagisce: `AG-11` e il piano coinvolto) e **non** estendere a 3 postazioni.
+
+## 13. Collaudo: ambiente dei processi del cliente (piani 051 e 054)
+
+Verifica che un cliente non possa far caricare codice suo nella shell, nei launcher e nei giochi con le variabili d'ambiente (SC-01, SC-03, SC-04, AG-07, Q87). Da M4 l'agente passa ai processi avviati come cliente **solo** le variabili dell'utente elencate in `Agent:ChildEnvironment:UserVariables` (`USERNAME`, `USERDOMAIN`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`, `PUBLIC`, `SESSIONNAME`, `LOGONSERVER`, `OneDrive`) e le cartelle correnti delle unità; tutte le altre variabili vengono dalla macchina, con i valori della macchina.
+
+Serve: agente e shell installati (paragrafi 4–7), servizio avviato, utente `Cliente`, **Process Explorer** (Sysinternals) copiato in una cartella dell'amministratore, almeno un gioco installato. Prima del lockdown di M6 il cliente può ancora aprire PowerShell e Gestione attività: è quello che serve per questa prova.
+
+1. [ ] **A1 – Variabili del cliente.** Accedi come `Cliente`, apri PowerShell (Esplora risorse è ancora raggiungibile in M4) e imposta, una riga alla volta:
+
+   ```powershell
+   setx NODE_OPTIONS "--require C:\Users\Cliente\x.js"
+   setx ELECTRON_RUN_AS_NODE 1
+   setx QT_PLUGIN_PATH C:\Users\Cliente\qt
+   setx JAVA_TOOL_OPTIONS -javaagent:x.jar
+   setx __COMPAT_LAYER RunAsInvoker
+   setx PATHEXT ".COM;.EXE;.EVIL"
+   setx DOTNET_STARTUP_HOOKS C:\Users\Cliente\x.dll
+   setx WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS --remote-debugging-port=9222
+   setx DOTNET_ENVIRONMENT Development
+   setx ProgramFiles C:\Users\Cliente\pf
+   setx COR_ENABLE_PROFILING 1
+   ```
+
+   Atteso: ogni riga risponde "OPERAZIONE RIUSCITA" (`SUCCESS`). I file indicati non devono esistere: basta il nome.
+2. [ ] **A2 – Nuovo accesso.** Disconnetti `Cliente` (Start → utente → Disconnetti) e accedi di nuovo. Atteso: la shell parte normalmente a schermo intero (nessun errore, nessuna finestra di console).
+3. [ ] **A3 – Ambiente dei processi.** Dalla home della shell avvia **Discord** e un launcher (per esempio Steam). Poi, come amministratore (Cambia utente → amministratore, oppure "Esegui come amministratore" dal menu di Process Explorer), apri Process Explorer, doppio clic su `Underdome.Shell.exe` → scheda **Environment**; ripeti per `Discord.exe` e per il processo del launcher (`steam.exe`). Atteso, per tutti e tre:
+   - nessuna delle variabili di A1 (`NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`, `QT_PLUGIN_PATH`, `JAVA_TOOL_OPTIONS`, `__COMPAT_LAYER`, `DOTNET_STARTUP_HOOKS`, `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, `DOTNET_ENVIRONMENT`, `COR_ENABLE_PROFILING`);
+   - `PATHEXT` uguale a quello della macchina (`.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC`), `ProgramFiles` = `C:\Program Files`;
+   - `USERPROFILE` = `C:\Users\Cliente`, `APPDATA` = `C:\Users\Cliente\AppData\Roaming`, `TEMP` = `C:\Users\Cliente\AppData\Local\Temp` (quelli del cliente, non quelli di SYSTEM).
+
+   Se una variabile di A1 compare, la voce è rossa: annota nome e processo.
+4. [ ] **A4 – Launcher e giochi (Q87).** Dalla home avvia, uno alla volta, **Steam, Epic Games Launcher, Riot Client, Battle.net, EA app, Ubisoft Connect e Discord** (quelli presenti nel catalogo; se una voce manca nel catalogo, aggiungila dal pannello o annota "non provato"). Per ciascuno annota in `docs/06-collaudo-pilota.md`: parte sì/no, mostra la schermata di accesso sì/no, avvia un gioco installato sì/no/non applicabile.
+
+   Se un launcher non parte o si comporta in modo diverso: annota il messaggio esatto; avvialo a mano da amministratore con "Esegui come altro utente" → `Cliente` e confronta in Process Explorer (scheda Environment) le variabili che ha in più rispetto a quello avviato dalla shell. Annota il nome della variabile mancante e **non** aggiungerla all'elenco: si aggiunge solo con un piano (la configurazione `Agent:ChildEnvironment:UserVariables` è in `appsettings.json`; i nomi pericolosi fermano l'agente con codice 3).
+5. [ ] **A5 – Porta di debug e trascinamento (piano 051).** Da PowerShell del cliente:
+
+   ```powershell
+   netstat -ano | findstr 9222
+   ```
+
+   Atteso: nessuna riga (la shell non ha aperto la porta di debug di WebView2). Poi trascina un file (per esempio un `.txt` da una chiavetta o dal Desktop) sulla finestra della shell. Atteso: non si apre nulla, la shell resta sulla home.
+6. [ ] **A6 – Pulizia.** Come `Cliente`, togli le variabili (in M6 lo farà il profilo usa-e-getta):
+
+   ```powershell
+   'NODE_OPTIONS','ELECTRON_RUN_AS_NODE','QT_PLUGIN_PATH','JAVA_TOOL_OPTIONS','__COMPAT_LAYER','PATHEXT',
+   'DOTNET_STARTUP_HOOKS','WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS','DOTNET_ENVIRONMENT','ProgramFiles','COR_ENABLE_PROFILING' |
+       ForEach-Object { reg delete HKCU\Environment /v $_ /f }
+   ```
+
+   Atteso: "Operazione completata" per ogni nome. Disconnetti e riaccedi.
+
+Esito: verde se A1–A6 sono verdi e tutti i launcher presenti partono come prima. In caso contrario apri un problema con `SC-04` (variabile passata) o `AG-07` (launcher rotto) e il piano 054.
+
+## 14. Collaudo: cartelle in `ProgramData` (piani 052, 053 e 054)
+
+Verifica che `C:\ProgramData\Underdome` e le sue sottocartelle non siano modificabili dal cliente e che l'agente non segua collegamenti preparati da altri (SC-01, SC-07, FE-11, D-31, Q89). La radice la crea lo script d'installazione (piano 053, proprietario `Administrators`); `Agent`, `Cache` e `Cache\media` le crea l'agente al primo avvio con proprietario **SYSTEM** esplicito e le riverifica subito dopo averle create (piano 054). La radice dei dati deve stare **direttamente** in `C:\ProgramData` (per esempio `C:\ProgramData\Underdome`): un `Agent:DataDirectory` altrove (anche su `D:`) ferma l'agente con codice 3.
+
+1. [ ] **Installazione pulita.** A servizio fermo, se esiste, rimuovi la radice vecchia (paragrafo 4: sul pilota non ci sono ancora dati da conservare) e installa con `Install-UnderdomeStation.ps1` (paragrafo 4), registra (paragrafo 5) e avvia il servizio (paragrafo 7). Atteso: nel registro eventi (`Underdome.Agent`) l'evento 1009 `DataDirectoryReady` e nessun evento 1013 `DataDirectoryUnsafe` né 1014 `CacheDirectoryUnsafe`.
+2. [ ] **ACL delle quattro cartelle.** PowerShell 7 come amministratore:
+
+   ```powershell
+   foreach ($p in 'C:\ProgramData\Underdome', 'C:\ProgramData\Underdome\Agent', 'C:\ProgramData\Underdome\Cache', 'C:\ProgramData\Underdome\Cache\media') {
+       "== $p"; icacls $p
+   }
+   ```
+
+   Atteso, nessuna voce con `(I)` (ereditata) e nessuna voce per `Users`, `Authenticated Users`, `Everyone`, `INTERACTIVE`, `CREATOR OWNER`:
+   - radice e `Cache`: `NT AUTHORITY\SYSTEM:(OI)(CI)(F)`, `BUILTIN\Administrators:(OI)(CI)(F)`, `<PC>\Cliente:(RX)` (solo la cartella, senza `(OI)(CI)`);
+   - `Agent`: solo `NT AUTHORITY\SYSTEM:(OI)(CI)(F)` e `BUILTIN\Administrators:(OI)(CI)(F)`;
+   - `Cache\media`: SYSTEM e Administrators `(OI)(CI)(F)`, `<PC>\Cliente:(OI)(CI)(RX)`.
+
+   (Nomi dei gruppi in italiano se Windows è in italiano.)
+3. [ ] **Scrittura negata al cliente.** Come `Cliente`, in PowerShell:
+
+   ```powershell
+   Set-Content C:\ProgramData\Underdome\x.txt 'x'
+   New-Item -ItemType Directory C:\ProgramData\Underdome\Cache\media2
+   Set-Content C:\ProgramData\Underdome\Cache\media\x.png 'x'
+   Get-ChildItem C:\ProgramData\Underdome\Agent
+   ```
+
+   Atteso: tutte e quattro falliscono con "Accesso negato" (`UnauthorizedAccessException`).
+4. [ ] **Copertine.** Nella home della shell le voci del catalogo mostrano le copertine (la shell legge `Cache\media` attraversando radice e `Cache`).
+5. [ ] **Rifiuto di un collegamento.** Solo con l'utente presente, PowerShell 7 come amministratore:
+
+   ```powershell
+   Stop-Service Underdome.Agent
+   New-Item -ItemType Directory C:\ProgramData\Underdome\prova-junction | Out-Null
+   icacls C:\ProgramData\Underdome\prova-junction > $env:TEMP\acl-prima.txt
+   Rename-Item C:\ProgramData\Underdome\Cache\media media.vera
+   New-Item -ItemType Junction -Path C:\ProgramData\Underdome\Cache\media -Target C:\ProgramData\Underdome\prova-junction | Out-Null
+   Start-Service Underdome.Agent
+   ```
+
+   Attendi 30 s, poi:
+
+   ```powershell
+   icacls C:\ProgramData\Underdome\prova-junction > $env:TEMP\acl-dopo.txt
+   Compare-Object (Get-Content $env:TEMP\acl-prima.txt) (Get-Content $env:TEMP\acl-dopo.txt)
+   Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Underdome.Agent'; Id = 1014 } -MaxEvents 3 | Select-Object TimeCreated, Message
+   ```
+
+   Atteso: `Compare-Object` non stampa nulla (ACL della cartella di prova invariata); evento 1014 `CacheDirectoryUnsafe` con motivo `reparse-point`; sul pannello l'avviso `unsafe-cache-directory`; nella shell le voci senza copertine; la postazione funziona per il resto (sessione, avvio dei giochi). Ripristina:
+
+   ```powershell
+   Stop-Service Underdome.Agent
+   [System.IO.Directory]::Delete('C:\ProgramData\Underdome\Cache\media')   # toglie solo la junction
+   Rename-Item C:\ProgramData\Underdome\Cache\media.vera media
+   Remove-Item C:\ProgramData\Underdome\prova-junction
+   Start-Service Underdome.Agent
+   ```
+
+   Atteso dopo il ripristino: copertine di nuovo visibili, nessun nuovo evento 1014.
+6. [ ] **C1 – Proprietario delle cartelle create dall'agente (piano 054).** Con un'installazione pulita (passo 1: radice nuova, `Agent`, `Cache` e `media` create dall'agente al primo avvio), PowerShell 7 come amministratore:
+
+   ```powershell
+   foreach ($p in 'C:\ProgramData\Underdome', 'C:\ProgramData\Underdome\Agent', 'C:\ProgramData\Underdome\Cache', 'C:\ProgramData\Underdome\Cache\media') {
+       '{0} -> {1}' -f $p, (Get-Acl -LiteralPath $p).Owner
+   }
+   ```
+
+   Atteso: `Agent`, `Cache` e `Cache\media` → `NT AUTHORITY\SYSTEM`; la radice → `BUILTIN\Administrators` (creata dallo script, piano 055). ACL come al passo 2. Se una delle tre sottocartelle ha un altro proprietario (per esempio l'amministratore che ha fatto le prove precedenti), la radice non era pulita: ripeti dal passo 1.
+
+Il passo 6 del collaudo del piano 052 ("Riprova pulizia" da `Pronta`) è la sezione "Riprova pulizia (piani 050, 052, 056)" del paragrafo 8.
+
+## 15. Collaudo: shell sorvegliata e pipe (piano 054)
+
+Verifica che la pipe dell'agente accetti **solo** la shell avviata (o adottata all'avvio) dall'agente e che una shell avviata a mano dal cliente, con il proprio ambiente, venga chiusa e sostituita (SC-01, AG-06, AG-07, AG-08, Q93). Si fa da utente `Cliente` prima del lockdown di M6 (Gestione attività e PowerShell raggiungibili).
+
+Per leggere gli eventi dell'agente, da PowerShell come amministratore:
+
+```powershell
+Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Underdome.Agent'; Id = 1753, 1754, 1755, 1760, 1853, 1855, 1861 } -MaxEvents 30 |
+    Select-Object TimeCreated, Id, Message
+```
+
+Eventi: 1753 `ShellStarted`, 1754 `ShellRestarted` (con i millisecondi), 1755 `ShellAdopted`, 1760 `ForeignShellTerminated`, 1853 `PipeClientRejected`, 1855 `ShellConnected`, 1861 `PipeClientSuperseded`.
+
+1. [ ] **B1 – Shell avviata a mano con il proprio ambiente.** Come `Cliente`, in PowerShell (una sola riga, così la copia a mano parte prima del riavvio dell'agente, che aspetta 500 ms):
+
+   ```powershell
+   $env:COR_ENABLE_PROFILING = '1'; Stop-Process -Name Underdome.Shell -Force; Start-Process "$env:ProgramFiles\Underdome\Shell\Underdome.Shell.exe"
+   ```
+
+   Atteso entro 3 s: la copia avviata a mano viene chiusa e resta una sola shell, quella dell'agente; evento 1760 `ForeignShellTerminated` con il PID della copia a mano, poi 1754 `ShellRestarted`; sul pannello l'avviso `foreign-shell` (una volta per sessione del cliente). Controllo: `Get-Process Underdome.Shell | Select-Object Id, StartTime` mostra un solo processo, con l'Id dell'ultimo evento 1754. Se invece non c'è nessun 1760 ma solo 1754, la copia a mano è partita dopo quella dell'agente ed è uscita da sola (istanza singola, piano 042): ripeti il comando. Nessun evento 1855 con il PID della copia a mano.
+2. [ ] **B2 – Seconda copia con la shell dell'agente aperta.** Come `Cliente`:
+
+   ```powershell
+   Start-Process "$env:ProgramFiles\Underdome\Shell\Underdome.Shell.exe"; Start-Sleep 3; Get-Process Underdome.Shell | Select-Object Id, StartTime
+   ```
+
+   Atteso: la seconda copia esce subito (istanza singola), resta un solo processo con lo stesso Id di prima; nessun evento 1853 `PipeClientRejected`, nessun avviso sul pannello.
+3. [ ] **B3 – Riavvio dell'agente con la shell aperta.** Da PowerShell come amministratore:
+
+   ```powershell
+   $before = (Get-Process Underdome.Shell).Id
+   Restart-Service Underdome.Agent
+   Start-Sleep 10
+   (Get-Process Underdome.Shell).Id -eq $before
+   ```
+
+   Atteso: `True` (la shell non si chiude, nessuno schermo nero); evento 1755 `ShellAdopted` con quel PID e poi 1855 `ShellConnected` (la shell si ricollega alla pipe); nessun 1760, nessun 1853, nessun avviso sul pannello.
+4. [ ] **B4 – Riavvio normale (AG-08).** Come `Cliente`, Gestione attività → Dettagli → `Underdome.Shell.exe` → Termina attività. Atteso: nuova shell a schermo intero entro 3 s; evento 1754 `ShellRestarted` con `ElapsedMs` ≤ 3000 (annotalo); nessun evento 1853 e nessun avviso `pipe-client-rejected` sul pannello (la shell che si ricollega mentre l'agente pubblica il nuovo PID viene accettata alla seconda verifica, entro `Agent:Pipe:SupervisedShellWaitMilliseconds` = 2000 ms).
+
+Esito: verde se B1–B4 sono verdi. Un 1853 durante B2–B4 o la shell chiusa in B3 sono rossi: annota eventi e orari e apri un problema con `SC-01`/`AG-08` e il piano 054.

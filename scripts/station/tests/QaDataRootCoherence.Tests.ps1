@@ -45,3 +45,37 @@ Describe 'SC-01 / SC-07 QA: radice dei dati, ACL dello script uguale a quella de
         Test-StationDirectoryAcl -Actual $withoutClient -Expected $expected | Should -BeFalse
     }
 }
+
+Describe 'NF-09 / SC-01 QA 054/055: stesse regole sulla radice e su CacheDirectory dell agente' {
+    # Tabella identica a RootCases di QaOwnerAndRootRulesCoherenceTests (tests/Underdome.Agent.Tests/Storage): ogni riga deve
+    # dare lo stesso esito in Assert-SafeDataRoot e in AgentOptionsValidator.CheckDataRoot. Solo testo dei percorsi
+    # (ProgramData finta 'C:\QaPD'): nessuna cartella letta o creata.
+    It 'Data <Data>, Cache <Cache>, ProgramData <ProgramData> → valida: <Valid>' -ForEach @(
+        @{ Data = 'C:\QaPD\Underdome\Agent'; Cache = 'C:\QaPD\Underdome\Cache'; ProgramData = 'C:\QaPD'; Valid = $true }
+        @{ Data = 'C:\QaPD\AltroNome\Agent'; Cache = 'C:\QaPD\AltroNome\Cache'; ProgramData = 'C:\QaPD'; Valid = $true }
+        @{ Data = 'c:\qapd\underdome\Agent'; Cache = 'C:\QAPD\UNDERDOME\Cache'; ProgramData = 'C:\QaPD\'; Valid = $true }
+        @{ Data = 'D:\Dati\Underdome\Agent'; Cache = 'D:\Dati\Underdome\Cache'; ProgramData = 'C:\QaPD'; Valid = $false }
+        @{ Data = 'C:\QaPD\X\Underdome\Agent'; Cache = 'C:\QaPD\X\Underdome\Cache'; ProgramData = 'C:\QaPD'; Valid = $false }
+        @{ Data = 'C:\QaPD\Agent'; Cache = 'C:\QaPD\Cache'; ProgramData = 'C:\QaPD'; Valid = $false }
+        @{ Data = 'C:\QaPD\Underdome\Agent'; Cache = 'C:\QaPD\Underdome\Agent'; ProgramData = 'C:\QaPD'; Valid = $false }
+        @{ Data = 'C:\QaPD\Underdome\Agent'; Cache = 'C:\QaPD\Underdome\Agent\Cache'; ProgramData = 'C:\QaPD'; Valid = $false }
+        @{ Data = 'C:\QaPD\Underdome\Cache\Agent'; Cache = 'C:\QaPD\Underdome\Cache'; ProgramData = 'C:\QaPD'; Valid = $false }
+        @{ Data = 'C:\QaPD\Underdome\Agent'; Cache = 'C:\QaPD\Altro\Cache'; ProgramData = 'C:\QaPD'; Valid = $false }
+        @{ Data = 'C:\QaPD\Underdome\Agent'; Cache = 'C:\QaPD\Underdome\Cache'; ProgramData = ''; Valid = $false }
+    ) {
+        # Lo script richiede -DataRoot uguale al padre di Agent:DataDirectory: si passa proprio quello.
+        $dataRoot = [System.IO.Path]::GetDirectoryName($Data)
+        $call = { Assert-SafeDataRoot -Path $dataRoot -PackageDataDirectory $Data -PackageCacheDirectory $Cache -ProgramDataFolder $ProgramData }
+        if ($Valid) {
+            $call | Should -Not -Throw
+        }
+        else {
+            $call | Should -Throw
+        }
+    }
+
+    It 'CreationOwnerSid (Administrators) è fra i proprietari che l agente accetta (SYSTEM, Administrators)' {
+        $script:settings.DataRoot.CreationOwnerSid | Should -Be 'S-1-5-32-544'
+        $script:settings.DataRoot.TrustedOwnerSids | Should -Contain $script:settings.DataRoot.CreationOwnerSid
+    }
+}

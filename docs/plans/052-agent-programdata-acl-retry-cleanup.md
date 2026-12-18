@@ -125,7 +125,7 @@ Casi obbligatori di `billing-rules`: non applicabili.
 3. Da utente cliente: `echo x > C:\ProgramData\Underdome\x.txt` e `mkdir C:\ProgramData\Underdome\Cache\media2` → accesso negato.
 4. La shell mostra le copertine del catalogo (lettura di `media` con l'attraversamento della radice e di `Cache`).
 5. Prova del rifiuto: a servizio fermo, da amministratore, rinominare `Cache\media` e creare al suo posto una junction (`mklink /J`) verso una cartella di prova vuota; avviare il servizio → avviso `unsafe-cache-directory` sul pannello, nessuna modifica all'ACL della cartella di prova (`icacls` prima e dopo uguali), immagini assenti nella shell. Ripristinare.
-6. "Riprova pulizia" da `Pronta`: vedi collaudo del piano 050 (cavo scollegato per più di 30 s), con l'agente aggiornato.
+6. "Riprova pulizia" da `Pronta`: sezione "Riprova pulizia (piani 050, 052, 056)" di `docs/guides/pilot-m4-agent-shell.md`, con l'agente aggiornato (il collaudo del 050 con il cavo staccato prima di premere era sbagliato, piano 056 §5.5).
 
 ## 8. Vincoli e rischi
 
@@ -179,3 +179,5 @@ Scelte e scostamenti:
 - Validatore: la radice non può essere `ProgramData`, `Program Files` o `Windows` (cartelle note del sistema, non variabili d'ambiente) né la radice di un'unità; `Cache` nella stessa radice.
 
 Test aggiunti: `tests/Underdome.Agent.Tests/Storage/ProtectedDirectoriesTests.cs`, `Catalog/MediaCacheProtectionTests.cs`, `Configuration/AgentOptionsDataRootTests.cs`, `Commands/RetryCleanupRealignTests.cs`, `tests/Underdome.Agent.IntegrationTests/RetryCleanupRealignFlowTests.cs`; supporto: `FakeFileSystemSecurity` (`Support/AgentTestSupport.cs`), `Kit(faults:)`, `CommandKit.StationLogger`. Test esistenti adattati: `CommandProcessorTests` (il caso `RetryCleanup` da `Ready` ora è `SessionOpen`), `AgentOptionsTests`/`EnrollCommandTests` (registrano il file system finto in Wts), `MediaFolderAclTests` (usa `CreateProtected`).
+
+`testato` (2026-12-18, `qa-engineer`): tutti i criteri automatici verificati; test esistenti e il nuovo `tests/Underdome.Agent.Tests/Storage/QaDataRootAclCoherenceTests.cs` (stesse voci SDDL dello script, cartella con l'ACL dello script già attesa per l'agente, junction reale con destinazione sparita come radice → codice 3 senza ricreare la destinazione). `ci.ps1` verde e 3 ripetizioni di `dotnet test -c Release` verdi. Criteri da collaudare sul PC pilota: voci 11–16 di `docs/06-collaudo-pilota.md`.

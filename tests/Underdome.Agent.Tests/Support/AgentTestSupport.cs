@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using Underdome.Agent.Configuration;
 using Underdome.Agent.Enrollment;
 using Underdome.Agent.Hosting;
 using Underdome.Agent.Security;
@@ -113,9 +114,24 @@ internal sealed class FakeFileSystemSecurity : IFileSystemSecurity
 
     public bool MatchesExpected(string path, DirectorySecurity expected) => !Mismatched.Contains(Key(path));
 
-    public void CreateProtected(string path, DirectorySecurity security)
+    /// <summary>Proprietario passato a ogni <see cref="CreateProtected"/> (piano 054, par. 5.3).</summary>
+    public ConcurrentDictionary<string, SecurityIdentifier> CreateOwners { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Azione eseguita all'inizio di <see cref="CreateProtected"/> per un percorso (piano 054): simula una cartella creata da
+    /// altri tra il controllo e la creazione (proprietario, reparse point, ACL diversa) o un file al suo posto (eccezione).
+    /// </summary>
+    public Dictionary<string, Action<string>> BeforeCreate { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public void CreateProtected(string path, DirectorySecurity security, SecurityIdentifier owner)
     {
         Calls.Enqueue("create:" + Key(path));
+        CreateOwners[Key(path)] = owner;
+        if (BeforeCreate.TryGetValue(Key(path), out var before))
+        {
+            before(Key(path));
+        }
+
         Applied[Key(path)] = security;
         if (!Directory.Exists(Path.GetDirectoryName(Key(path))))
         {
@@ -233,6 +249,35 @@ internal static class TestCertificates
 /// <summary>Host di prova dell'agente: configurazione in memoria, ambiente scelto, log in memoria.</summary>
 internal static class AgentTestHost
 {
+    /// <summary>Elenco ammesso predefinito di appsettings.json (piano 054).</summary>
+    public static readonly string[] DefaultUserVariables =
+    [
+        "USERNAME", "USERDOMAIN", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
+        "TEMP", "TMP", "PUBLIC", "SESSIONNAME", "LOGONSERVER", "OneDrive",
+    ];
+
+    /// <summary>
+    /// Piano 054 (Q94): <c>ProgramData</c> finto per gli host con le cartelle in <c>%TEMP%</c>: il padre della radice dei dati
+    /// (padre del padre di <c>Agent:DataDirectory</c>). Mai il vero <c>%ProgramData%</c>.
+    /// </summary>
+    public static SystemFolders? TempProgramData(IDictionary<string, string?> settings)
+    {
+        if (!settings.TryGetValue("Agent:DataDirectory", out var data) || string.IsNullOrWhiteSpace(data))
+        {
+            return null;
+        }
+
+        var full = System.IO.Path.GetFullPath(Environment.ExpandEnvironmentVariables(data)).TrimEnd('\\');
+        if (!full.StartsWith(System.IO.Path.GetFullPath(System.IO.Path.GetTempPath()), StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var root = System.IO.Path.GetDirectoryName(full);
+        var parent = root is null ? null : System.IO.Path.GetDirectoryName(root);
+        return parent is null ? null : new SystemFolders(parent);
+    }
+
     /// <summary>Impostazioni valide di base (come appsettings.json) con le cartelle nella cartella temporanea.</summary>
     public static Dictionary<string, string?> BaseSettings(string root, string sessionMode = "CurrentUser") => new(StringComparer.OrdinalIgnoreCase)
     {
@@ -264,6 +309,7 @@ internal static class AgentTestHost
         ["Agent:Shell:CrashLoopWindowSeconds"] = "60",
         ["Agent:Shell:CrashLoopDelayMilliseconds"] = "2000",
         ["Agent:Shell:StartRetryDelayMilliseconds"] = "2000",
+        ["Agent:Shell:ForeignShellExitTimeoutMilliseconds"] = "2000",
         ["Agent:Session:PollIntervalMilliseconds"] = "1000",
         ["Agent:Catalog:MaxItems"] = "500",
         ["Agent:Media:MaxBytes"] = "5242880",
@@ -271,6 +317,7 @@ internal static class AgentTestHost
         ["Agent:Pipe:Name"] = "Underdome.Shell.Test." + Guid.NewGuid().ToString("N"),
         ["Agent:Pipe:HelloTimeoutSeconds"] = "5",
         ["Agent:Pipe:MaxRequestsPerSecond"] = "20",
+        ["Agent:Pipe:SupervisedShellWaitMilliseconds"] = "2000",
         ["Agent:Launch:DebounceSeconds"] = "10",
         ["Agent:Launch:TimeoutSeconds"] = "900",
         ["Agent:Launch:AllowedSchemes:0"] = "steam",
@@ -287,6 +334,12 @@ internal static class AgentTestHost
         ["Agent:Close:ShellAckTimeoutSeconds"] = "2",
         ["Agent:Close:PollIntervalMilliseconds"] = "500",
         ["Agent:Shutdown:DelaySeconds"] = "5",
+        ["Agent:ChildEnvironment:UserVariables:0"] = "USERNAME",
+        ["Agent:ChildEnvironment:UserVariables:1"] = "USERPROFILE",
+        ["Agent:ChildEnvironment:UserVariables:2"] = "APPDATA",
+        ["Agent:ChildEnvironment:UserVariables:3"] = "LOCALAPPDATA",
+        ["Agent:ChildEnvironment:UserVariables:4"] = "TEMP",
+        ["Agent:ChildEnvironment:UserVariables:5"] = "TMP",
     };
 
     /// <summary>Crea l'host con i servizi comuni; <paramref name="runtime"/> aggiunge quelli dell'esecuzione.</summary>
@@ -307,6 +360,11 @@ internal static class AgentTestHost
         builder.Logging.SetMinimumLevel(LogLevel.Trace);
         builder.Logging.AddProvider(new FakeLoggerProvider(logs));
         AgentHostBuilder.AddAgentCore(builder.Services, builder.Configuration);
+        if (TempProgramData(settings) is { } programData)
+        {
+            builder.Services.AddSingleton(programData);
+        }
+
         if (runtime)
         {
             AgentHostBuilder.AddAgentRuntime(builder.Services);

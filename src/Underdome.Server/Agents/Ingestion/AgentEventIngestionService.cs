@@ -904,21 +904,29 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
             .ConfigureAwait(false);
 
         RetryCleanupCandidate? selected = null;
+        var reason = RetryCleanupCorrelation.ReasonNoCandidate;
         if (blockedSince is { } since)
         {
+            // Piano 056: ExpiresAt e DeliveredAt per ammettere solo i comandi scaduti che erano stati consegnati.
+            var expiredGrace = TimeSpan.FromSeconds(_options.RetryCleanupExpiredGraceSeconds);
             var candidates = await _db.Commands.AsNoTracking()
                 .Where(c => c.StationId == stationId
                     && c.Type == CommandType.RetryCleanup
                     && c.IssuedAt >= since)
-                .Select(c => new RetryCleanupCandidate(c.Id, c.IssuedAt, c.Status, c.IssuedBy))
+                .Select(c => new RetryCleanupCandidate(c.Id, c.IssuedAt, c.ExpiresAt, c.DeliveredAt, c.Status, c.IssuedBy))
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
-            selected = RetryCleanupCorrelation.Select(candidates, since, ev.OccurredAt, skew);
+            selected = RetryCleanupCorrelation.Select(candidates, since, ev.OccurredAt, skew, expiredGrace);
+            if (selected is null)
+            {
+                reason = RetryCleanupCorrelation.Explain(candidates, since, ev.OccurredAt, skew, expiredGrace)
+                    ?? RetryCleanupCorrelation.ReasonNoCandidate;
+            }
         }
 
         if (selected is null || selected.IssuedBy is not { } issuedBy)
         {
-            AgentsLog.CleanupStartedWhileBlocked(_logger, stationNumber, ev.EventId, ev.Sequence);
+            AgentsLog.CleanupStartedWhileBlocked(_logger, stationNumber, ev.EventId, ev.Sequence, reason);
             return EventApplyOutcome.Applied();
         }
 

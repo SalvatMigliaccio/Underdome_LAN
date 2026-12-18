@@ -118,3 +118,5 @@ Scostamenti e aggiunte rispetto al piano:
 - **Attributi letti con `FileInfo.Attributes`** in `Get-StationPathAttribute` invece di `Get-Item -Force`, come l'agente: legge anche una junction con destinazione assente; i test simulano questa funzione invece di `Get-Item`.
 - `Agent:DataDirectory` mancante nel pacchetto è un errore (prima di ogni modifica).
 - Non coperto: un `Agent:DataDirectory` diverso in un `appsettings.Local.json` già installato (lo script confronta solo con il pacchetto); eventuali file lasciati dal cliente dentro una radice di proprietà di SYSTEM restano (la guida chiede di rimuovere la radice prima della prima installazione, rischio già in 8).
+
+`testato` (2026-12-18, `qa-engineer`): tutti i criteri automatici verificati; Pester esistenti e il nuovo `scripts/station/tests/QaDataRootCoherence.Tests.ps1` (ACL scritta dall'agente già attesa per lo script, costanti di `UnderdomeStation.psd1` uguali a `TraversableAcl`, proprietari ammessi). `ci.ps1` verde e 3 ripetizioni di `dotnet test -c Release` verdi. Criteri da collaudare sul PC pilota: voci 11–16 di `docs/06-collaudo-pilota.md`.

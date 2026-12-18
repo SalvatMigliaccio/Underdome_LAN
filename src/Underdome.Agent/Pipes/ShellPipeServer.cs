@@ -9,6 +9,7 @@ using Underdome.Agent.Connection;
 using Underdome.Agent.Hosting;
 using Underdome.Agent.Identity;
 using Underdome.Agent.Processes;
+using Underdome.Agent.Shell;
 using Underdome.Contracts.Agents;
 
 namespace Underdome.Agent.Pipes;
@@ -56,7 +57,9 @@ internal static class ShellPipeSecurity
 /// <summary>
 /// Server della named pipe della shell (piano 041, par. 5.1): una connessione alla volta; prima di leggere messaggi verifica
 /// il processo collegato (<see cref="PipeClientVerifier"/>), poi passa la connessione a <see cref="ShellRequestRouter"/>.
-/// Pipe già occupata da un altro processo → avviso <c>pipe-squatted</c> e nuovo tentativo ogni 5 s.
+/// Pipe già occupata da un altro processo → avviso <c>pipe-squatted</c> e nuovo tentativo ogni 5 s. Piano 054: accetta solo la
+/// shell sorvegliata (<see cref="SupervisedShellProcess"/>); se si collega prima della pubblicazione del PID attende al più
+/// <c>Agent:Pipe:SupervisedShellWaitMilliseconds</c> e verifica una seconda volta; se la shell sorvegliata cambia, chiude.
 /// </summary>
 // Req: SC-01, AG-07
 internal sealed class ShellPipeServer : BackgroundService
@@ -71,6 +74,7 @@ internal sealed class ShellPipeServer : BackgroundService
     private readonly PipeClientVerifier _verifier;
     private readonly ShellRequestRouter _router;
     private readonly ConnectedShellProcess _shellProcess;
+    private readonly SupervisedShellProcess _supervised;
     private readonly IAlertReporter _alerts;
     private readonly TimeProvider _time;
     private readonly AgentOptions _options;
@@ -85,6 +89,7 @@ internal sealed class ShellPipeServer : BackgroundService
         PipeClientVerifier verifier,
         ShellRequestRouter router,
         ConnectedShellProcess shellProcess,
+        SupervisedShellProcess supervised,
         IAlertReporter alerts,
         TimeProvider time,
         IOptions<AgentOptions> options,
@@ -96,6 +101,7 @@ internal sealed class ShellPipeServer : BackgroundService
         _verifier = verifier;
         _router = router;
         _shellProcess = shellProcess;
+        _supervised = supervised;
         _alerts = alerts;
         _time = time;
         _options = options.Value;
@@ -208,6 +214,17 @@ internal sealed class ShellPipeServer : BackgroundService
     {
         var processId = _identity.GetClientProcessId(pipe);
         var verification = _verifier.Verify(processId);
+        if (!verification.Accepted
+            && verification.Reason == PipeClientVerification.NotSupervisedShell
+            && _supervised.ProcessId is null
+            && _options.Pipe.SupervisedShellWaitMilliseconds > 0)
+        {
+            // Piano 054, corsa al riavvio: la shell si e' collegata prima che il supervisore pubblicasse il PID. Una sola
+            // nuova verifica dopo la pubblicazione (o allo scadere dell'attesa): il riavvio normale non produce avvisi.
+            await WaitForSupervisedShellAsync(stoppingToken).ConfigureAwait(false);
+            verification = _verifier.Verify(processId);
+        }
+
         if (!verification.Accepted)
         {
             RejectedCount++;
@@ -222,18 +239,84 @@ internal sealed class ShellPipeServer : BackgroundService
             return;
         }
 
+        var pid = processId!.Value;
+
+        // Piano 054: se la shell sorvegliata cambia (nuova sessione, shell sostituita) la connessione si chiude.
+        using var superseded = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        void OnSupervisedChanged(object? sender, int? current)
+        {
+            if (current != pid)
+            {
+                try
+                {
+                    superseded.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Connessione gia' chiusa.
+                }
+            }
+        }
+
+        _supervised.Changed += OnSupervisedChanged;
+
         // Piano 044: il pid della shell verificata vale "Underdome" in primo piano e non e' mai una voce del catalogo.
-        _shellProcess.Set(processId);
+        _shellProcess.Set(pid);
         try
         {
-            await _router.RunAsync(pipe, stoppingToken).ConfigureAwait(false);
+            if (_supervised.ProcessId != pid)
+            {
+                // Cambio avvenuto tra la verifica e l'iscrizione.
+                await superseded.CancelAsync().ConfigureAwait(false);
+            }
+
+            await _router.RunAsync(pipe, superseded.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (superseded.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
+        {
+            // Chiusura per shell sostituita: registrata sotto.
         }
         finally
         {
-            if (processId is { } pid)
+            _supervised.Changed -= OnSupervisedChanged;
+            _shellProcess.Clear(pid);
+        }
+
+        if (superseded.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
+        {
+            AgentLog.PipeClientSuperseded(_logger, pid, _supervised.ProcessId);
+        }
+    }
+
+    /// <summary>Attende la pubblicazione di un PID sorvegliato, al massimo <c>Agent:Pipe:SupervisedShellWaitMilliseconds</c>.</summary>
+    private async Task WaitForSupervisedShellAsync(CancellationToken stoppingToken)
+    {
+        var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnChanged(object? sender, int? current)
+        {
+            if (current is not null)
             {
-                _shellProcess.Clear(pid);
+                published.TrySetResult();
             }
+        }
+
+        _supervised.Changed += OnChanged;
+        try
+        {
+            if (_supervised.ProcessId is not null)
+            {
+                return;
+            }
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            var delay = Task.Delay(TimeSpan.FromMilliseconds(_options.Pipe.SupervisedShellWaitMilliseconds), _time, timeout.Token);
+            await Task.WhenAny(published.Task, delay).ConfigureAwait(false);
+            await timeout.CancelAsync().ConfigureAwait(false);
+            stoppingToken.ThrowIfCancellationRequested();
+        }
+        finally
+        {
+            _supervised.Changed -= OnChanged;
         }
     }
 

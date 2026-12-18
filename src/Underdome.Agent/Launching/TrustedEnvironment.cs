@@ -1,9 +1,11 @@
+using System.Collections;
+
 namespace Underdome.Agent.Launching;
 
 /// <summary>
-/// Valori della macchina per le cartelle di sistema dell'ambiente dei processi del cliente (piano 051, par. 5.1). Letti una
-/// volta all'avvio dall'ambiente del processo dell'agente: per il servizio SYSTEM e' l'ambiente della macchina (HKLM), che il
-/// cliente non puo' modificare. Immutabili. Mai scritti nei log.
+/// Ambiente della macchina per i processi del cliente (piano 051, par. 5.1; piano 054, par. 5.1, Q91): <b>tutto</b> l'ambiente
+/// del processo dell'agente, letto una volta all'avvio. Per il servizio SYSTEM e' costruito da <c>HKLM</c> e dalla chiave del
+/// servizio, che il cliente non puo' modificare. Immutabile. Mai scritto nei log.
 /// </summary>
 // Req: SC-01
 internal sealed class TrustedEnvironment
@@ -23,11 +25,18 @@ internal sealed class TrustedEnvironment
     /// <summary>Nome → valore della macchina (<see langword="null"/> se la variabile manca).</summary>
     public IReadOnlyDictionary<string, string?> Values { get; }
 
-    /// <summary>Valori dall'ambiente del processo corrente (l'agente).</summary>
-    public static TrustedEnvironment FromCurrentProcess() =>
-        new(ChildEnvironment.MachineVariables.ToDictionary(name => name, Environment.GetEnvironmentVariable, StringComparer.OrdinalIgnoreCase));
+    /// <summary>Tutto l'ambiente del processo corrente (l'agente).</summary>
+    public static TrustedEnvironment FromCurrentProcess()
+    {
+        var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            if (entry.Key is string name && name.Length > 0)
+            {
+                values[name] = entry.Value as string;
+            }
+        }
 
-    /// <summary>Filtro da passare all'avvio dei processi del cliente.</summary>
-    public IReadOnlyList<KeyValuePair<string, string>> Sanitize(IReadOnlyList<KeyValuePair<string, string>> source) =>
-        ChildEnvironment.Sanitize(source, Values);
+        return new TrustedEnvironment(values);
+    }
 }

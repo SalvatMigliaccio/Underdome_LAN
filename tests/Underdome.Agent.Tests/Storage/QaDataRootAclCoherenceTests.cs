@@ -48,7 +48,7 @@ public sealed partial class QaDataRootAclCoherenceTests : IDisposable
         var fromScript = new DirectorySecurity();
         fromScript.SetSecurityDescriptorSddlForm("D:P" + string.Concat(ScriptAces), AccessControlSections.Access);
 
-        real.CreateProtected(path, fromScript);
+        real.CreateProtected(path, fromScript, WindowsIdentity.GetCurrent().User!);
         try
         {
             Assert.True(real.MatchesExpected(path, ProtectedDirectories.TraversableAcl(Client)));
@@ -133,7 +133,7 @@ public sealed partial class QaDataRootAclCoherenceTests : IDisposable
 
         public bool MatchesExpected(string path, DirectorySecurity expected) => real.MatchesExpected(path, expected);
 
-        public void CreateProtected(string path, DirectorySecurity security) => throw new InvalidOperationException("Nessuna creazione attraverso un collegamento.");
+        public void CreateProtected(string path, DirectorySecurity security, SecurityIdentifier owner) => throw new InvalidOperationException("Nessuna creazione attraverso un collegamento.");
 
         public void ApplyProtected(string path, DirectorySecurity security) => throw new InvalidOperationException("Nessuna ACL attraverso un collegamento.");
     }

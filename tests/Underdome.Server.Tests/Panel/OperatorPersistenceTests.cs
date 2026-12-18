@@ -76,10 +76,11 @@ public sealed class OperatorPersistenceTests
         try
         {
             var migrations = await SqliteTestHelpers.ScalarListAsync(dbFile, "SELECT MigrationId FROM __EFMigrationsHistory");
-            Assert.Equal(6, migrations.Count);
+            Assert.Equal(7, migrations.Count); // piano 056: + AddCommandDeliveredAt
             Assert.Contains(migrations, m => m.EndsWith("_AddOperators", StringComparison.Ordinal));
             Assert.Contains(migrations, m => m.EndsWith("_AddStationPendingShutdown", StringComparison.Ordinal));
             Assert.Contains(migrations, m => m.EndsWith("_AddCatalogAndMedia", StringComparison.Ordinal));
+            Assert.Contains(migrations, m => m.EndsWith("_AddCommandDeliveredAt", StringComparison.Ordinal));
         }
         finally
         {

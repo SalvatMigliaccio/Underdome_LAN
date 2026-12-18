@@ -13,6 +13,9 @@
       "_comment": "Q69 (piano 038): finche' mancano i passi di pulizia di M6 (profilo usa-e-getta, launcher), la pulizia porta a Pronta solo con true. SOLO sul PC di sviluppo o sul PC pilota con account di prova; mai su una postazione vera.",
       "PartialCleanupAcknowledged": false
     },
+    "ChildEnvironment": {
+      "_comment": "Piano 054 (solo Wts): variabili dell'utente cliente che passano ai processi avviati come cliente (shell, giochi, launcher); tutte le altre si scartano e quelle di sistema prendono sempre il valore della macchina. Il predefinito sta in appsettings.json. Per aggiungere una variabile richiesta da un launcher copia QUI l'elenco completo (sostituisce quello predefinito) e aggiungi il nome, solo dopo un piano: i nomi pericolosi (Path, PATHEXT, NODE_OPTIONS, QT_PLUGIN_PATH, JAVA_TOOL_OPTIONS, __COMPAT_LAYER, prefissi DOTNET_/COR_/WEBVIEW2_ ...) fermano l'agente con codice 3."
+    },
     "Tls": {
       "_comment": "Solo Development e solo verso localhost/127.0.0.1/::1: accetta il certificato di sviluppo di ASP.NET (dotnet dev-certs).",
       "TrustDevelopmentCertificate": false

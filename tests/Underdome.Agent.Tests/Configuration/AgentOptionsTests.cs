@@ -300,6 +300,91 @@ public sealed class AgentOptionsTests
         Assert.Equal(valid, AgentHostRunner.TryValidateOptions(host.Services, NullLoggerFor(host)));
     }
 
+    public static TheoryData<string, string[]> InvalidUserVariables => new()
+    {
+        { "vuoto", [] },
+        { "nome vuoto", ["TEMP", ""] },
+        { "con uguale", ["A=B"] },
+        { "spazio iniziale", [" TEMP"] },
+        { "prefisso vietato", ["DOTNET_X"] },
+        { "nome vietato", ["NODE_OPTIONS"] },
+        { "path minuscolo", ["path"] },
+        { "troppo lungo", [new string('A', 256)] },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidUserVariables))]
+    [Trait("Req", "NF-09")]
+    [Trait("Req", "SC-01")]
+    public void Validator_UserVariablesInvalid_FailsInWts_IgnoredInCurrentUser(string label, string[] names)
+    {
+        // Piano 054, criterio 3 (Q92): elenco ammesso validato solo in Wts.
+        static Underdome.Agent.Configuration.AgentOptions Options(Underdome.Agent.Configuration.AgentSessionMode mode, string[] names)
+        {
+            var options = AgentUnit.Options(o => o.SessionMode = mode).Value;
+            options.ChildEnvironment.UserVariables.Clear();
+            foreach (var name in names)
+            {
+                options.ChildEnvironment.UserVariables.Add(name);
+            }
+
+            return options;
+        }
+
+        var wts = Underdome.Agent.Configuration.AgentOptionsValidator.Collect(Options(Underdome.Agent.Configuration.AgentSessionMode.Wts, names), Environments.Production);
+        var currentUser = Underdome.Agent.Configuration.AgentOptionsValidator.Collect(Options(Underdome.Agent.Configuration.AgentSessionMode.CurrentUser, names), Environments.Development);
+
+        Assert.True(wts.Any(f => f.Contains("Agent:ChildEnvironment:UserVariables", StringComparison.Ordinal)), label);
+        Assert.DoesNotContain(currentUser, f => f.Contains("ChildEnvironment", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Req", "NF-09")]
+    public void Validator_WtsDefaultSettings_Pass()
+    {
+        // Host Wts con le cartelle in %TEMP% (ProgramData finto, mai quello vero) e l'elenco ammesso valido.
+        using var temp = new TempDirectory("agent-options-wts-ok");
+        using var host = AgentTestHost.Build(AgentTestHost.BaseSettings(temp.Path, "Wts"), Environments.Production, new FakeLogCollector(), runtime: false);
+
+        Assert.True(AgentHostRunner.TryValidateOptions(host.Services, NullLoggerFor(host)));
+    }
+
+    [Theory]
+    [Trait("Req", "NF-09")]
+    [Trait("Req", "AG-08")]
+    [InlineData("Agent:Shell:ForeignShellExitTimeoutMilliseconds", "99")]
+    [InlineData("Agent:Shell:ForeignShellExitTimeoutMilliseconds", "10001")]
+    [InlineData("Agent:Pipe:SupervisedShellWaitMilliseconds", "-1")]
+    [InlineData("Agent:Pipe:SupervisedShellWaitMilliseconds", "10001")]
+    public void Validator_SupervisedShellTimesOutOfRange_Fail(string key, string value)
+    {
+        // Piano 054, par. 5.2: attese della shell estranea e del PID sorvegliato solo da configurazione, validate.
+        using var temp = new TempDirectory("agent-options-supervised");
+        var settings = AgentTestHost.BaseSettings(temp.Path, "CurrentUser");
+        settings[key] = value;
+        using var host = AgentTestHost.Build(settings, Environments.Development, new FakeLogCollector(), runtime: false);
+
+        Assert.False(AgentHostRunner.TryValidateOptions(host.Services, NullLoggerFor(host)));
+    }
+
+    [Fact]
+    [Trait("Req", "NF-09")]
+    public void AppSettings_ChildEnvironmentAndSupervisedShell_BoundFromVersionedFile()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: false)
+            .Build();
+        var options = new Underdome.Agent.Configuration.AgentOptions();
+        configuration.GetSection("Agent").Bind(options);
+
+        Assert.Equal(AgentTestHost.DefaultUserVariables, options.ChildEnvironment.UserVariables);
+        Assert.Equal(2000, options.Shell.ForeignShellExitTimeoutMilliseconds);
+        Assert.Equal(2000, options.Pipe.SupervisedShellWaitMilliseconds);
+        var failures = new List<string>();
+        Underdome.Agent.Configuration.AgentOptionsValidator.CheckChildEnvironment(options, failures);
+        Assert.Empty(failures);
+    }
+
     private static Microsoft.Extensions.Logging.ILogger NullLoggerFor(IHost host) =>
         host.Services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("test");
 }

@@ -173,6 +173,23 @@ internal sealed class CloseKit : IAsyncDisposable
         for (var i = 0; i < 400 && !task.IsCompleted; i++)
         {
             await Task.Delay(5, TestContext.Current.CancellationToken);
+
+            // QA (stabilita' di AppCloserTests.ShellDoesNotAnswer_WaitsAckTimeoutThenGrace): l'orologio avanza solo quando il
+            // codice sotto test e' fermo su un timer dell'orologio finto. Dopo lo scatto dell'attesa di closeWindowsDone
+            // AppCloser riprende su un thread del pool (await di CancellationTokenSource.CancelAsync): con la CPU satura, avanzare
+            // nel frattempo spostava l'inizio dell'attesa GraceSeconds di 250 ms per passo, e la terminazione cadeva oltre
+            // T0 + 13 s. Senza timer in attesa entro 2 s si avanza comunque (lavoro che non dipende da timer).
+            var deadline = DateTime.UtcNow.AddSeconds(2);
+            while (!task.IsCompleted && Unit.Time.PendingTimers == 0 && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(1, TestContext.Current.CancellationToken);
+            }
+
+            if (task.IsCompleted)
+            {
+                break;
+            }
+
             Unit.Time.Advance(TimeSpan.FromMilliseconds(250));
         }
 

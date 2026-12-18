@@ -40,6 +40,12 @@
         FullControlSids  = @('S-1-5-18', 'S-1-5-32-544')
         # Proprietari ammessi di una radice (o sottocartella) già esistente: SYSTEM o Administrators.
         TrustedOwnerSids = @('S-1-5-18', 'S-1-5-32-544')
+        # Proprietario esplicito impostato dallo script quando crea la radice (piano 055): Administrators. Un amministratore
+        # elevato può assegnare il gruppo Administrators come proprietario senza privilegi aggiuntivi (il gruppo è nel suo
+        # token con l'attributo di proprietario); SYSTEM richiederebbe SeRestorePrivilege. Senza proprietario esplicito,
+        # installando con l'account Administrator integrato il proprietario sarebbe quell'utente e l'agente la rifiuterebbe
+        # (untrusted-owner). Le sottocartelle Agent, Cache e media le crea l'agente con proprietario SYSTEM (piano 054).
+        CreationOwnerSid = 'S-1-5-32-544'
         # Sottocartella delle immagini dentro Agent:CacheDirectory (nome fisso nell'agente, piano 039).
         MediaFolder      = 'media'
     }

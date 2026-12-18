@@ -87,6 +87,7 @@ internal static class AgentHostBuilder
     internal static void AddAgentCore(IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<AgentOptions>().Bind(configuration.GetSection(AgentOptions.SectionName)).ValidateOnStart();
+        services.AddSingleton(SystemFolders.System);
         services.AddSingleton<IValidateOptions<AgentOptions>, AgentOptionsValidator>();
         services.AddSingleton(TimeProvider.System);
 
@@ -160,13 +161,17 @@ internal static class AgentHostBuilder
         services.AddSingleton<ClientSessionTracker>();
         services.AddSingleton<IClientSessionTracker>(sp => sp.GetRequiredService<ClientSessionTracker>());
         // Piano 051: valori della macchina letti una volta dall'ambiente del servizio (SYSTEM), filtro su ogni avvio in Wts.
+        // Piano 054: ambiente della macchina piu' le sole variabili dell'utente ammesse (Agent:ChildEnvironment:UserVariables).
         services.AddSingleton(_ => TrustedEnvironment.FromCurrentProcess());
+        services.AddSingleton<ChildEnvironmentPolicy>();
         services.AddSingleton<IUserProcessLauncher>(sp =>
             sp.GetRequiredService<IOptions<AgentOptions>>().Value.SessionMode == AgentSessionMode.CurrentUser
                 ? new CurrentUserProcessLauncher(sp.GetRequiredService<TimeProvider>())
-                : new WtsUserProcessLauncher(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<TrustedEnvironment>()));
+                : new WtsUserProcessLauncher(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ChildEnvironmentPolicy>()));
         services.AddSingleton<IProcessSnapshot, ProcessSnapshot>();
         services.AddSingleton<IProcessExitWaiter, ProcessExitWaiter>();
+        // Piano 054: PID della shell avviata o adottata dal supervisore, l'unico accettato sulla pipe.
+        services.AddSingleton<SupervisedShellProcess>();
         services.AddHostedService(sp => sp.GetRequiredService<ClientSessionTracker>());
         services.AddHostedService<ShellSupervisor>();
         // Piano 039: catalogo in cache, immagini locali, voci installate (nessun rilevamento di giochi nuovi, D-33).

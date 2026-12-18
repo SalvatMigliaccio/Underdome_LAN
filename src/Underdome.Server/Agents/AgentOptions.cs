@@ -52,6 +52,12 @@ public sealed class AgentOptions
     [Range(1, 3600)]
     public int MaxClockSkewSeconds { get; set; }
 
+    /// <summary>Intervallo massimo dopo <c>ExpiresAt</c> (oltre <see cref="MaxClockSkewSeconds"/>) entro cui un
+    /// <c>CleanupStarted</c> si collega a un "Riprova pulizia" consegnato e poi scaduto (piano 056: 60 s).</summary>
+    // Req: SC-10, D-22, NF-09
+    [Range(0, 600)]
+    public int RetryCleanupExpiredGraceSeconds { get; set; }
+
     /// <summary>Limite di frequenza per postazione su <c>ReportAlert</c> (SC-13, piano 013: 30 ogni 60 s).</summary>
     public AlertRateLimitOptions AlertRateLimit { get; set; } = new();
 

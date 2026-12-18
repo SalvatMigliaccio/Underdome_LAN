@@ -96,8 +96,17 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 10. Stato
 
-`bozza`
+`implementato` (2026-12-18, `lockdown-engineer`). Risposte dell'utente: Q94 = A, Q96 = A (opzioni consigliate, approvate in blocco).
 
-## 11. Domande aperte
+Note dell'implementazione:
+
+- **5.1** `UnderdomeStation.psd1` → `DataRoot.CreationOwnerSid = 'S-1-5-32-544'` (commentato). `New-StationDataRootSecurity -OwnerSid` facoltativo. `Initialize-StationDataRoot` ha la forma autosufficiente (`-FullControlSids`, `-ClientSid`, `-CreationOwnerSid`, `-TrustedOwnerSids`): costruisce l'oggetto con proprietario per la creazione e quello senza proprietario per il confronto e per `Set-Acl` su una radice esistente.
+- **5.2** Nuova funzione `Get-StationCreatedDirectoryProblem` (sola lettura), chiamata subito dopo `New-StationProtectedDirectory` dentro lo stesso `ShouldProcess` (con `-WhatIf` non gira). Ordine come l'agente (054 §5.3): collegamento → cartella (assente o file al suo posto) → proprietario fidato **e** uguale a `CreationOwnerSid` → ACL (`Test-StationDirectoryAcl`, proprietario escluso). Messaggio: "La radice dei dati '<percorso>' è cambiata durante la creazione (changed-during-create, motivo: <collegamento|non è una cartella|cartella assente|proprietario '<SID>'|ACL>): controllarla e rimuoverla a mano prima di ripetere l'installazione. Servizio non creato." Scostamento minimo dal testo di 5.2: aggiunti il codice `changed-during-create` (come l'agente) e i motivi "non è una cartella" e "cartella assente".
+- **5.3** (Q94 = A) `Assert-SafeDataRoot` riceve `-ProgramDataFolder` da `Get-StationProgramDataFolder` (`[Environment]::GetFolderPath('CommonApplicationData')`, sostituibile nei test) e `-PackageCacheDirectory`. Oltre al padre della radice uguale a ProgramData, allineato a tutto 054 §5.4: `CacheDirectory` diversa da `DataDirectory`, nessuna dentro l'altra (prefisso con `\`), padre di `CacheDirectory` uguale alla radice; confronti senza maiuscole e senza separatore finale. I controlli su `CacheDirectory` si applicano solo se il pacchetto la contiene (come prima, una `CacheDirectory` assente non ferma lo script: la rifiuta l'agente).
+- **5.4** Guida `docs/guides/pilot-m4-agent-shell.md`: paragrafo 4 (riga "Radice dei dati"), paragrafo 8 passo 6, paragrafo 11 (account Administrator integrato). Aggiunte anche la riga corrispondente nella skill `pilot-pc-checklist` (`.skill/` e copia in `.claude/`) e una frase nel `scripts/station/README.md`.
+- Test: `scripts/station/tests/Install-UnderdomeStation.Tests.ps1`, nuovi `Describe` 'SC-07 data root: descrittore con proprietario esplicito', 'SC-01 data root owner e verifica dopo la creazione', 'NF-09 / Q94 -DataRoot direttamente in ProgramData'. Adattamenti dei test del 053: Mock di `Get-StationProgramDataFolder` (TestDrive) con `-RealDataRoot`, Mock di `Get-StationCreatedDirectoryProblem` nel test della creazione, nuovi parametri di `Initialize-StationDataRoot`. `QaDataRootCoherence.Tests.ps1` invariato e verde. Nessun test crea davvero una cartella con proprietario `Administrators` (servirebbe un processo elevato): non aggiunto.
+- `Invoke-Pester scripts/station scripts/tests`: 246 superati, 0 falliti. PSScriptAnalyzer su `scripts/station` e `scripts/tests`: nessun risultato.
+
+## 11. Domande decise
 
 Nessuna propria. Dipende da **Q94** (piano 054: radice solo in `ProgramData`, paragrafo 5.3) e da **Q96** (piano 054: chi scrive la guida, paragrafo 5.4).

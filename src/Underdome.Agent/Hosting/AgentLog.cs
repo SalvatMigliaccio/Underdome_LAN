@@ -301,6 +301,11 @@ internal static partial class AgentLog
         Message = "Sessione {SessionId} chiusa o cambiata: la shell {ProcessId} non si riavvia in quella sessione.")]
     public static partial void ShellSessionEnded(ILogger logger, int processId, int sessionId);
 
+    // Piano 054 (Q93): shell non avviata dall'agente terminata e sostituita.
+    [LoggerMessage(EventId = 1760, EventName = "ForeignShellTerminated", Level = LogLevel.Warning,
+        Message = "Shell {ProcessId} non avviata dall'agente nella sessione {SessionId}: terminata, parte quella dell'agente.")]
+    public static partial void ForeignShellTerminated(ILogger logger, int processId, int sessionId);
+
     [LoggerMessage(EventId = 1702, EventName = "BackgroundWorkFailed", Level = LogLevel.Error,
         Message = "Lavoro in background {Name} terminato con un errore.")]
     public static partial void BackgroundWorkFailed(ILogger logger, string name, Exception exception);
@@ -402,6 +407,12 @@ internal static partial class AgentLog
     [LoggerMessage(EventId = 1860, EventName = "ShellCloseWindowsDone", Level = LogLevel.Information,
         Message = "La shell ha segnalato la chiusura di {WindowsSignalled} finestre (operazione {OperationId}).")]
     public static partial void ShellCloseWindowsDone(ILogger logger, Guid operationId, int windowsSignalled);
+
+    // Piano 054: la shell sorvegliata e' cambiata con un client collegato.
+    [LoggerMessage(EventId = 1861, EventName = "PipeClientSuperseded", Level = LogLevel.Information,
+        Message = "Connessione della shell {ProcessId} chiusa: la shell sorvegliata ora e' {SupervisedProcessId}.")]
+    public static partial void PipeClientSuperseded(ILogger logger, int processId, int? supervisedProcessId);
+
     // 1900-1949: avvio delle voci e riconoscimento dei processi (piano 044). Mai righe di comando complete nei log.
     [LoggerMessage(EventId = 1901, EventName = "LaunchRejected", Level = LogLevel.Information,
         Message = "Avvio della voce {CatalogItemId} rifiutato: {ErrorCode}.")]
@@ -418,6 +429,11 @@ internal static partial class AgentLog
     [LoggerMessage(EventId = 1904, EventName = "LaunchStartFailed", Level = LogLevel.Error,
         Message = "Avvio della voce {CatalogItemId} non riuscito (Win32 {Win32Error}).")]
     public static partial void LaunchStartFailed(ILogger logger, Guid catalogItemId, int win32Error, Exception exception);
+
+    // Piano 054: solo il numero delle variabili scartate, mai nomi ne' valori.
+    [LoggerMessage(EventId = 1905, EventName = "ChildEnvironmentFiltered", Level = LogLevel.Debug,
+        Message = "Ambiente del processo del cliente filtrato: {DiscardedCount} variabili dell'utente scartate.")]
+    public static partial void ChildEnvironmentFiltered(ILogger logger, int discardedCount);
 
     [LoggerMessage(EventId = 1911, EventName = "GameDetected", Level = LogLevel.Information,
         Message = "Gioco {CatalogItemId} in esecuzione ({ProcessName}): evento {EventType}.")]

@@ -9,6 +9,26 @@ using Underdome.Contracts.Agents;
 namespace Underdome.Agent.Configuration;
 
 /// <summary>
+/// Cartelle di sistema usate dal validatore (piano 054, par. 5.4; Q94), lette dal sistema con
+/// <see cref="Environment.GetFolderPath(Environment.SpecialFolder)"/> e mai dalle variabili d'ambiente. Sostituibile solo nei
+/// test (cartelle temporanee: il vero <c>%ProgramData%</c> non si tocca).
+/// </summary>
+// Req: NF-09, SC-01
+internal sealed class SystemFolders
+{
+    public SystemFolders(string programData)
+    {
+        ProgramData = programData ?? string.Empty;
+    }
+
+    /// <summary>Valori del sistema.</summary>
+    public static SystemFolders System { get; } = new(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
+
+    /// <summary><c>C:\ProgramData</c> (<see cref="Environment.SpecialFolder.CommonApplicationData"/>).</summary>
+    public string ProgramData { get; }
+}
+
+/// <summary>
 /// Validazione della sezione <c>Agent</c> all'avvio (piano 036, par. 5.1; <c>ValidateOnStart</c>, errore = codice 3).
 /// Nessun avvio parziale: un valore mancante o fuori intervallo ferma l'agente.
 /// </summary>
@@ -22,20 +42,27 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
     public const int MaxShellRestartDelayMilliseconds = 2500;
 
     private readonly IHostEnvironment _environment;
+    private readonly SystemFolders _folders;
 
-    public AgentOptionsValidator(IHostEnvironment environment)
+    public AgentOptionsValidator(IHostEnvironment environment, SystemFolders folders)
     {
+        ArgumentNullException.ThrowIfNull(folders);
         _environment = environment;
+        _folders = folders;
     }
 
     public ValidateOptionsResult Validate(string? name, AgentOptions options)
     {
-        var failures = Collect(options, _environment.EnvironmentName);
+        var failures = Collect(options, _environment.EnvironmentName, _folders.ProgramData);
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 
+    /// <summary>Elenco degli errori (vuoto = valida), con la cartella <c>ProgramData</c> del sistema.</summary>
+    public static List<string> Collect(AgentOptions options, string environmentName) =>
+        Collect(options, environmentName, SystemFolders.System.ProgramData);
+
     /// <summary>Elenco degli errori (vuoto = valida). Messaggi senza segreti: mai token o codici.</summary>
-    public static List<string> Collect(AgentOptions options, string environmentName)
+    public static List<string> Collect(AgentOptions options, string environmentName, string programData)
     {
         ArgumentNullException.ThrowIfNull(options);
         var failures = new List<string>();
@@ -66,7 +93,8 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
 
         if (options.SessionMode == AgentSessionMode.Wts)
         {
-            CheckDataRoot(options, failures);
+            CheckDataRoot(options, programData, failures);
+            CheckChildEnvironment(options, failures);
         }
 
         if (!string.IsNullOrWhiteSpace(options.MacAddressOverride) && !MacAddressFormat.TryNormalize(options.MacAddressOverride, out _))
@@ -106,6 +134,8 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
         RequireRange(options.Shell.CrashLoopThreshold, 1, 1000, "Agent:Shell:CrashLoopThreshold", failures);
         RequireRange(options.Shell.CrashLoopWindowSeconds, 1, 3600, "Agent:Shell:CrashLoopWindowSeconds", failures);
         RequireRange(options.Shell.StartRetryDelayMilliseconds, 100, 60_000, "Agent:Shell:StartRetryDelayMilliseconds", failures);
+        // Piano 054: attesa dell'uscita di una shell estranea (Q93).
+        RequireRange(options.Shell.ForeignShellExitTimeoutMilliseconds, 100, 10_000, "Agent:Shell:ForeignShellExitTimeoutMilliseconds", failures);
         RequireRange(options.Session.PollIntervalMilliseconds, 100, 60_000, "Agent:Session:PollIntervalMilliseconds", failures);
         // Piano 039: catalogo in cache, immagini, voci installate (NF-09). Al massimo 500 voci: limite di ReportInstalled.
         RequireRange(options.Catalog.MaxItems, 1, 500, "Agent:Catalog:MaxItems", failures);
@@ -122,6 +152,8 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
 
         RequireRange(options.Pipe.HelloTimeoutSeconds, 1, 60, "Agent:Pipe:HelloTimeoutSeconds", failures);
         RequireRange(options.Pipe.MaxRequestsPerSecond, 1, 1000, "Agent:Pipe:MaxRequestsPerSecond", failures);
+        // Piano 054: attesa del PID della shell sorvegliata (corsa al riavvio).
+        RequireRange(options.Pipe.SupervisedShellWaitMilliseconds, 0, 10_000, "Agent:Pipe:SupervisedShellWaitMilliseconds", failures);
 
         ValidateLaunch(options, failures);
         ValidateCloseAndShutdown(options, failures);
@@ -302,11 +334,50 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
     }
 
     /// <summary>
-    /// Piano 052, par. 5.1: radice (padre di DataDirectory) protetta dall'agente, quindi mai la radice di un'unita' ne' una
-    /// cartella di sistema; CacheDirectory nella stessa radice.
+    /// Piano 054, par. 5.1 (Q92): elenco delle variabili dell'utente ammesse nell'ambiente dei processi del cliente. Vuoto, nomi
+    /// malformati, prefissi vietati o nomi di <see cref="Launching.ChildEnvironment.ForbiddenUserVariables"/> → errore.
+    /// </summary>
+    // Req: NF-09, SC-01, SC-04
+    internal static void CheckChildEnvironment(AgentOptions options, List<string> failures)
+    {
+        var names = options.ChildEnvironment.UserVariables;
+        if (names.Count == 0)
+        {
+            failures.Add("Agent:ChildEnvironment:UserVariables deve contenere almeno una variabile.");
+            return;
+        }
+
+        foreach (var name in names)
+        {
+            switch (Launching.ChildEnvironment.CheckUserVariableName(name))
+            {
+                case null:
+                    break;
+                case "forbidden-prefix":
+                    failures.Add($"Agent:ChildEnvironment:UserVariables contiene una variabile con un prefisso vietato: {name}.");
+                    break;
+                case "forbidden-name":
+                    failures.Add($"Agent:ChildEnvironment:UserVariables contiene una variabile vietata: {name}.");
+                    break;
+                default:
+                    failures.Add("Agent:ChildEnvironment:UserVariables contiene un nome non valido (vuoto, con '=', spazi ai bordi o piu' lungo di 255 caratteri).");
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Piano 052, par. 5.1 e piano 054, par. 5.4: radice (padre di DataDirectory) protetta dall'agente, direttamente dentro
+    /// ProgramData (Q94: la cartella letta dal sistema, non dalle variabili d'ambiente); CacheDirectory diversa da DataDirectory,
+    /// non annidata e nella stessa radice.
     /// </summary>
     // Req: NF-09, SC-01
-    internal static void CheckDataRoot(AgentOptions options, List<string> failures)
+    internal static void CheckDataRoot(AgentOptions options, List<string> failures) =>
+        CheckDataRoot(options, SystemFolders.System.ProgramData, failures);
+
+    /// <inheritdoc cref="CheckDataRoot(AgentOptions, List{string})"/>
+    /// <param name="programData">Cartella <c>ProgramData</c> del sistema (nei test una cartella temporanea).</param>
+    internal static void CheckDataRoot(AgentOptions options, string programData, List<string> failures)
     {
         var data = options.ExpandedDataDirectory;
         var cache = options.ExpandedCacheDirectory;
@@ -316,7 +387,22 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
             return;
         }
 
-        var root = Normalize(Storage.ProtectedDirectories.RootOf(Path.GetFullPath(data)));
+        var fullData = Normalize(Path.GetFullPath(data));
+        var fullCache = Normalize(Path.GetFullPath(cache));
+        if (string.Equals(fullData, fullCache, StringComparison.OrdinalIgnoreCase))
+        {
+            failures.Add("Agent:CacheDirectory deve essere diversa da Agent:DataDirectory.");
+            return;
+        }
+
+        if (fullCache.StartsWith(fullData + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || fullData.StartsWith(fullCache + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            failures.Add("Agent:CacheDirectory e Agent:DataDirectory non possono essere una dentro l'altra.");
+            return;
+        }
+
+        var root = Normalize(Storage.ProtectedDirectories.RootOf(fullData));
         if (root.Length == 0 || string.Equals(root, Normalize(Path.GetPathRoot(root) ?? string.Empty), StringComparison.OrdinalIgnoreCase))
         {
             failures.Add("Agent:DataDirectory non puo' stare direttamente nella radice di un'unita'.");
@@ -325,7 +411,7 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
 
         var system = new[]
         {
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            programData,
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             Environment.GetFolderPath(Environment.SpecialFolder.Windows),
         };
@@ -334,7 +420,13 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
             failures.Add("Agent:DataDirectory deve stare in una cartella dedicata (non direttamente in ProgramData, Program Files o Windows).");
         }
 
-        var cacheRoot = Normalize(Storage.ProtectedDirectories.RootOf(Path.GetFullPath(cache)));
+        var parent = Normalize(Storage.ProtectedDirectories.RootOf(root));
+        if (programData.Length == 0 || !string.Equals(parent, Normalize(Path.GetFullPath(programData)), StringComparison.OrdinalIgnoreCase))
+        {
+            failures.Add("La radice dei dati (padre di Agent:DataDirectory) deve stare direttamente in ProgramData.");
+        }
+
+        var cacheRoot = Normalize(Storage.ProtectedDirectories.RootOf(fullCache));
         if (!string.Equals(cacheRoot, root, StringComparison.OrdinalIgnoreCase))
         {
             failures.Add("Agent:CacheDirectory deve stare nella stessa cartella padre di Agent:DataDirectory.");

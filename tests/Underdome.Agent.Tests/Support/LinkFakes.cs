@@ -130,12 +130,12 @@ internal static class AgentUnit
             Cleanup = { StepTimeoutSeconds = 60, PartialCleanupAcknowledged = false },
             Messages = { PendingTtlMinutes = 5 },
             StaffCall = { MinIntervalSeconds = 30 },
-            Shell = { RestartDelayMilliseconds = 500, CrashLoopThreshold = 5, CrashLoopWindowSeconds = 60, CrashLoopDelayMilliseconds = 2000, StartRetryDelayMilliseconds = 2000 },
+            Shell = { RestartDelayMilliseconds = 500, CrashLoopThreshold = 5, CrashLoopWindowSeconds = 60, CrashLoopDelayMilliseconds = 2000, StartRetryDelayMilliseconds = 2000, ForeignShellExitTimeoutMilliseconds = 2000 },
             Session = { PollIntervalMilliseconds = 1000 },
             Catalog = { MaxItems = 500 },
             Media = { MaxBytes = 5_242_880 },
             Installed = { ScanIntervalMinutes = 10 },
-            Pipe = { Name = "Underdome.Shell.Test." + Guid.NewGuid().ToString("N"), HelloTimeoutSeconds = 5, MaxRequestsPerSecond = 20 },
+            Pipe = { Name = "Underdome.Shell.Test." + Guid.NewGuid().ToString("N"), HelloTimeoutSeconds = 5, MaxRequestsPerSecond = 20, SupervisedShellWaitMilliseconds = 2000 },
             Launch = { DebounceSeconds = 10, TimeoutSeconds = 900 },
             Processes = { ScanIntervalSeconds = 2 },
             Close = { GraceSeconds = 10, ShellAckTimeoutSeconds = 2, PollIntervalMilliseconds = 500 },
@@ -158,6 +158,11 @@ internal static class AgentUnit
         foreach (var delay in new[] { 1, 2, 5, 10, 30 })
         {
             options.Reconnect.DelaysSeconds.Add(delay);
+        }
+
+        foreach (var name in AgentTestHost.DefaultUserVariables)
+        {
+            options.ChildEnvironment.UserVariables.Add(name);
         }
 
         configure?.Invoke(options);

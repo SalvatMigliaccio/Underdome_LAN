@@ -23,6 +23,11 @@ public sealed class Command
 
     public CommandStatus Status { get; set; }
 
+    /// <summary>Ora del server della prima consegna riuscita all'agente (piano 056, Q95 = A); non cambia alle
+    /// riconsegne successive e resta anche dopo la scadenza.</summary>
+    // Req: NF-06, TR-04
+    public DateTimeOffset? DeliveredAt { get; set; }
+
     public DateTimeOffset? CompletedAt { get; set; }
 
     public string? ErrorCode { get; set; }

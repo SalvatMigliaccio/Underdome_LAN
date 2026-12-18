@@ -1,5 +1,5 @@
 #Requires -Version 7.4
-# Test Pester (>= 6.0) di Install-UnderdomeStation.ps1 (piani 046 e 053).
+# Test Pester (>= 6.0) di Install-UnderdomeStation.ps1 (piani 046, 053 e 055).
 # REGOLA 6 di CLAUDE.md: lo script gira solo dentro i Mock. Servizi (New-Service, Set-Service, Stop-Service,
 # Start-Service), sc.exe, Set-Acl, registro eventi, utenti e gruppi sono tutti simulati; i file si copiano
 # solo in TestDrive. Nessun servizio, ACL, utente o sorgente del registro eventi viene toccato davvero.
@@ -22,6 +22,10 @@ BeforeAll {
         if (-not $RealDataRoot) {
             Mock Assert-StationDataTree {}
             Mock Initialize-StationDataRoot {}
+        }
+        else {
+            # Piano 055 (Q94): la radice deve stare direttamente in ProgramData; nei test ProgramData è TestDrive.
+            Mock Get-StationProgramDataFolder { $TestDrive }
         }
         # Mai una cartella con ACL protetta davvero, nemmeno in TestDrive (non si potrebbe più cancellare).
         Mock New-StationProtectedDirectory {}
@@ -555,6 +559,8 @@ Describe 'SC-01 data root: installazione con -DataRoot in TestDrive (piano 053, 
         $agentExe = $script:agentExe
         Mock New-StationProtectedDirectory { $order.Add($(if (Test-Path -LiteralPath $agentExe) { 'data-after-copy' } else { 'data-before-copy' })) }
         Mock New-Service { $order.Add('service'); [pscustomobject]@{ Name = $Name } }
+        # Piano 055: verifica dopo la creazione coerente (la creazione vera è simulata).
+        Mock Get-StationCreatedDirectoryProblem { $null }
 
         & $script:installScript -PackagePath $script:package -ClientUserName 'Cliente' -InstallRoot $script:root -DataRoot $script:dataRoot -Confirm:$false
 
@@ -599,7 +605,8 @@ Describe 'SC-01 data root: installazione con -DataRoot in TestDrive (piano 053, 
         $dataRoot = $script:dataRoot
         Mock Get-StationPathAttribute { [System.IO.FileAttributes]'Directory, ReparsePoint' } -ParameterFilter { $Path -eq $dataRoot }
 
-        { Initialize-StationDataRoot -Path $dataRoot -Security $script:expectedAcl -TrustedOwnerSids @('S-1-5-18', 'S-1-5-32-544') -Confirm:$false } |
+        { Initialize-StationDataRoot -Path $dataRoot -FullControlSids @('S-1-5-18', 'S-1-5-32-544') -ClientSid $script:clientSid `
+                -CreationOwnerSid 'S-1-5-32-544' -TrustedOwnerSids @('S-1-5-18', 'S-1-5-32-544') -Confirm:$false } |
             Should -Throw -ExpectedMessage '*collegamento*'
         Should -Invoke New-StationProtectedDirectory -Times 0 -Exactly
         Should -Invoke Set-Acl -Times 0 -Exactly
@@ -660,5 +667,234 @@ Describe 'NF-09 -DataRoot non valido (piano 053, criterio 5)' {
             Should -Throw -ExpectedMessage '*Agent:DataDirectory mancante*'
         Should -Invoke Copy-Item -Times 0 -Exactly
         Should -Invoke New-Service -Times 0 -Exactly
+    }
+}
+
+Describe 'SC-07 data root: descrittore con proprietario esplicito (piano 055, criterio 2)' {
+    BeforeAll {
+        $script:clientSid = 'S-1-5-21-1000-2000-3000-1001'
+        $script:fullControlSids = @('S-1-5-18', 'S-1-5-32-544')
+    }
+
+    It 'New-StationDataRootSecurity -OwnerSid S-1-5-32-544: proprietario Administrators, stesse voci di accesso' {
+        $withOwner = New-StationDataRootSecurity -FullControlSids $script:fullControlSids -ClientSid $script:clientSid -OwnerSid 'S-1-5-32-544'
+        $withoutOwner = New-StationDataRootSecurity -FullControlSids $script:fullControlSids -ClientSid $script:clientSid
+        $sidType = [System.Security.Principal.SecurityIdentifier]
+
+        $withOwner.GetOwner($sidType).Value | Should -Be 'S-1-5-32-544'
+        $withOwner.AreAccessRulesProtected | Should -BeTrue
+        $left = @(Get-StationAclKey -Rules @($withOwner.GetAccessRules($true, $true, $sidType)))
+        $right = @(Get-StationAclKey -Rules @($withoutOwner.GetAccessRules($true, $true, $sidType)))
+        ($left -join "`n") | Should -BeExactly ($right -join "`n")
+        $withoutOwner.GetOwner($sidType) | Should -BeNullOrEmpty -Because 'senza -OwnerSid il descrittore non ha proprietario'
+    }
+
+    It 'UnderdomeStation.psd1: CreationOwnerSid è Administrators ed è fra i proprietari fidati' {
+        $settings = Import-PowerShellDataFile -LiteralPath (Join-Path (Get-StationScriptFolder) 'UnderdomeStation.psd1')
+        $settings.DataRoot.CreationOwnerSid | Should -Be 'S-1-5-32-544'
+        $settings.DataRoot.TrustedOwnerSids | Should -Contain $settings.DataRoot.CreationOwnerSid
+    }
+}
+
+Describe 'SC-01 data root owner e verifica dopo la creazione (piano 055, criteri 1-4)' {
+    BeforeEach {
+        Initialize-InstallMock -RealDataRoot
+        $script:id = [guid]::NewGuid().ToString('N')
+        $script:dataRoot = Join-Path $TestDrive "data-$script:id"
+        $script:package = New-TestStationPackage -Path (Join-Path $TestDrive "pkg-$script:id") `
+            -DataDirectory (Join-Path $script:dataRoot 'Agent') -CacheDirectory (Join-Path $script:dataRoot 'Cache')
+        $script:root = Join-Path $TestDrive "install-$script:id"
+        $script:agentExe = Join-Path (Join-Path $script:root 'Agent') 'Underdome.Agent.exe'
+        $script:clientSid = 'S-1-5-21-1000-2000-3000-1001'
+        $script:expectedAcl = New-StationDataRootSecurity -FullControlSids @('S-1-5-18', 'S-1-5-32-544') -ClientSid $script:clientSid
+        # Stato della radice simulata: assente fino a New-StationProtectedDirectory, poi come indicato dal test. Variabile
+        # locale (BeforeEach e It condividono l'ambito): dentro i Mock $script: indicherebbe l'ambito dello script installato.
+        $rootState = @{
+            Created    = $false
+            Attributes = [System.IO.FileAttributes]::Directory
+            Owner      = 'S-1-5-32-544'
+            WithUsers  = $false
+            DataRoot   = $script:dataRoot
+            AgentExe   = $script:agentExe
+            Events     = [System.Collections.Generic.List[string]]::new()
+        }
+
+        function Get-TestDirectorySecurity {
+            param([string]$OwnerSid, [switch]$WithUsers)
+            $security = New-StationDataRootSecurity -FullControlSids @('S-1-5-18', 'S-1-5-32-544') -ClientSid 'S-1-5-21-1000-2000-3000-1001'
+            if ($WithUsers) {
+                $security.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+                        [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-545'), 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+            }
+            $security.SetOwner([System.Security.Principal.SecurityIdentifier]::new($OwnerSid))
+            $security
+        }
+
+        Mock New-StationProtectedDirectory {
+            $rootState.Created = $true
+            $rootState.Events.Add($(if (Test-Path -LiteralPath $rootState.AgentExe) { 'data-after-copy' } else { 'data-before-copy' }))
+        }
+        Mock New-Service { $rootState.Events.Add('service'); [pscustomobject]@{ Name = $Name } }
+        Mock Get-StationPathAttribute { if ($rootState.Created) { $rootState.Attributes } else { $null } } -ParameterFilter { $Path -eq $rootState.DataRoot }
+        Mock Get-Acl { Get-TestDirectorySecurity -OwnerSid $rootState.Owner -WithUsers:$rootState.WithUsers } -ParameterFilter { $LiteralPath -eq $rootState.DataRoot }
+    }
+
+    It 'criterio 1: con -WhatIf nessuna creazione, nessun Set-Acl, nessun servizio e nessuna verifica dopo la creazione' {
+        Mock Copy-Item {}
+        Mock Set-Content {}
+        Mock Get-StationCreatedDirectoryProblem { $null }
+
+        & $script:installScript -PackagePath $script:package -ClientUserName 'Cliente' -InstallRoot $script:root -DataRoot $script:dataRoot -Start -WhatIf
+
+        Should -Invoke New-StationProtectedDirectory -Times 0 -Exactly
+        Should -Invoke Get-StationCreatedDirectoryProblem -Times 0 -Exactly
+        Should -Invoke Set-Acl -Times 0 -Exactly
+        Should -Invoke New-Service -Times 0 -Exactly
+        Should -Invoke Start-Service -Times 0 -Exactly
+    }
+
+    It 'criterio 2: radice assente → una sola creazione con proprietario S-1-5-32-544 e le voci del 053, nessun Set-Acl' {
+        & $script:installScript -PackagePath $script:package -ClientUserName 'Cliente' -InstallRoot $script:root -DataRoot $script:dataRoot -Confirm:$false
+
+        $expected = $script:expectedAcl
+        Should -Invoke New-StationProtectedDirectory -Times 1 -Exactly
+        Should -Invoke New-StationProtectedDirectory -Times 1 -Exactly -ParameterFilter {
+            $Path -eq $script:dataRoot -and
+            $Security.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544' -and
+            (Test-StationDirectoryAcl -Actual $Security -Expected $expected)
+        }
+        Should -Invoke Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:dataRoot }
+    }
+
+    It 'criterio 3: creazione riuscita e verifiche coerenti → nessun errore, ordine copia → radice → servizio' {
+        & $script:installScript -PackagePath $script:package -ClientUserName 'Cliente' -InstallRoot $script:root -DataRoot $script:dataRoot -Start -Confirm:$false
+
+        @($rootState.Events) | Should -Be @('data-after-copy', 'service')
+        Should -Invoke Start-Service -Times 1 -Exactly
+    }
+
+    It 'criterio 3: dopo la creazione <Case> → changed-during-create, nessun Set-Acl, nessun servizio' -ForEach @(
+        @{ Case = 'collegamento'; Attributes = 'Directory, ReparsePoint'; Owner = 'S-1-5-32-544'; WithUsers = $false; Reason = '*motivo: collegamento*' }
+        @{ Case = 'un file al posto della cartella'; Attributes = 'Archive'; Owner = 'S-1-5-32-544'; WithUsers = $false; Reason = '*motivo: non è una cartella*' }
+        @{ Case = 'proprietario utente'; Attributes = 'Directory'; Owner = 'S-1-5-21-1000-2000-3000-1001'; WithUsers = $false; Reason = '*motivo: proprietario*S-1-5-21-1000-2000-3000-1001*' }
+        @{ Case = 'proprietario SYSTEM (fidato ma diverso da CreationOwnerSid)'; Attributes = 'Directory'; Owner = 'S-1-5-18'; WithUsers = $false; Reason = '*motivo: proprietario*S-1-5-18*' }
+        @{ Case = 'ACL con Users in più'; Attributes = 'Directory'; Owner = 'S-1-5-32-544'; WithUsers = $true; Reason = '*motivo: ACL*' }
+    ) {
+        $rootState.Attributes = [System.IO.FileAttributes]$Attributes
+        $rootState.Owner = $Owner
+        $rootState.WithUsers = $WithUsers
+
+        $thrown = { & $script:installScript -PackagePath $script:package -ClientUserName 'Cliente' -InstallRoot $script:root -DataRoot $script:dataRoot -Start -Confirm:$false } |
+            Should -Throw -PassThru
+        $message = $thrown.Exception.Message
+        $message | Should -BeLike "*La radice dei dati '$($script:dataRoot)' è cambiata durante la creazione (changed-during-create*"
+        $message | Should -BeLike $Reason
+        $message | Should -BeLike '*rimuoverla a mano*Servizio non creato.'
+        Should -Invoke New-StationProtectedDirectory -Times 1 -Exactly
+        Should -Invoke Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:dataRoot }
+        Should -Invoke New-Service -Times 0 -Exactly
+        Should -Invoke Set-Service -Times 0 -Exactly
+        Should -Invoke Start-Service -Times 0 -Exactly
+        Should -Invoke sc.exe -Times 0 -Exactly
+    }
+
+    It 'criterio 3: Get-StationCreatedDirectoryProblem con la cartella sparita dopo la creazione → motivo' {
+        Mock Get-StationPathAttribute { $null } -ParameterFilter { $Path -eq $script:dataRoot }
+
+        Get-StationCreatedDirectoryProblem -Path $script:dataRoot -Expected $script:expectedAcl -CreationOwnerSid 'S-1-5-32-544' -TrustedOwnerSids @('S-1-5-18', 'S-1-5-32-544') |
+            Should -Be 'cartella assente'
+    }
+
+    It 'criterio 4: radice esistente con proprietario SYSTEM e ACL attesa → nessuna modifica; ACL diversa → Set-Acl senza proprietario' {
+        $rootState.Created = $true
+        $rootState.Owner = 'S-1-5-18'
+
+        & $script:installScript -PackagePath $script:package -ClientUserName 'Cliente' -InstallRoot $script:root -DataRoot $script:dataRoot -Confirm:$false
+        Should -Invoke Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:dataRoot }
+
+        $rootState.WithUsers = $true
+        & $script:installScript -PackagePath $script:package -ClientUserName 'Cliente' -InstallRoot $script:root -DataRoot $script:dataRoot -Confirm:$false
+
+        $expected = $script:expectedAcl
+        Should -Invoke Set-Acl -Times 1 -Exactly -ParameterFilter {
+            $LiteralPath -eq $script:dataRoot -and
+            $null -eq $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier]) -and
+            (Test-StationDirectoryAcl -Actual $AclObject -Expected $expected)
+        }
+        Should -Invoke New-StationProtectedDirectory -Times 0 -Exactly
+    }
+}
+
+Describe 'NF-09 / Q94 -DataRoot direttamente in ProgramData e CacheDirectory coerente (piano 055, criterio 5)' {
+    BeforeEach {
+        Initialize-InstallMock
+        Mock Copy-Item {}
+        $script:root = Join-Path $TestDrive "install-$([guid]::NewGuid().ToString('N'))"
+        $script:programData = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)
+    }
+
+    It '-DataRoot <Case> → <Outcome>' -ForEach @(
+        @{ Case = 'su un altra unità (Dati\Underdome)'; Kind = 'OtherDrive'; Outcome = 'errore' }
+        @{ Case = 'annidata in ProgramData (X\Underdome)'; Kind = 'Nested'; Outcome = 'errore' }
+        @{ Case = 'direttamente in ProgramData'; Kind = 'Direct'; Outcome = 'valida' }
+    ) {
+        $dataRoot = switch ($Kind) {
+            'OtherDrive' { $(if ($script:programData.StartsWith('D', [System.StringComparison]::OrdinalIgnoreCase)) { 'E:\Dati\Underdome' } else { 'D:\Dati\Underdome' }) }
+            'Nested' { Join-Path (Join-Path $script:programData 'X') 'Underdome' }
+            'Direct' { Join-Path $env:ProgramData 'Underdome' }
+        }
+        $package = New-TestStationPackage -Path (Join-Path $TestDrive "pkg-$([guid]::NewGuid().ToString('N'))") `
+            -DataDirectory (Join-Path $dataRoot 'Agent') -CacheDirectory (Join-Path $dataRoot 'Cache')
+
+        if ($Outcome -eq 'errore') {
+            { & $script:installScript -PackagePath $package -ClientUserName 'Cliente' -InstallRoot $script:root -DataRoot $dataRoot -Confirm:$false } |
+                Should -Throw -ExpectedMessage '*-DataRoot deve stare direttamente in ProgramData*come richiede l''agente*'
+            Should -Invoke Copy-Item -Times 0 -Exactly
+            Should -Invoke Set-Acl -Times 0 -Exactly
+            Should -Invoke Initialize-StationDataRoot -Times 0 -Exactly
+            Should -Invoke New-Service -Times 0 -Exactly
+            Test-Path -LiteralPath $script:root | Should -BeFalse
+        }
+        else {
+            # Con la copia simulata la cartella Agent non esiste: anche la scrittura dei file è simulata.
+            Mock Set-Content {}
+            & $script:installScript -PackagePath $package -ClientUserName 'Cliente' -InstallRoot $script:root -DataRoot $dataRoot -Confirm:$false
+            Should -Invoke Initialize-StationDataRoot -Times 1 -Exactly
+            Should -Invoke New-Service -Times 1 -Exactly
+        }
+    }
+
+    It 'Agent:CacheDirectory <Case> → errore prima di ogni modifica' -ForEach @(
+        @{ Case = 'uguale a DataDirectory'; Cache = 'Agent'; Expected = '*CacheDirectory deve essere diversa*' }
+        @{ Case = 'dentro DataDirectory'; Cache = 'Agent\Cache'; Expected = '*una dentro l''altra*' }
+        @{ Case = 'che contiene DataDirectory'; Cache = 'PARENT'; Expected = '*una dentro l''altra*' }
+        @{ Case = 'in un altra radice'; Cache = 'OTHER'; Expected = '*CacheDirectory*deve stare nella radice dei dati*' }
+    ) {
+        $dataRoot = Join-Path $env:ProgramData 'Underdome'
+        $dataDirectory = Join-Path $dataRoot 'Agent'
+        $cache = switch ($Cache) {
+            'PARENT' { $dataRoot }
+            'OTHER' { Join-Path (Join-Path $env:ProgramData 'Altro') 'Cache' }
+            default { Join-Path $dataRoot $Cache }
+        }
+        $package = New-TestStationPackage -Path (Join-Path $TestDrive "pkg-$([guid]::NewGuid().ToString('N'))") -DataDirectory $dataDirectory -CacheDirectory $cache
+
+        { & $script:installScript -PackagePath $package -ClientUserName 'Cliente' -InstallRoot $script:root -DataRoot $dataRoot -Confirm:$false } |
+            Should -Throw -ExpectedMessage $Expected
+        Should -Invoke Copy-Item -Times 0 -Exactly
+        Should -Invoke Initialize-StationDataRoot -Times 0 -Exactly
+        Should -Invoke New-Service -Times 0 -Exactly
+    }
+
+    It 'Assert-SafeDataRoot: confronto senza maiuscole e senza separatore finale; ProgramData vuota → errore' {
+        $programData = $script:programData
+        $data = Join-Path $programData 'Underdome'
+        $agent = Join-Path $data 'Agent'
+        $cacheDir = Join-Path $data 'Cache'
+
+        Assert-SafeDataRoot -Path ($data.ToUpperInvariant() + '\') -PackageDataDirectory $agent -PackageCacheDirectory $cacheDir -ProgramDataFolder ($programData.ToLowerInvariant() + '\') |
+            Should -Be $data.ToUpperInvariant()
+        { Assert-SafeDataRoot -Path $data -PackageDataDirectory $agent -PackageCacheDirectory $cacheDir -ProgramDataFolder '' } |
+            Should -Throw -ExpectedMessage '*direttamente in ProgramData*'
     }
 }

@@ -31,8 +31,12 @@ internal interface IFileSystemSecurity
     /// <summary>Vero se l'ACL della cartella e' protetta, senza voci ereditate e con le stesse voci esplicite di <paramref name="expected"/>.</summary>
     bool MatchesExpected(string path, DirectorySecurity expected);
 
-    /// <summary>Crea la cartella gia' con <paramref name="security"/>: nessun istante con l'ACL ereditata.</summary>
-    void CreateProtected(string path, DirectorySecurity security);
+    /// <summary>
+    /// Crea la cartella gia' con la DACL di <paramref name="security"/> e con proprietario <paramref name="owner"/> nello stesso
+    /// <c>CreateDirectory</c> (piano 054, par. 5.3): nessun istante con l'ACL ereditata o con il proprietario predefinito.
+    /// Se la cartella esiste gia' non la modifica (il chiamante la riverifica subito dopo).
+    /// </summary>
+    void CreateProtected(string path, DirectorySecurity security, SecurityIdentifier owner);
 
     /// <summary>Riapplica <paramref name="security"/> a una cartella esistente gia' verificata.</summary>
     void ApplyProtected(string path, DirectorySecurity security);
@@ -70,11 +74,17 @@ internal sealed class WindowsFileSystemSecurity : IFileSystemSecurity
         return Normalize(actualRules).SetEquals(Normalize(expectedRules));
     }
 
-    public void CreateProtected(string path, DirectorySecurity security)
+    public void CreateProtected(string path, DirectorySecurity security, SecurityIdentifier owner)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(security);
-        new DirectoryInfo(path).Create(security);
+        ArgumentNullException.ThrowIfNull(owner);
+
+        // Copia della sola DACL (protetta, senza voci ereditate) con il proprietario esplicito.
+        var descriptor = new DirectorySecurity();
+        descriptor.SetSecurityDescriptorSddlForm(security.GetSecurityDescriptorSddlForm(AccessControlSections.Access), AccessControlSections.Access);
+        descriptor.SetOwner(owner);
+        new DirectoryInfo(path).Create(descriptor);
     }
 
     public void ApplyProtected(string path, DirectorySecurity security)
@@ -97,6 +107,9 @@ internal static class UnsafeDirectoryReason
     public const string ReparsePoint = "reparse-point";
     public const string UntrustedOwner = "untrusted-owner";
     public const string NotADirectory = "not-a-directory";
+
+    /// <summary>Piano 054, par. 5.3: dopo la creazione la cartella non e' quella creata dall'agente (TOCTOU).</summary>
+    public const string ChangedDuringCreate = "changed-during-create";
 }
 
 /// <summary>
@@ -246,8 +259,19 @@ internal sealed class ProtectedDirectories
     {
         if (!_fileSystem.Exists(path))
         {
-            _fileSystem.CreateProtected(path, expected);
-            return null;
+            try
+            {
+                // Piano 054, par. 5.3: proprietario SYSTEM esplicito (assegnabile dal token dell'agente senza privilegi).
+                _fileSystem.CreateProtected(path, expected, LocalSystem);
+            }
+            catch (IOException)
+            {
+                // Un file comparso al suo posto: non e' la cartella dell'agente.
+                return UnsafeDirectoryReason.ChangedDuringCreate;
+            }
+
+            // Se qualcuno l'ha creata tra il controllo e la creazione, CreateDirectory non applica nulla: si riverifica tutto.
+            return Inspect(path) is null && _fileSystem.MatchesExpected(path, expected) ? null : UnsafeDirectoryReason.ChangedDuringCreate;
         }
 
         if (Inspect(path) is { } reason)

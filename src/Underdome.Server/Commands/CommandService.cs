@@ -333,9 +333,18 @@ public sealed class CommandService : ICommandService
         }
 
         // Aggiornamento condizionale atomico: non sovrascrive mai uno stato gia' finale arrivato nel frattempo.
+        // Piano 056 (Q95 = A): DeliveredAt registra la prima consegna riuscita e non cambia alle riconsegne.
+        // Req: NF-06, TR-04, AG-03
+        var now = _time.GetUtcNow();
         await _db.Commands
-            .Where(c => commandIds.Contains(c.Id) && c.Status == CommandStatus.Pending)
-            .ExecuteUpdateAsync(set => set.SetProperty(c => c.Status, CommandStatus.Delivered), cancellationToken)
+            .Where(c => commandIds.Contains(c.Id)
+                && (c.Status == CommandStatus.Pending
+                    || (c.Status == CommandStatus.Delivered && c.DeliveredAt == null)))
+            .ExecuteUpdateAsync(
+                set => set
+                    .SetProperty(c => c.Status, CommandStatus.Delivered)
+                    .SetProperty(c => c.DeliveredAt, c => c.DeliveredAt ?? now),
+                cancellationToken)
             .ConfigureAwait(false);
     }
 

@@ -177,6 +177,155 @@ public sealed class ProtectedDirectoriesTests : IDisposable
         Assert.Contains(reason, record.Message, StringComparison.Ordinal);
     }
 
+    // Req: SC-01, SC-07, D-31, Q89 - piano 054, par. 5.3, criterio 9: proprietario esplicito e verifica dopo la creazione.
+    [Fact]
+    [Trait("Req", "SC-01")]
+    [Trait("Req", "D-31")]
+    public void EveryCreatedFolder_OwnerSystemExplicit()
+    {
+        var directories = Create();
+
+        directories.PrepareDataDirectories();
+        Assert.True(directories.PrepareCacheDirectories(Client));
+
+        Assert.Equal(4, _fs.CreateOwners.Count);
+        Assert.All(_fs.CreateOwners.Values, owner => Assert.Equal("S-1-5-18", owner.Value));
+    }
+
+    public static TheoryData<string, string> HijackKinds => new()
+    {
+        { "root", "client-owner" },
+        { "root", "reparse" },
+        { "root", "acl" },
+        { "root", "file" },
+        { "agent", "client-owner" },
+        { "agent", "reparse" },
+        { "agent", "acl" },
+        { "agent", "file" },
+    };
+
+    [Theory]
+    [MemberData(nameof(HijackKinds))]
+    [Trait("Req", "SC-01")]
+    [Trait("Req", "D-31")]
+    public void RootOrAgent_ChangedDuringCreate_ExitCode3_NoApply(string which, string kind)
+    {
+        if (which == "agent")
+        {
+            Directory.CreateDirectory(Root);
+        }
+
+        var target = which == "root" ? Root : Agent;
+        _fs.BeforeCreate[target] = path => Hijack(path, kind);
+
+        var ex = Assert.Throws<AgentStartupException>(() => Create().PrepareDataDirectories());
+
+        Assert.Equal(AgentExitCodes.InvalidConfiguration, ex.ExitCode);
+        var record = Assert.Single(_logger.Collector.GetSnapshot(), r => r.Id.Id == 1013);
+        Assert.Contains(UnsafeDirectoryReason.ChangedDuringCreate, record.Message, StringComparison.Ordinal);
+        Assert.Contains(target, record.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(_fs.Calls, c => c.StartsWith("apply:", StringComparison.Ordinal));
+        Assert.Equal("S-1-5-18", _fs.CreateOwners[target].Value);
+        if (which == "root")
+        {
+            Assert.DoesNotContain("create:" + Agent, _fs.Calls);
+        }
+    }
+
+    [Theory]
+    [Trait("Req", "SC-01")]
+    [Trait("Req", "FE-11")]
+    [InlineData("cache", "client-owner")]
+    [InlineData("cache", "reparse")]
+    [InlineData("cache", "acl")]
+    [InlineData("cache", "file")]
+    [InlineData("media", "client-owner")]
+    [InlineData("media", "reparse")]
+    [InlineData("media", "acl")]
+    [InlineData("media", "file")]
+    public void CacheOrMedia_ChangedDuringCreate_FalseWithoutChanges(string which, string kind)
+    {
+        Directory.CreateDirectory(Root);
+        if (which == "media")
+        {
+            Directory.CreateDirectory(Cache);
+        }
+
+        var target = which == "cache" ? Cache : Media;
+        _fs.BeforeCreate[target] = path => Hijack(path, kind);
+
+        Assert.False(Create().PrepareCacheDirectories(Client));
+
+        var record = Assert.Single(_logger.Collector.GetSnapshot(), r => r.Id.Id == 1014);
+        Assert.Contains(UnsafeDirectoryReason.ChangedDuringCreate, record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(_fs.Calls, c => c.StartsWith("apply:", StringComparison.Ordinal));
+        if (which == "cache")
+        {
+            Assert.DoesNotContain("create:" + Media, _fs.Calls);
+        }
+    }
+
+    [Fact]
+    [Trait("Req", "SC-07")]
+    public void RealCreateProtected_ExplicitOwnerAndProtectedDacl()
+    {
+        // Il SID dell'utente del test e' assegnabile senza privilegi (SYSTEM lo assegna solo l'agente).
+        var real = new WindowsFileSystemSecurity();
+        var path = _temp.Combine("real-owner");
+        var owner = WindowsIdentity.GetCurrent().User!;
+        var expected = ProtectedDirectories.TraversableAcl(Client);
+
+        real.CreateProtected(path, expected, owner);
+        try
+        {
+            Assert.Equal(owner, real.GetOwner(path));
+            Assert.True(new DirectoryInfo(path).GetAccessControl().AreAccessRulesProtected);
+            Assert.True(real.MatchesExpected(path, expected));
+        }
+        finally
+        {
+            ResetForCleanup(path);
+        }
+    }
+
+    [Fact]
+    [Trait("Req", "SC-01")]
+    public void RealCreateProtected_ExistingFolder_LeftUntouched_DetectedByVerification()
+    {
+        // FileSystemAclExtensions.Create su una cartella gia' esistente non applica l'ACL: la verifica dopo la creazione lo vede.
+        var real = new WindowsFileSystemSecurity();
+        var path = _temp.Combine("already-there");
+        Directory.CreateDirectory(path);
+        var before = new DirectoryInfo(path).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+
+        real.CreateProtected(path, ProtectedDirectories.AgentAcl(), WindowsIdentity.GetCurrent().User!);
+
+        Assert.Equal(before, new DirectoryInfo(path).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access));
+        Assert.False(real.MatchesExpected(path, ProtectedDirectories.AgentAcl()));
+    }
+
+    /// <summary>Simula cio' che il cliente puo' fare tra il controllo <c>Exists</c> e la creazione.</summary>
+    private void Hijack(string path, string kind)
+    {
+        switch (kind)
+        {
+            case "file":
+                throw new IOException("Un file con lo stesso nome esiste gia'.");
+            case "reparse":
+                Directory.CreateDirectory(path);
+                _fs.ReparsePoints.Add(path);
+                break;
+            case "acl":
+                Directory.CreateDirectory(path);
+                _fs.Mismatched.Add(path);
+                break;
+            default:
+                Directory.CreateDirectory(path);
+                _fs.Owners[path] = Client;
+                break;
+        }
+    }
+
     [Fact]
     [Trait("Req", "Q70")]
     public void CurrentUser_DataDirectories_NoAclCalls()
@@ -199,7 +348,7 @@ public sealed class ProtectedDirectoriesTests : IDisposable
         var path = _temp.Combine("real-root");
         var expected = ProtectedDirectories.TraversableAcl(Client);
 
-        real.CreateProtected(path, expected);
+        real.CreateProtected(path, expected, WindowsIdentity.GetCurrent().User!);
         try
         {
             var security = new DirectoryInfo(path).GetAccessControl();
@@ -344,7 +493,7 @@ public sealed class ProtectedDirectoriesTests : IDisposable
 
         public bool MatchesExpected(string path, DirectorySecurity expected) => real.MatchesExpected(path, expected);
 
-        public void CreateProtected(string path, DirectorySecurity security) => throw new InvalidOperationException("Non atteso.");
+        public void CreateProtected(string path, DirectorySecurity security, SecurityIdentifier owner) => throw new InvalidOperationException("Non atteso.");
 
         public void ApplyProtected(string path, DirectorySecurity security) => throw new InvalidOperationException("Nessuna ACL se una cartella del gruppo non e' sicura.");
     }

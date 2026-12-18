@@ -155,4 +155,98 @@ public sealed class MediaCacheProtectionTests
         Assert.Empty(Directory.GetFiles(kit.MediaDirectory));
         Assert.Contains(kit.MediaLogger.Collector.GetSnapshot(), r => r.Id.Id == 1817);
     }
+
+    // Req: SC-01, FE-11 - piano 054, par. 5.5, criterio 11: mai scrittura attraverso un .tmp preesistente.
+    [Fact]
+    [Trait("Req", "SC-01")]
+    public async Task Download_PreexistingTmpHardLink_ExternalFileUntouched()
+    {
+        await using var kit = new CatalogKit();
+        await kit.InitializeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var png = CatalogSamples.Png();
+        var sha = CatalogSamples.Sha(png);
+        kit.Http.SetMedia(sha, png);
+        var external = Path.Combine(kit.CacheDirectory, "file-del-cliente.bin");
+        await File.WriteAllTextAsync(external, "contenuto originale", ct);
+        var temp = Path.Combine(kit.MediaDirectory, sha + ".png.tmp");
+        if (!MakeHardLink(temp, external))
+        {
+            Assert.Skip("mklink /H non disponibile su questa macchina.");
+        }
+
+        await kit.Media.DownloadMissingAsync([sha], ct);
+
+        Assert.Equal("contenuto originale", await File.ReadAllTextAsync(external, ct));
+        Assert.Equal(png, await File.ReadAllBytesAsync(Path.Combine(kit.MediaDirectory, sha + ".png"), ct));
+        Assert.False(File.Exists(temp));
+        Assert.Equal(sha + ".png", kit.Media.TryGetFileName(sha));
+    }
+
+    [Fact]
+    [Trait("Req", "FE-11")]
+    public async Task Download_TmpNotDeletable_NothingWritten_Skipped()
+    {
+        await using var kit = new CatalogKit();
+        await kit.InitializeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var png = CatalogSamples.Png();
+        var sha = CatalogSamples.Sha(png);
+        kit.Http.SetMedia(sha, png);
+        var temp = Path.Combine(kit.MediaDirectory, sha + ".png.tmp");
+        await File.WriteAllTextAsync(temp, "bloccato", ct);
+
+        using (new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await kit.Media.DownloadMissingAsync([sha], ct);
+        }
+
+        Assert.Equal("bloccato", await File.ReadAllTextAsync(temp, ct));
+        Assert.False(File.Exists(Path.Combine(kit.MediaDirectory, sha + ".png")));
+        Assert.Null(kit.Media.TryGetFileName(sha));
+        Assert.Contains(kit.MediaLogger.Collector.GetSnapshot(), r => r.Id.Id == 1817 && r.Message.Contains(".tmp", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Req", "FE-11")]
+    public async Task Download_StaleRegularTmp_ReplacedByNewContent()
+    {
+        await using var kit = new CatalogKit();
+        await kit.InitializeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var png = CatalogSamples.Png();
+        var sha = CatalogSamples.Sha(png);
+        kit.Http.SetMedia(sha, png);
+        await File.WriteAllTextAsync(Path.Combine(kit.MediaDirectory, sha + ".png.tmp"), "residuo di un avvio interrotto", ct);
+
+        await kit.Media.DownloadMissingAsync([sha], ct);
+
+        Assert.Equal(png, await File.ReadAllBytesAsync(Path.Combine(kit.MediaDirectory, sha + ".png"), ct));
+        Assert.False(File.Exists(Path.Combine(kit.MediaDirectory, sha + ".png.tmp")));
+    }
+
+    private static bool MakeHardLink(string link, string target)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /H \"{link}\" \"{target}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            });
+            if (process is null)
+            {
+                return false;
+            }
+
+            process.WaitForExit(10_000);
+            return process.HasExited && process.ExitCode == 0 && File.Exists(link);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
 }

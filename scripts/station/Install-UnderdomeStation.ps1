@@ -9,7 +9,8 @@
   Passi, ognuno confermato con ShouldProcess (con -WhatIf non cambia nulla):
     1. verifiche: amministratore, pacchetto completo, utente cliente esistente e NON amministratore (SC-01),
        WebView2 Runtime presente (altrimenti solo un avviso, Q75), cartella d'installazione sicura,
-       -DataRoot sicura e uguale alla cartella padre di Agent:DataDirectory del pacchetto, radice dei dati e
+       -DataRoot sicura, direttamente in ProgramData e uguale alla cartella padre di Agent:DataDirectory del
+       pacchetto (Agent:CacheDirectory diversa, non annidata e nella stessa radice; piano 055), radice dei dati e
        sottocartelle già esistenti (Agent, Cache, media) né collegamenti né create da altri utenti (piano 053);
     2. arresto del servizio dell'agente, se esiste già;
     3. copia di Agent, Shell e ClientUi in -InstallRoot (sostituzione completa; gli appsettings.Local.json
@@ -19,9 +20,11 @@
     5. Agent\appsettings.Local.json con Agent:ClientUserName e Agent:Shell:ExecutablePath, scritto solo se
        assente; mai segreti e mai Agent:Cleanup:PartialCleanupAcknowledged (Q69); percorsi della shell
        allineati a -InstallRoot se diversi da quelli del pacchetto;
-    6. radice dei dati -DataRoot creata già protetta (o ACL riallineata), con la stessa ACL che l'agente
-       si aspetta (piano 052): SYSTEM e Administrators controllo completo, cliente solo lettura ed
-       esecuzione sulla cartella; Agent, Cache e media li crea l'agente (piano 053, SC-01, SC-07);
+    6. radice dei dati -DataRoot creata già protetta e con proprietario Administrators (o ACL riallineata
+       senza cambiare il proprietario), con la stessa ACL che l'agente si aspetta (piano 052): SYSTEM e
+       Administrators controllo completo, cliente solo lettura ed esecuzione sulla cartella; subito dopo la
+       creazione si riverificano tipo, proprietario e ACL, e se non tornano lo script si ferma prima del
+       servizio (piano 055); Agent, Cache e media li crea l'agente (piano 053, SC-01, SC-07);
     7. servizio LocalSystem ad avvio automatico con riavvio dopo errore e failureflag (AG-01);
     8. sorgenti del registro eventi di agente e shell;
     9. avvio del servizio solo con -Start.
@@ -34,8 +37,9 @@
 .PARAMETER InstallRoot
   Cartella d'installazione (predefinita: %ProgramFiles%\Underdome).
 .PARAMETER DataRoot
-  Radice dei dati dell'agente (predefinita: %ProgramData%\Underdome). Deve coincidere con la cartella padre
-  di Agent:DataDirectory dell'appsettings.json dell'agente nel pacchetto.
+  Radice dei dati dell'agente (predefinita: %ProgramData%\Underdome). Deve stare direttamente in ProgramData
+  (il nome è libero) e coincidere con la cartella padre di Agent:DataDirectory dell'appsettings.json
+  dell'agente nel pacchetto.
 .PARAMETER ServiceName
   Nome del servizio. Predefinito: Agent:ServiceName di Agent\appsettings.json del pacchetto (NF-09).
 .PARAMETER Start
@@ -221,20 +225,37 @@ function Get-PackageAgentDirectory {
     [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath($value))
 }
 
+function Get-StationProgramDataFolder {
+    <#
+    .SYNOPSIS
+      Cartella ProgramData letta dal sistema (CommonApplicationData), non dalle variabili d'ambiente (piano 054, Q94).
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)
+}
+
 function Assert-SafeDataRoot {
     <#
     .SYNOPSIS
-      Rifiuta una radice dei dati relativa, radice di un'unità, cartella di sistema (ProgramData compresa) o
-      diversa dalla cartella padre di Agent:DataDirectory del pacchetto (piano 053, NF-09).
+      Rifiuta una radice dei dati relativa, radice di un'unità, cartella di sistema (ProgramData compresa),
+      diversa dalla cartella padre di Agent:DataDirectory del pacchetto o non direttamente in ProgramData
+      (piani 053 e 055, stesse regole dell'agente, piano 054 par. 5.4, Q94; NF-09).
     .DESCRIPTION
       Solo controlli sul testo del percorso: nessuna lettura del disco. Restituisce il percorso completo.
+      PackageDataDirectory e PackageCacheDirectory arrivano già normalizzati da Get-PackageAgentDirectory
+      (variabili espanse, GetFullPath, senza separatore finale). Confronti senza distinzione tra maiuscole e minuscole.
     #>
     [CmdletBinding()]
     [OutputType([string])]
     param(
         [Parameter(Mandatory)][string]$Path,
-        [Parameter(Mandatory)][AllowEmptyString()][string]$PackageDataDirectory
+        [Parameter(Mandatory)][AllowEmptyString()][string]$PackageDataDirectory,
+        [AllowEmptyString()][string]$PackageCacheDirectory = '',
+        [Parameter(Mandatory)][AllowEmptyString()][string]$ProgramDataFolder
     )
+    $ignoreCase = [System.StringComparison]::OrdinalIgnoreCase
     if (-not [System.IO.Path]::IsPathFullyQualified($Path)) {
         throw "-DataRoot deve essere un percorso assoluto (ricevuto: '$Path')."
     }
@@ -245,9 +266,29 @@ function Assert-SafeDataRoot {
     if ([string]::IsNullOrEmpty($PackageDataDirectory)) {
         throw 'Agent:DataDirectory mancante nell''appsettings.json dell''agente nel pacchetto: rigenera il pacchetto con scripts/publish-station.ps1.'
     }
+    if (-not [string]::IsNullOrEmpty($PackageCacheDirectory)) {
+        if ([string]::Equals($PackageCacheDirectory, $PackageDataDirectory, $ignoreCase)) {
+            throw "Agent:CacheDirectory deve essere diversa da Agent:DataDirectory nel pacchetto ('$PackageDataDirectory')."
+        }
+        if ($PackageCacheDirectory.StartsWith($PackageDataDirectory + '\', $ignoreCase) -or $PackageDataDirectory.StartsWith($PackageCacheDirectory + '\', $ignoreCase)) {
+            throw "Agent:CacheDirectory ('$PackageCacheDirectory') e Agent:DataDirectory ('$PackageDataDirectory') del pacchetto non possono essere una dentro l'altra."
+        }
+    }
     $expected = [System.IO.Path]::GetDirectoryName($PackageDataDirectory)
-    if (-not [string]::Equals($full, $expected, [System.StringComparison]::OrdinalIgnoreCase)) {
+    if (-not [string]::Equals($full, $expected, $ignoreCase)) {
         throw "-DataRoot '$full' è diversa dalla cartella padre di Agent:DataDirectory del pacchetto ('$expected'): l'agente userebbe un'altra radice. Allinea -DataRoot o la configurazione dell'agente."
+    }
+    # Q94 = A: la radice sta direttamente in ProgramData (cartella del sistema), come richiede l'agente (piano 054).
+    $programData = if ([string]::IsNullOrWhiteSpace($ProgramDataFolder)) { '' } else { [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath($ProgramDataFolder)) }
+    $parent = [System.IO.Path]::GetDirectoryName($full)
+    if ([string]::IsNullOrEmpty($programData) -or -not [string]::Equals($parent, $programData, $ignoreCase)) {
+        throw "-DataRoot deve stare direttamente in ProgramData ('$programData'), come richiede l'agente (ricevuto: '$full')."
+    }
+    if (-not [string]::IsNullOrEmpty($PackageCacheDirectory)) {
+        $cacheRoot = [System.IO.Path]::GetDirectoryName($PackageCacheDirectory)
+        if (-not [string]::Equals($cacheRoot, $full, $ignoreCase)) {
+            throw "Agent:CacheDirectory del pacchetto ('$PackageCacheDirectory') deve stare nella radice dei dati '$full', come Agent:DataDirectory."
+        }
     }
     $full
 }
@@ -334,9 +375,15 @@ function New-StationDataRootSecurity {
     [OutputType([System.Security.AccessControl.DirectorySecurity])]
     param(
         [Parameter(Mandatory)][string[]]$FullControlSids,
-        [Parameter(Mandatory)][string]$ClientSid
+        [Parameter(Mandatory)][string]$ClientSid,
+        # Proprietario esplicito (piano 055): solo per la creazione. Senza, il descrittore non ha proprietario e Set-Acl
+        # non cambia quello della cartella esistente.
+        [string]$OwnerSid = ''
     )
     $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+    if (-not [string]::IsNullOrEmpty($OwnerSid)) {
+        $acl.SetOwner([System.Security.Principal.SecurityIdentifier]::new($OwnerSid))
+    }
     $acl.SetAccessRuleProtection($true, $false)
     $toChildren = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
     $propagation = [System.Security.AccessControl.PropagationFlags]::None
@@ -410,27 +457,78 @@ function New-StationProtectedDirectory {
     [System.IO.FileSystemAclExtensions]::Create([System.IO.DirectoryInfo]::new($Path), $Security)
 }
 
+function Get-StationCreatedDirectoryProblem {
+    <#
+    .SYNOPSIS
+      Motivo per cui la cartella appena creata non è quella creata dallo script, $null se lo è (piano 055, come
+      ProtectedDirectories dell'agente, piano 054 par. 5.3). Sola lettura: non segue i collegamenti.
+    .DESCRIPTION
+      Ordine: collegamento; cartella (assente o file al suo posto); proprietario fidato e uguale a quello appena
+      impostato; ACL attesa (protetta, senza voci ereditate, stesse voci esplicite). FileSystemAclExtensions.Create
+      su una cartella che esiste già non fa nulla: un utente che la crea nel frattempo viene scoperto qui.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][System.Security.AccessControl.DirectorySecurity]$Expected,
+        [Parameter(Mandatory)][string]$CreationOwnerSid,
+        [Parameter(Mandatory)][string[]]$TrustedOwnerSids
+    )
+    $attributes = Get-StationPathAttribute -Path $Path
+    if ($null -eq $attributes) {
+        return 'cartella assente'
+    }
+    if (($attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        return 'collegamento'
+    }
+    if (($attributes -band [System.IO.FileAttributes]::Directory) -eq 0) {
+        return 'non è una cartella'
+    }
+    $actual = Get-Acl -LiteralPath $Path
+    $owner = $actual.GetOwner([System.Security.Principal.SecurityIdentifier])
+    $ownerSid = if ($null -ne $owner) { $owner.Value } else { '' }
+    if ($TrustedOwnerSids -notcontains $ownerSid -or $ownerSid -ne $CreationOwnerSid) {
+        return "proprietario '$ownerSid'"
+    }
+    if (-not (Test-StationDirectoryAcl -Actual $actual -Expected $Expected)) {
+        return 'ACL'
+    }
+    $null
+}
+
 function Initialize-StationDataRoot {
     <#
     .SYNOPSIS
-      Crea la radice dei dati già protetta oppure, se esiste ed è sicura, ne riallinea l'ACL se diversa
-      (piano 053, SC-01, SC-07). Un collegamento o una cartella di un altro proprietario ferma lo script
-      senza modifiche. Le sottocartelle Agent, Cache e media le crea l'agente (piano 052).
+      Crea la radice dei dati già protetta e con proprietario esplicito oppure, se esiste ed è sicura, ne riallinea
+      l'ACL se diversa senza cambiarne il proprietario (piani 053 e 055, SC-01, SC-07). Un collegamento, una cartella
+      di un altro proprietario o una radice cambiata durante la creazione fermano lo script senza modifiche.
+      Le sottocartelle Agent, Cache e media le crea l'agente (piani 052 e 054).
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param(
         [Parameter(Mandatory)][string]$Path,
-        [Parameter(Mandatory)][System.Security.AccessControl.DirectorySecurity]$Security,
+        [Parameter(Mandatory)][string[]]$FullControlSids,
+        [Parameter(Mandatory)][string]$ClientSid,
+        [Parameter(Mandatory)][string]$CreationOwnerSid,
         [Parameter(Mandatory)][string[]]$TrustedOwnerSids
     )
+    # Senza proprietario: per il confronto e per Set-Acl su una radice esistente (il proprietario non si cambia).
+    $security = New-StationDataRootSecurity -FullControlSids $FullControlSids -ClientSid $ClientSid
     # Verifica ripetuta subito prima di agire: la radice può essere cambiata dopo i controlli iniziali.
     $problem = Get-StationDirectoryProblem -Path $Path -TrustedOwnerSids $TrustedOwnerSids
     if ($null -ne $problem) {
         throw $problem
     }
     if ($null -eq (Get-StationPathAttribute -Path $Path)) {
-        if ($PSCmdlet.ShouldProcess($Path, 'Creazione della radice dei dati già protetta: SYSTEM e Administrators controllo completo, cliente lettura ed esecuzione sulla sola cartella')) {
-            New-StationProtectedDirectory -Path $Path -Security $Security
+        if ($PSCmdlet.ShouldProcess($Path, 'Creazione della radice dei dati già protetta, proprietario Administrators: SYSTEM e Administrators controllo completo, cliente lettura ed esecuzione sulla sola cartella')) {
+            $creationSecurity = New-StationDataRootSecurity -FullControlSids $FullControlSids -ClientSid $ClientSid -OwnerSid $CreationOwnerSid
+            New-StationProtectedDirectory -Path $Path -Security $creationSecurity
+            # Verifica subito dopo la creazione (piano 055): nessun Set-Acl correttivo, il servizio non si crea.
+            $reason = Get-StationCreatedDirectoryProblem -Path $Path -Expected $security -CreationOwnerSid $CreationOwnerSid -TrustedOwnerSids $TrustedOwnerSids
+            if ($null -ne $reason) {
+                throw "La radice dei dati '$Path' è cambiata durante la creazione (changed-during-create, motivo: $reason): controllarla e rimuoverla a mano prima di ripetere l'installazione. Servizio non creato."
+            }
         }
         return
     }
@@ -709,7 +807,8 @@ elseif ($ServiceName -ne $packageServiceName) {
 $agentPackageSettings = Join-Path -Path $agentPackage -ChildPath 'appsettings.json'
 $packageDataDirectory = Get-PackageAgentDirectory -AgentSettingsPath $agentPackageSettings -Key 'DataDirectory'
 $packageCacheDirectory = Get-PackageAgentDirectory -AgentSettingsPath $agentPackageSettings -Key 'CacheDirectory'
-$data = Assert-SafeDataRoot -Path $DataRoot -PackageDataDirectory $packageDataDirectory
+$data = Assert-SafeDataRoot -Path $DataRoot -PackageDataDirectory $packageDataDirectory -PackageCacheDirectory $packageCacheDirectory `
+    -ProgramDataFolder (Get-StationProgramDataFolder)
 
 $clientUser = Get-StationClientUser -Name $ClientUserName
 if ($null -eq $clientUser) {
@@ -732,7 +831,6 @@ if (-not [string]::IsNullOrEmpty($packageCacheDirectory)) {
     $dataTree.Add((Join-Path -Path $packageCacheDirectory -ChildPath $settings.DataRoot.MediaFolder))
 }
 Assert-StationDataTree -Paths $dataTree.ToArray() -TrustedOwnerSids $settings.DataRoot.TrustedOwnerSids
-$dataRootSecurity = New-StationDataRootSecurity -FullControlSids $settings.DataRoot.FullControlSids -ClientSid ([string]$clientUser.SID)
 
 $agentDir = Join-Path -Path $root -ChildPath $settings.Components.Agent
 $shellDir = Join-Path -Path $root -ChildPath $settings.Components.Shell
@@ -794,7 +892,10 @@ if (Test-Path -LiteralPath $shellSettings -PathType Leaf) {
 
 # Dopo la copia, prima del servizio: l'agente trova la radice già protetta al primo avvio e non la crea mai lui
 # con l'ACL ereditata da ProgramData (in cui un utente standard può creare cartelle).
-Initialize-StationDataRoot -Path $data -Security $dataRootSecurity -TrustedOwnerSids $settings.DataRoot.TrustedOwnerSids
+# Creazione con proprietario esplicito Administrators e verifica subito dopo (piano 055): se la radice cambia nel frattempo lo
+# script si ferma qui e il servizio non viene creato.
+Initialize-StationDataRoot -Path $data -FullControlSids $settings.DataRoot.FullControlSids -ClientSid ([string]$clientUser.SID) `
+    -CreationOwnerSid $settings.DataRoot.CreationOwnerSid -TrustedOwnerSids $settings.DataRoot.TrustedOwnerSids
 
 # --- 7. Servizio ------------------------------------------------------------------------------------------
 

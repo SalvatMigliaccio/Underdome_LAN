@@ -56,26 +56,27 @@ internal delegate int SessionProcessStarter(
 
 /// <summary>
 /// <c>Wts</c>: token dell'utente della sessione, desktop <c>winsta0\default</c>, ambiente dell'utente (mai il token di SYSTEM)
-/// filtrato da <see cref="ChildEnvironment"/> per <b>tutti</b> i processi avviati, shell e voci del catalogo (piano 051, Q87).
+/// filtrato da <see cref="ChildEnvironmentPolicy"/> (elenco di variabili ammesse, piano 054) per <b>tutti</b> i processi
+/// avviati, shell e voci del catalogo (piano 051, Q87).
 /// </summary>
-// Req: SC-01, SC-03, SC-12
+// Req: SC-01, SC-03, SC-04, SC-12
 internal sealed class WtsUserProcessLauncher : IUserProcessLauncher
 {
     private readonly TimeProvider _time;
-    private readonly TrustedEnvironment _trusted;
+    private readonly ChildEnvironmentPolicy _environment;
     private readonly SessionProcessStarter _start;
 
-    public WtsUserProcessLauncher(TimeProvider time, TrustedEnvironment trusted)
-        : this(time, trusted, NativeSessions.StartProcessAsSessionUser)
+    public WtsUserProcessLauncher(TimeProvider time, ChildEnvironmentPolicy environment)
+        : this(time, environment, NativeSessions.StartProcessAsSessionUser)
     {
     }
 
-    internal WtsUserProcessLauncher(TimeProvider time, TrustedEnvironment trusted, SessionProcessStarter start)
+    internal WtsUserProcessLauncher(TimeProvider time, ChildEnvironmentPolicy environment, SessionProcessStarter start)
     {
-        ArgumentNullException.ThrowIfNull(trusted);
+        ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(start);
         _time = time;
-        _trusted = trusted;
+        _environment = environment;
         _start = start;
     }
 
@@ -85,7 +86,7 @@ internal sealed class WtsUserProcessLauncher : IUserProcessLauncher
         var directory = WorkingDirectoryFor(executablePath, workingDirectory);
         try
         {
-            var pid = _start(session.SessionId, executablePath, CommandLine.Build(executablePath, arguments), directory, _trusted.Sanitize);
+            var pid = _start(session.SessionId, executablePath, CommandLine.Build(executablePath, arguments), directory, _environment.Sanitize);
             return Task.FromResult(new LaunchedProcess(pid, _time.GetUtcNow()));
         }
         catch (Win32Exception ex)

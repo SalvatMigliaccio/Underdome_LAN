@@ -23,6 +23,7 @@ Piani che estendono questa guida: 008 (certificato e DPAPI), 010 (registrazione 
 | Codice di registrazione agenti: validità / limite per IP / globale | 10 minuti / 5 per IP e 25 globali ogni 60 s | `Agents:EnrollmentCodeLifetimeMinutes`, `Agents:EnrollRateLimit:PermitLimit`, `GlobalPermitLimit`, `WindowSeconds` |
 | Presenza e token agenti: heartbeat / offline / rivalidazione | 10 s / 30 s / 30 s | `Agents:HeartbeatIntervalSeconds`, `Agents:OfflineAfterSeconds`, `Agents:TokenRevalidationSeconds` |
 | Eventi degli agenti: dimensione massima lotto / tolleranza orologio nel futuro | 200 eventi / 120 s | `Agents:MaxEventsPerBatch`, `Agents:MaxClockSkewSeconds` |
+| Riallineamento di "Riprova pulizia" scaduto: intervallo massimo dopo la scadenza (oltre la tolleranza dell'orologio) | 60 s (0..600) | `Agents:RetryCleanupExpiredGraceSeconds` |
 | Segnalazioni agenti (`ReportAlert`): limite per postazione | 30 ogni 60 s | `Agents:AlertRateLimit:PermitLimit`, `Agents:AlertRateLimit:WindowSeconds` |
 | Scadenza comandi agli agenti: interattivi / spegnimento-manutenzione / controllo | 30 s / 600 s / 5 s | `Commands:DefaultExpirySeconds`, `Commands:ExpiryOverridesSeconds`, `Commands:SweepIntervalSeconds` |
 | Controllo scadenza richieste di accesso | 5 s | `AccessRequests:SweepIntervalSeconds` |

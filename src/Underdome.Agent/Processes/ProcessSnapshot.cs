@@ -57,33 +57,80 @@ internal sealed class ProcessSnapshot : IProcessSnapshot
     }
 }
 
+/// <summary>
+/// Sorveglianza di un processo con un handle aperto (piano 054, par. 5.2): finche' l'oggetto non e' rilasciato il PID non puo'
+/// essere riusato da un altro processo.
+/// </summary>
+// Req: SC-01, AG-08
+internal interface IProcessExitWatch : IDisposable
+{
+    /// <summary>Termina quando il processo esce.</summary>
+    Task Exited { get; }
+}
+
 /// <summary>Attesa dell'uscita di un processo (solo <c>SYNCHRONIZE</c>).</summary>
 internal interface IProcessExitWaiter
 {
-    /// <summary>Termina quando il processo esce (subito se non esiste piu').</summary>
-    Task WaitForExitAsync(int processId, CancellationToken cancellationToken);
+    /// <summary>
+    /// Apre il processo e lo tiene aperto fino al <see cref="IDisposable.Dispose"/>; <see langword="null"/> se non esiste piu' o
+    /// non si puo' aprire (in quel caso il processo si considera uscito).
+    /// </summary>
+    IProcessExitWatch? TryWatch(int processId);
 }
 
-/// <summary><c>Process.GetProcessById(pid).WaitForExitAsync</c> (piano 040, par. 5.4).</summary>
+/// <summary>
+/// <c>Process.GetProcessById(pid)</c> + <c>WaitForExitAsync</c> avviato subito (piano 040, par. 5.4; piano 054): l'attesa apre un
+/// handle con <c>SYNCHRONIZE</c> che resta aperto fino al rilascio. Nessun altro diritto, nessun accesso alla memoria.
+/// </summary>
 internal sealed class ProcessExitWaiter : IProcessExitWaiter
 {
-    public async Task WaitForExitAsync(int processId, CancellationToken cancellationToken)
+    public IProcessExitWatch? TryWatch(int processId)
     {
         Process process;
         try
         {
             process = Process.GetProcessById(processId);
         }
-        catch (ArgumentException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            return;
+            return null;
         }
 
-        using (process)
+        var cancellation = new CancellationTokenSource();
+        try
+        {
+            var exited = process.WaitForExitAsync(cancellation.Token);
+            return new Watch(process, cancellation, exited);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // Uscito o non accessibile.
+            cancellation.Dispose();
+            process.Dispose();
+            return null;
+        }
+    }
+
+    private sealed class Watch(Process process, CancellationTokenSource cancellation, Task waiting) : IProcessExitWatch
+    {
+        public Task Exited { get; } = Observe(waiting);
+
+        public void Dispose()
+        {
+            cancellation.Cancel();
+            cancellation.Dispose();
+            process.Dispose();
+        }
+
+        private static async Task Observe(Task waiting)
         {
             try
             {
-                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                await waiting.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Sorveglianza rilasciata: per chi aspetta vale come uscita.
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
             {

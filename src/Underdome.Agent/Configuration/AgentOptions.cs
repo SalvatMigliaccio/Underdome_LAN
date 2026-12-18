@@ -80,6 +80,8 @@ public sealed class AgentOptions
 
     public AgentShutdownOptions Shutdown { get; set; } = new();
 
+    public AgentChildEnvironmentOptions ChildEnvironment { get; set; } = new();
+
     /// <summary>Cartella dei dati con le variabili d'ambiente espanse.</summary>
     public string ExpandedDataDirectory => Expand(DataDirectory);
 
@@ -229,6 +231,12 @@ public sealed class AgentShellOptions
     /// <summary>Nuovo tentativo dopo un avvio fallito (2000 ms).</summary>
     public int StartRetryDelayMilliseconds { get; set; }
 
+    /// <summary>
+    /// Piano 054 (Q93): attesa massima dell'uscita di una shell estranea terminata, perche' liberi il mutex d'istanza singola
+    /// della shell prima dell'avvio di quella dell'agente (2000 ms, 100..10000).
+    /// </summary>
+    public int ForeignShellExitTimeoutMilliseconds { get; set; }
+
     /// <summary>Percorso con le variabili d'ambiente espanse.</summary>
     public string ExpandedExecutablePath =>
         string.IsNullOrWhiteSpace(ExecutablePath) ? string.Empty : Environment.ExpandEnvironmentVariables(ExecutablePath.Trim());
@@ -277,6 +285,12 @@ public sealed class AgentPipeOptions
 
     /// <summary>Richieste della shell ammesse al secondo (20); oltre, <c>rate-limited</c>.</summary>
     public int MaxRequestsPerSecond { get; set; }
+
+    /// <summary>
+    /// Piano 054: attesa massima della pubblicazione del PID della shell sorvegliata quando una shell si collega prima che il
+    /// supervisore l'abbia pubblicato (2000 ms, 0..10000; 0 = nessuna attesa).
+    /// </summary>
+    public int SupervisedShellWaitMilliseconds { get; set; }
 }
 
 /// <summary>Sotto-sezione <c>Agent:Launch</c> (piano 044, par. 5.1): avvio delle voci del catalogo.</summary>
@@ -327,4 +341,15 @@ public sealed class AgentShutdownOptions
 {
     /// <summary>Attesa di <c>InitiateShutdownW</c> prima dello spegnimento (5 s): lascia il tempo di inviare l'esito.</summary>
     public int DelaySeconds { get; set; }
+}
+
+/// <summary>
+/// Sotto-sezione <c>Agent:ChildEnvironment</c> (piano 054, par. 5.1; Q92): variabili del blocco dell'utente ammesse
+/// nell'ambiente dei processi avviati come cliente. Solo <c>Wts</c>; i nomi pericolosi sono vietati nel codice.
+/// </summary>
+// Req: SC-01, SC-04, NF-09
+public sealed class AgentChildEnvironmentOptions
+{
+    /// <summary>Nomi delle variabili dell'utente ammesse (identita' e cartelle dell'utente).</summary>
+    public IList<string> UserVariables { get; } = [];
 }

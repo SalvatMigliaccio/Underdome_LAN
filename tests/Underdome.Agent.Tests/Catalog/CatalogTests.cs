@@ -461,7 +461,7 @@ public sealed class MediaFolderAclTests
         var users = new SecurityIdentifier("S-1-5-32-545");
 
         // Piano 052: la cartella nasce gia' con l'ACL (mai riapplicata a una cartella non verificata).
-        new WindowsFileSystemSecurity().CreateProtected(path, MediaFolderAcl.Build(users));
+        new WindowsFileSystemSecurity().CreateProtected(path, MediaFolderAcl.Build(users), WindowsIdentity.GetCurrent().User!);
         try
         {
             var security = new DirectoryInfo(path).GetAccessControl();

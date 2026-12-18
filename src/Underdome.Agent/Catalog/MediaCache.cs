@@ -317,7 +317,12 @@ internal sealed partial class MediaCache : IMediaCache
             }
         }
 
-        await File.WriteAllBytesAsync(temp, data, cancellationToken).ConfigureAwait(false);
+        if (!await TryWriteTempAsync(temp, data, cancellationToken).ConfigureAwait(false))
+        {
+            Skipped(Path.GetFileName(temp));
+            return;
+        }
+
         File.Move(temp, target, overwrite: true);
         lock (_lock)
         {
@@ -325,6 +330,44 @@ internal sealed partial class MediaCache : IMediaCache
         }
 
         AgentLog.MediaStored(_logger, fileName, data.Length);
+    }
+
+    /// <summary>
+    /// Piano 054, par. 5.5: mai una scrittura attraverso un <c>.tmp</c> preesistente (anche un hard link, che non e' un reparse
+    /// point). Il <c>.tmp</c> rimasto si cancella (per un hard link si toglie solo il collegamento) e il nuovo si apre con
+    /// <see cref="FileMode.CreateNew"/>; se non si cancella o ricompare, nessuna scrittura.
+    /// </summary>
+    private static async Task<bool> TryWriteTempAsync(string temp, byte[] data, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (File.Exists(temp))
+            {
+                File.Delete(temp);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        FileStream stream;
+        try
+        {
+            stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81_920, FileOptions.Asynchronous);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        await using (stream.ConfigureAwait(false))
+        {
+            await stream.WriteAsync(data, cancellationToken).ConfigureAwait(false);
+            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return true;
     }
 
     private static async Task<byte[]?> ReadLimitedAsync(HttpContent content, int maxBytes, CancellationToken cancellationToken)

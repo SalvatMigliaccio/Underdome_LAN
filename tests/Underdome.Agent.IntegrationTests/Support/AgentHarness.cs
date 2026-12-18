@@ -206,6 +206,7 @@ internal sealed class AgentHarness : IAsyncDisposable
         ["Agent:Shell:CrashLoopWindowSeconds"] = "60",
         ["Agent:Shell:CrashLoopDelayMilliseconds"] = "2000",
         ["Agent:Shell:StartRetryDelayMilliseconds"] = "2000",
+        ["Agent:Shell:ForeignShellExitTimeoutMilliseconds"] = "2000",
         ["Agent:Session:PollIntervalMilliseconds"] = "1000",
         ["Agent:Catalog:MaxItems"] = "500",
         ["Agent:Media:MaxBytes"] = "5242880",
@@ -213,6 +214,7 @@ internal sealed class AgentHarness : IAsyncDisposable
         ["Agent:Pipe:Name"] = "Underdome.Shell.Test." + Guid.NewGuid().ToString("N"),
         ["Agent:Pipe:HelloTimeoutSeconds"] = "5",
         ["Agent:Pipe:MaxRequestsPerSecond"] = "20",
+        ["Agent:Pipe:SupervisedShellWaitMilliseconds"] = "2000",
         ["Agent:Launch:DebounceSeconds"] = "10",
         ["Agent:Launch:TimeoutSeconds"] = "900",
         ["Agent:Launch:AllowedSchemes:0"] = "steam",
@@ -230,6 +232,12 @@ internal sealed class AgentHarness : IAsyncDisposable
         ["Agent:Close:ShellAckTimeoutSeconds"] = "2",
         ["Agent:Close:PollIntervalMilliseconds"] = "500",
         ["Agent:Shutdown:DelaySeconds"] = "5",
+        ["Agent:ChildEnvironment:UserVariables:0"] = "USERNAME",
+        ["Agent:ChildEnvironment:UserVariables:1"] = "USERPROFILE",
+        ["Agent:ChildEnvironment:UserVariables:2"] = "APPDATA",
+        ["Agent:ChildEnvironment:UserVariables:3"] = "LOCALAPPDATA",
+        ["Agent:ChildEnvironment:UserVariables:4"] = "TEMP",
+        ["Agent:ChildEnvironment:UserVariables:5"] = "TMP",
     };
 
     private static string NewRoot()

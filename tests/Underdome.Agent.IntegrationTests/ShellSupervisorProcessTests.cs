@@ -53,6 +53,7 @@ public sealed class ShellSupervisorProcessTests : IAsyncLifetime
                 CrashLoopWindowSeconds = 60,
                 CrashLoopDelayMilliseconds = 2000,
                 StartRetryDelayMilliseconds = 2000,
+                ForeignShellExitTimeoutMilliseconds = 2000,
             },
             Session = { PollIntervalMilliseconds = 1000 },
             Alerts = { MaxQueuedOffline = 50 },
@@ -63,7 +64,16 @@ public sealed class ShellSupervisorProcessTests : IAsyncLifetime
         var snapshot = new ProcessSnapshot();
         var alerts = new AlertQueue(new AgentClock(time), options, NullLogger<AlertQueue>.Instance);
         using var supervisor = new ShellSupervisor(
-            tracker, new CurrentUserProcessLauncher(time), snapshot, new ProcessExitWaiter(), alerts, time, options, new FakeLogger<ShellSupervisor>(logs));
+            tracker,
+            new CurrentUserProcessLauncher(time),
+            snapshot,
+            new ProcessExitWaiter(),
+            new Underdome.Agent.Closing.NativeProcessTerminator(),
+            new SupervisedShellProcess(),
+            alerts,
+            time,
+            options,
+            new FakeLogger<ShellSupervisor>(logs));
         var ct = TestContext.Current.CancellationToken;
 
         await tracker.StartAsync(ct);

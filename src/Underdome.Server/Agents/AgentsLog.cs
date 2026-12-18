@@ -166,6 +166,6 @@ internal static partial class AgentsLog
     public static partial void AlertOccurredAtNormalized(ILogger logger, int stationNumber, Guid alertId, DateTimeOffset rawOccurredAt, DateTimeOffset serverTime);
 
     [LoggerMessage(EventId = 1364, EventName = "CleanupStartedWhileBlocked", Level = LogLevel.Warning,
-        Message = "Postazione {StationNumber}: CleanupStarted (evento {EventId}, seq {Sequence}) ricevuto con la postazione Bloccata senza un \"Riprova pulizia\" del gestore da collegare; nessuna transizione (SC-10, D-22).")]
-    public static partial void CleanupStartedWhileBlocked(ILogger logger, int stationNumber, Guid eventId, long sequence);
+        Message = "Postazione {StationNumber}: CleanupStarted (evento {EventId}, seq {Sequence}) ricevuto con la postazione Bloccata senza un \"Riprova pulizia\" del gestore da collegare (motivo {Reason}); nessuna transizione (SC-10, D-22).")]
+    public static partial void CleanupStartedWhileBlocked(ILogger logger, int stationNumber, Guid eventId, long sequence, string reason);
 }
