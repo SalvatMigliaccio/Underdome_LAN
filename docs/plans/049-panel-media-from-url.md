@@ -162,3 +162,9 @@ Note di implementazione:
 - Mockup sul canvas da aggiornare dopo, come da Q83 = A.
 
 File toccati: `web/panel/src/features/catalog/catalogApi.ts`, `MediaUrlForm.tsx` (nuovo), `MediaDropzone.tsx`, `CatalogItemModal.tsx`, `CatalogPage.css`, `web/panel/src/i18n/it.ts`; test `catalogApi.remote.test.ts` (nuovo), `MediaUrlForm.test.tsx` (nuovo), `MediaDropzone.test.tsx`, `CatalogItemModal.test.tsx` (solo casi aggiunti, nessun caso esistente modificato).
+
+`testato` (2026-12-18, `qa-engineer`). Verifica indipendente dal piano: criteri 1 `MediaDropzone.test.tsx`, `CatalogItemModal.test.tsx`, `catalogApi.remote.test.ts`; 2 nessun `img[src^="https://"]`; 3 `catalogApi.remote.test.ts` e `MediaUrlForm.test.tsx`; 4 `MediaUrlForm.test.tsx` (codici, sconosciuto, errore di rete, `role="alert"`); 5–7 `MediaDropzone.test.tsx`; 8 lint, typecheck e build verdi; 9 test del piano 026 invariati e verdi (panel 245).
+
+- Scostamenti (contenitore `div` invece di `<form>` annidato, testo di `dns-failed` con l'invito a caricare da file) coerenti con NF-10 e il criterio 4. Mockup sul canvas da aggiornare (Q83).
+- Suite: `./scripts/ci.ps1` verde (build Release 0 avvisi; xUnit 2 450 passati, 0 falliti, 1 saltato [`PublishedStation_HasOnlyAllowedNativeBinaries_AndNoDrivers`, senza `artifacts/station`]: Domain 740, Agent 303, Agent.IntegrationTests 19, Shell 126, Server 1 262; Vitest 400 [design-system 90, client-ui 65, panel 245]; Pester 202, 0 falliti; PSScriptAnalyzer pulito); `dotnet test Underdome.sln` ripetuto 5 volte di fila: 5 su 5 verdi, ognuna con 2 450 passati, 0 falliti, 1 saltato.
+- Da collaudare sul PC pilota: guida `docs/guides/pilot-m4-agent-shell.md` §12 (esiti in `docs/06-collaudo-pilota.md`): sezione "Copertine da internet" di `pilot-pc-checklist` (tastiera `inputMode="url"`, anteprima, messaggio senza internet, layout su telefono).

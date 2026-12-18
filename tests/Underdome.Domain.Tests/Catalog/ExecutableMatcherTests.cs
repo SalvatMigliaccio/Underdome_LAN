@@ -100,6 +100,29 @@ public sealed class ExecutableMatcherTests
         Assert.Equal(expected, matcher.Matches(processFileName, processFullPath));
     }
 
+    // qa (piano 034, D-34): la cartella puo' essere la radice di un'unita'; ogni .exe sotto quell'unita' corrisponde, launcher
+    // compresi, mai un'altra unita' ne' un percorso con segmenti relativi.
+    [Theory]
+    [Trait("Req", "D-34")]
+    [Trait("Req", "AG-09")]
+    [InlineData(@"D:\", "a.exe", @"D:\a.exe", true)]
+    [InlineData(@"D:\", "FortniteClient-Win64-Shipping.exe", @"d:\games\Fortnite\FortniteClient-Win64-Shipping.EXE", true)]
+    [InlineData(@"D:\", "EpicGamesLauncher.exe", @"D:\Epic\Launcher\EpicGamesLauncher.exe", true)]
+    [InlineData(@"d:\", "a.exe", @"D:\Games\a.exe", true)]
+    [InlineData(@"D:\", "a.exe", @"E:\Games\a.exe", false)]
+    [InlineData(@"D:\", "a.exe", @"C:\D\a.exe", false)]
+    [InlineData(@"D:\", "a.dll", @"D:\Games\a.dll", false)]
+    [InlineData(@"D:\", "a.exe", @"D:\Games\..\a.exe", false)]
+    [InlineData(@"D:\", "a.exe", null, false)]
+    public void Matches_DriveRootFolder_EveryExeOnThatDriveOnly(string raw, string processFileName, string? processFullPath, bool expected)
+    {
+        Assert.True(ExecutableMatcher.TryParse(raw, out var matcher, out var error), error);
+        Assert.Equal(ExecutableMatcherKind.Folder, matcher.Kind);
+        Assert.True(matcher.RequiresPath);
+
+        Assert.Equal(expected, matcher.Matches(processFileName, processFullPath));
+    }
+
     [Theory]
     [Trait("Req", "AG-09")]
     [InlineData("a.exe", "", null)]

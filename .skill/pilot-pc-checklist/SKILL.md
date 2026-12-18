@@ -28,6 +28,15 @@ Il PC pilota è **una sola postazione** su cui si prova tutto prima di estenderl
 - [ ] DA VERIFICARE: `Get-LocalGroupMember` in PowerShell 7 con membri orfani o Entra nel gruppo Administrators (lo script si ferma se non riesce a leggerlo).
 - [ ] DA VERIFICARE: con `failureflag` un'uscita con codice ≠ 0 (es. configurazione non valida) fa ripartire il servizio ogni 5 s; annotare il comportamento.
 - [ ] DA VERIFICARE (PC di sviluppo): `publish-station.ps1` con `-r win-x64` e i `packages.lock.json`; `dev.ps1 -Only Station` apre l'agente, che si registra via stdin e avvia la shell.
+- [ ] DA COLLAUDARE (AG-08, piano 040): nelle 3 uccisioni di `Underdome.Shell.exe` annotare l'`ElapsedMs` dell'evento 1754 `ShellRestarted` (≤ 3000) e controllare che non ci sia nessun evento 1753 `ShellStartFailed`. Sul PC di sviluppo Windows ha negato a volte `CreateProcess` (Win32 5) a un eseguibile di prova non firmato: se succede anche alla shell, il riavvio passa da 500 ms + 2000 ms di nuovo tentativo e AG-08 è a rischio. Annotare l'eventuale codice Win32 e l'antivirus attivo.
+- [ ] DA COLLAUDARE (guida, paragrafo 12; esiti in `docs/06-collaudo-pilota.md`): tutte le voci 1–9 del collaudo M4, piani 036–047.
+
+## Copertine da internet (piani 048, 049, D-35) – sul tablet
+- [ ] Copertina da un indirizzo `https` pubblico (es. `header.jpg` di uno store): importata, visibile nel pannello e, dopo il salvataggio della voce, sulla postazione pilota (FE-11).
+- [ ] Wi-Fi del tablet spento: messaggio `no-internet` o `dns-failed` entro pochi secondi, con l'invito a caricare da file; il pannello non si blocca (NF-10).
+- [ ] Indirizzo `https://192.168.x.y/` di una postazione e indirizzo del router: rifiutati con `address-not-allowed` (SC-13).
+- [ ] Firewall di Windows e account del servizio del server: uscita su 443 permessa.
+- [ ] Col touch: tastiera a schermo per indirizzi (`inputMode="url"`), anteprima dopo lo scaricamento, layout su telefono (PN-15, PN-16).
 
 ## Collaudo di ogni milestone che tocca la postazione
 - [ ] Installazione con lo script, poi riavvio: compare la schermata di blocco, mai il desktop (AG-06).

@@ -626,11 +626,16 @@ public sealed class SessionTickProducerTests
         using var outbox = new ShellOutbox();
         kit.Notifier.Attach(outbox);
 
+        // Attese su condizioni, non su ritardi reali: con la suite in parallelo il timer periodico poteva non essere ancora
+        // creato al primo Advance (secondo perso, outbox.Count = 2).
+        var timersBefore = kit.Unit.Time.PendingTimers;
         await kit.Ticks.StartAsync(ct);
+        await Underdome.Server.Tests.Support.TimerTimeProvider.WaitUntilAsync(() => kit.Unit.Time.PendingTimers > timersBefore, "timer della stima");
         for (var i = 0; i < 3; i++)
         {
-            await Task.Delay(50, ct);
+            var before = outbox.Count;
             kit.Unit.Time.Advance(TimeSpan.FromSeconds(1));
+            await Underdome.Server.Tests.Support.TimerTimeProvider.WaitUntilAsync(() => outbox.Count > before, $"stima del secondo {i + 1}");
         }
 
         await Task.Delay(100, ct);

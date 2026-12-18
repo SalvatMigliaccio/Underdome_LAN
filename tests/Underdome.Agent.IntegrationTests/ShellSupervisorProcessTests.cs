@@ -20,6 +20,11 @@ public sealed class ShellSupervisorProcessTests : IAsyncLifetime
 {
     private static readonly string TestAppPath = Path.Combine(AppContext.BaseDirectory, "Underdome.Agent.TestApp.exe");
 
+    // Piano 040, criterio 4: tre riavvii misurati. Un ciclo in cui Windows nega CreateProcess non e' una misura valida e si
+    // ripete; oltre MaxCycles il test fallisce (ambiente da indagare, non tolleranza sul tempo).
+    private const int RequiredMeasurements = 3;
+    private const int MaxCycles = 8;
+
     public ValueTask InitializeAsync()
     {
         KillTestApps();
@@ -44,7 +49,7 @@ public sealed class ShellSupervisorProcessTests : IAsyncLifetime
             {
                 ExecutablePath = TestAppPath,
                 RestartDelayMilliseconds = 500,
-                CrashLoopThreshold = 5,
+                CrashLoopThreshold = 10, // > MaxCycles: il ciclo di crash e' coperto da ShellSupervisorTests
                 CrashLoopWindowSeconds = 60,
                 CrashLoopDelayMilliseconds = 2000,
                 StartRetryDelayMilliseconds = 2000,
@@ -65,40 +70,54 @@ public sealed class ShellSupervisorProcessTests : IAsyncLifetime
         await supervisor.StartAsync(ct);
         try
         {
-            // Riscaldamento, fuori dalla misura: primo avvio e un primo riavvio. Sul PC di sviluppo Windows nega a volte
-            // (Win32 5, ~1 esecuzione su 3, anche senza carico) i primi CreateProcess del TestApp lanciati dal processo
-            // dei test; il supervisore reagisce come da piano (Error, shell-start-failed, nuovo tentativo dopo 2 s), ma
-            // quella e' una condizione dell'ambiente, non il tempo di riavvio di AG-08 (vedi piano 040, Stato).
             var pid = await WaitForShellAsync(null, TimeSpan.FromSeconds(10), logs);
-            pid = await KillAndWaitForNextAsync(pid, TimeSpan.FromSeconds(10), logs, ct);
-            // Il nuovo processo compare prima che il supervisore registri il riavvio: si aspetta la voce di registro.
-            await WaitUntilAsync(() => RestartTimes(logs).Count >= 1);
-            var alertsBefore = alerts.Count;
-            var restartsBefore = RestartTimes(logs).Count;
-            Assert.Equal(1, restartsBefore);
-
-            for (var i = 0; i < 3; i++)
+            var valid = 0;
+            var cycle = 0;
+            for (; valid < RequiredMeasurements; cycle++)
             {
-                var stopwatch = Stopwatch.StartNew();
-                var next = await KillAndWaitForNextAsync(pid, TimeSpan.FromSeconds(3), logs, ct, stopwatch);
-                stopwatch.Stop();
+                Assert.True(cycle < MaxCycles, $"meno di {RequiredMeasurements} misure valide in {MaxCycles} cicli: " + Describe(logs));
+                var failuresBefore = Count(logs, "ShellStartFailed");
+                var restartsBefore = Count(logs, "ShellRestarted");
+                using (var process = Process.GetProcessById(pid))
+                {
+                    process.Kill();
+                    await process.WaitForExitAsync(ct);
+                }
 
-                // AG-08 (Q67): nuovo processo entro 3 s dall'uscita; se fallisce su una macchina lenta va segnalato, non allargato.
+                // Il cronometro di AG-08 parte all'uscita del processo.
+                var stopwatch = Stopwatch.StartNew();
+                var next = await WaitForShellAsync(pid, TimeSpan.FromSeconds(10), logs);
+                stopwatch.Stop();
                 Assert.NotEqual(pid, next);
-                Assert.True(stopwatch.Elapsed <= TimeSpan.FromSeconds(3), $"riavvio {i + 1} in {stopwatch.ElapsedMilliseconds} ms: " + Describe(logs));
 
                 // Percorso letto solo con PROCESS_QUERY_LIMITED_INFORMATION e sessione dell'utente corrente.
                 Assert.Equal(TestAppPath, snapshot.TryGetImagePath(next), ignoreCase: true);
                 pid = next;
+
+                // Il nuovo processo compare prima che il supervisore registri il riavvio: si aspetta la voce di registro.
+                await WaitUntilAsync(() => Count(logs, "ShellRestarted") > restartsBefore, logs, "riavvio registrato");
+                if (Count(logs, "ShellStartFailed") > failuresBefore)
+                {
+                    // CreateProcess negato da Windows durante il ciclo (Win32 5 sul PC di sviluppo): misura non valida,
+                    // si ripete. Il comportamento del supervisore in questo caso (Error, un avviso, nuovo tentativo) e'
+                    // coperto da ShellSupervisorTests; qui si misura solo il riavvio di AG-08.
+                    continue;
+                }
+
+                // AG-08 (Q67): nuovo processo entro 3 s dall'uscita; se fallisce su una macchina lenta va segnalato, non allargato.
+                Assert.True(stopwatch.Elapsed <= TimeSpan.FromSeconds(3), $"riavvio {valid + 1} in {stopwatch.ElapsedMilliseconds} ms: " + Describe(logs));
+                Assert.InRange(LastRestartMilliseconds(logs), 0, 3000);
+                valid++;
             }
 
-            // Nella parte misurata: nessun avviso (ne' shell-start-failed ne' shell-crash-loop) e tre riavvii registrati
-            // dal supervisore, ciascuno entro 3000 ms dall'uscita (la misura che sul PC pilota finisce nel registro eventi).
-            Assert.True(alerts.Count == alertsBefore, $"avviso inatteso {alerts.Peek()?.Code}: " + Describe(logs));
-            await WaitUntilAsync(() => RestartTimes(logs).Count >= restartsBefore + 3);
-            var measured = RestartTimes(logs).Skip(restartsBefore).ToList();
-            Assert.Equal(3, measured.Count);
-            Assert.All(measured, ms => Assert.InRange(ms, 0, 3000));
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                $"AG-08: {valid} riavvii misurati in {cycle} cicli; avvii negati da Windows: {Count(logs, "ShellStartFailed")}; " +
+                $"ms registrati: {string.Join(", ", RestartMilliseconds(logs))}");
+
+            // Nessun ciclo di crash; gli unici avvisi ammessi sono quelli degli avvii negati dal sistema, uno per episodio.
+            var codes = DrainAlertCodes(alerts);
+            Assert.All(codes, code => Assert.Equal("shell-start-failed", code));
+            Assert.True(codes.Count <= Count(logs, "ShellStartFailed"), "avvisi senza un avvio fallito: " + Describe(logs));
         }
         finally
         {
@@ -110,31 +129,40 @@ public sealed class ShellSupervisorProcessTests : IAsyncLifetime
         Assert.Single(TestApps());
     }
 
-    private static async Task<int> KillAndWaitForNextAsync(
-        int pid, TimeSpan timeout, FakeLogCollector logs, CancellationToken ct, Stopwatch? afterExit = null)
+    private static int Count(FakeLogCollector logs, string eventName) =>
+        logs.GetSnapshot().Count(r => r.Id.Name == eventName);
+
+    // Millisecondi tra uscita e nuovo avvio registrati dal supervisore (EventId 1754 ShellRestarted, la misura che sul
+    // PC pilota finisce nel registro eventi).
+    private static long LastRestartMilliseconds(FakeLogCollector logs) => RestartMilliseconds(logs).Last();
+
+    private static IEnumerable<long> RestartMilliseconds(FakeLogCollector logs) =>
+        logs.GetSnapshot()
+            .Where(r => r.Id.Name == "ShellRestarted")
+            .Select(r => Convert.ToInt64(r.StructuredState!.Single(kv => kv.Key == "ElapsedMs").Value, CultureInfo.InvariantCulture));
+
+    private static List<string?> DrainAlertCodes(AlertQueue alerts)
     {
-        using (var process = Process.GetProcessById(pid))
+        var codes = new List<string?>();
+        while (alerts.Peek() is { } alert)
         {
-            process.Kill();
-            await process.WaitForExitAsync(ct);
+            codes.Add(alert.Code);
+            alerts.Remove(alert);
         }
 
-        // Il cronometro di AG-08 parte all'uscita del processo.
-        afterExit?.Restart();
-        return await WaitForShellAsync(pid, timeout, logs);
+        return codes;
     }
 
-    // Millisecondi tra uscita e nuovo avvio registrati dal supervisore (EventId 1754 ShellRestarted).
-    private static List<long> RestartTimes(FakeLogCollector logs) =>
-        [.. logs.GetSnapshot()
-            .Where(r => r.Id.Name == "ShellRestarted")
-            .Select(r => Convert.ToInt64(r.StructuredState!.Single(kv => kv.Key == "ElapsedMs").Value, CultureInfo.InvariantCulture))];
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
+    private static async Task WaitUntilAsync(Func<bool> condition, FakeLogCollector logs, string description)
     {
         var deadline = Stopwatch.StartNew();
-        while (!condition() && deadline.Elapsed < TimeSpan.FromSeconds(5))
+        while (!condition())
         {
+            if (deadline.Elapsed > TimeSpan.FromSeconds(5))
+            {
+                throw new TimeoutException($"Condizione non raggiunta: {description}: " + Describe(logs));
+            }
+
             await Task.Delay(20);
         }
     }

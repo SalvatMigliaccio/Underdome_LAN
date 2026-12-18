@@ -59,8 +59,11 @@ public sealed class AgentPipeClientTests
         var identity = new FakePipeServerIdentity { Session = 1 };
         await using var client = NewClient(name, identity);
 
+        // qa: l'attesa della connessione parte prima del client. Il client rifiuta il server e chiude subito: se chiudeva prima
+        // di ConnectNamedPipe, il server riceveva "pipe in chiusura" (IOException, ERROR_NO_DATA) e il test falliva a caso.
+        var connecting = server.WaitForConnectionAsync(Ct);
         client.Start();
-        await server.WaitForConnectionAsync(Ct).WaitAsync(Wait, Ct);
+        await connecting.WaitAsync(Wait, Ct);
 
         var buffer = new byte[4];
         var read = await server.ReadAtLeastAsync(buffer, 4, throwOnEndOfStream: false, Ct).AsTask().WaitAsync(Wait, Ct);

@@ -30,7 +30,13 @@ public sealed class GameFlowTests : IAsyncLifetime
 
     private static readonly DateTimeOffset T0 = new(2026, 12, 14, 15, 0, 0, TimeSpan.Zero);
     private static readonly string TestAppPath = Path.Combine(AppContext.BaseDirectory, TestAppImage);
-    private static readonly Dictionary<string, string?> WithConsent = new() { ["Agent:Cleanup:PartialCleanupAcknowledged"] = "true" };
+    // qa: giro periodico dei processi ogni 30 s simulati invece di 2. Il test chiama ScanAsync nei momenti che contano; con 2 s
+    // ogni passo di 10 s simulati faceva 5 elenchi reali dei processi (oltre 2000 in un test, 1-2 minuti sotto il carico della suite).
+    private static readonly Dictionary<string, string?> WithConsent = new()
+    {
+        ["Agent:Cleanup:PartialCleanupAcknowledged"] = "true",
+        ["Agent:Processes:ScanIntervalSeconds"] = "30",
+    };
     private static readonly Actor Operator = Actor.Operator(Guid.CreateVersion7(T0));
 
     private readonly TimerTimeProvider _time = new(T0);

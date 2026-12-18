@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Underdome LAN – Prova su due PC (tablet e una postazione)</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10pt; line-height: 1.4; color: #1a1f1c; margin: 0; }
+  h1 { font-size: 24pt; margin: 0 0 4mm; color: #0d2717; letter-spacing: .5px; }
+  h2 { font-size: 15pt; color: #0d2717; border-bottom: 2.5px solid #22c55e; padding-bottom: 1.5mm; margin: 9mm 0 3mm; page-break-after: avoid; }
+  h3 { font-size: 11.5pt; color: #224734; margin: 5mm 0 1.5mm; page-break-after: avoid; }
+  p { margin: 1.5mm 0 2mm; }
+  ul, ol { margin: 1mm 0 2mm; padding-left: 6mm; }
+  li { margin: .8mm 0; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 9.3pt; background: #eef3ef; padding: 0 1mm; border-radius: 2px; }
+  pre { font-family: Consolas, "Cascadia Mono", monospace; font-size: 8.2pt; background: #0d2717; color: #d9fbe3; padding: 2.5mm 3mm; border-radius: 3px; white-space: pre; margin: 1.5mm 0 3mm; page-break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 3mm; font-size: 9.6pt; page-break-inside: auto; }
+  tr { page-break-inside: avoid; }
+  th, td { border: 1px solid #b9c7bd; padding: 1.4mm 2mm; vertical-align: top; text-align: left; }
+  th { background: #224734; color: #fff; font-weight: 600; }
+  .cover { height: 240mm; display: flex; flex-direction: column; justify-content: space-between; page-break-after: always; }
+  .cover .band { background: #0d2717; color: #4ade80; padding: 14mm 12mm; border-radius: 4px; }
+  .cover .band h1 { color: #4ade80; font-size: 30pt; }
+  .cover .band p { color: #d9fbe3; font-size: 13pt; margin: 0; }
+  .cover .meta { font-size: 10.5pt; color: #224734; }
+  .box { border-left: 4px solid #22c55e; background: #f0f8f2; padding: 2mm 3.5mm; margin: 2.5mm 0 3mm; page-break-inside: avoid; }
+  .warn { border-left: 4px solid #d97706; background: #fff7ea; padding: 2mm 3.5mm; margin: 2.5mm 0 3mm; page-break-inside: avoid; }
+  .stop { border-left: 4px solid #c62828; background: #fdeeee; padding: 2mm 3.5mm; margin: 2.5mm 0 3mm; page-break-inside: avoid; }
+  .box p, .warn p, .stop p { margin: 1mm 0; }
+  .ck { font-family: "Segoe UI Symbol", sans-serif; color: #224734; }
+  .fill { display: inline-block; min-width: 45mm; border-bottom: 1px solid #555; }
+  .fill.s { min-width: 22mm; }
+  .page-break { page-break-before: always; }
+  .small { font-size: 9pt; color: #44524a; }
+  td.res { width: 20mm; }
+  td.notes { width: 80mm; }
+</style>
+</head>
+<body>
+
+<!-- ===================== COPERTINA ===================== -->
+<section class="cover">
+  <div class="band">
+    <h1>UNDERDOME LAN</h1>
+    <p>Prova completa su due PC: il tablet di gestione e una postazione della sala</p>
+  </div>
+  <div class="meta">
+    <p><strong>Per:</strong> Max, Underdome Gamer's Vault</p>
+    <p><strong>Versione del documento:</strong> 18 dicembre 2026, milestone M4 (agente e shell della postazione)</p>
+    <p><strong>Tempo stimato:</strong> mezza giornata (circa 3–4 ore, di cui 1 ora per installare e il resto per le prove con i giochi)</p>
+    <p><strong>Cosa ti serve:</strong> il tablet Surface, <strong>una</strong> postazione della sala (non la 11 del simulatore), la chiavetta preparata dallo sviluppatore, gli account di prova dei giochi, questo foglio e una penna.</p>
+  </div>
+</section>
+
+<!-- ===================== INTRO ===================== -->
+<h2>1. Cosa proviamo e come è organizzato</h2>
+<p>Installiamo il nuovo sistema su <strong>due soli PC</strong>:</p>
+<ul>
+  <li><strong>Tablet Surface</strong>: fa da <em>server</em>. Tiene il conto, il catalogo dei giochi e mostra il <em>pannello</em> da cui gestisci le postazioni.</li>
+  <li><strong>Una postazione</strong> (il "PC pilota"): riceve l'<em>agente</em>, un programma che gira in sottofondo, e la <em>shell</em>, la schermata a tutto schermo in stile console che vede il cliente.</li>
+</ul>
+<p>Le altre postazioni non si toccano. Se questa prova va bene, si passa a 3 postazioni e poi a tutte e 11.</p>
+
+<div class="box">
+  <p><strong>Cosa ancora non c'è in questa versione (ed è normale):</strong></p>
+  <p>• Il desktop di Windows resta sotto la shell: con Alt+Tab o il tasto Windows si esce. Il blocco delle scorciatoie arriva nella fase successiva.</p>
+  <p>• Il cliente accede a Windows a mano con l'utente <code>Cliente</code>; l'accesso automatico arriva dopo.</p>
+  <p>• La pulizia completa degli account a fine sessione arriva dopo: per questo si usano <strong>solo account di prova</strong>.</p>
+</div>
+
+<div class="stop">
+  <p><strong>Tre regole per tutta la prova</strong></p>
+  <p>1. Usa <strong>solo account di prova</strong> per Steam, Epic, Riot, Battle.net e Discord, mai quelli dei clienti né quelli personali.</p>
+  <p>2. Se un anticheat dà un avviso o un'espulsione, <strong>fermati su quel gioco</strong>: annota il messaggio esatto e l'ora, e passa al gioco successivo.</p>
+  <p>3. Le password e i PIN non vanno scritti su questo foglio né mandati in chat: servono solo a te.</p>
+</div>
+
+<h3>Come si apre PowerShell 7 come amministratore</h3>
+<p>Quasi tutti i comandi si scrivono in <strong>PowerShell 7</strong> aperto come amministratore: menu Start → scrivi <code>PowerShell 7</code> → tasto destro → <strong>Esegui come amministratore</strong> → Sì. La finestra ha il titolo "Amministratore: PowerShell 7". Per incollare un comando: copialo da questo documento e premi tasto destro nella finestra, poi Invio.</p>
+<p>Nei comandi, le parti fra <code>&lt;…&gt;</code> vanno sostituite con i tuoi valori (senza le parentesi): per esempio <code>&lt;IP-TABLET&gt;</code> diventa <code>192.168.1.10</code>.</p>
+
+<h3>Foglio dei dati (compila mentre procedi)</h3>
+<table>
+  <tr><th style="width:62mm">Dato</th><th>Valore</th><th style="width:48mm">Dove lo trovi</th></tr>
+  <tr><td>Lettera della chiavetta</td><td></td><td>Esplora file (es. <code>E:</code>)</td></tr>
+  <tr><td><code>&lt;NOME-TABLET&gt;</code></td><td></td><td>passo A1</td></tr>
+  <tr><td><code>&lt;IP-TABLET&gt;</code></td><td></td><td>passo A1</td></tr>
+  <tr><td><code>&lt;SUBNET&gt;</code> (es. 192.168.1.0/24)</td><td></td><td>passo A1</td></tr>
+  <tr><td>Porta del server</td><td>5443 (o ______)</td><td>passo A2</td></tr>
+  <tr><td>Impronta della CA (64 caratteri, primi 8 e ultimi 8)</td><td></td><td>passo A7</td></tr>
+  <tr><td>Numero della postazione di prova</td><td></td><td>scegli tu (non 11)</td></tr>
+  <tr><td>MAC e IP della postazione</td><td></td><td>passo B1</td></tr>
+  <tr><td>Windows della postazione (versione e build)</td><td></td><td><code>winver</code></td></tr>
+</table>
+
+<!-- ===================== PARTE A ===================== -->
+<h2>2. Parte A – Il tablet (server)</h2>
+<p>Tutti i passi della parte A si fanno <strong>sul tablet</strong>, in PowerShell 7 come amministratore. Il tablet deve essere collegato alla rete della sala.</p>
+
+<h3>A1. Nome, indirizzo e rete del tablet</h3>
+<pre>$env:COMPUTERNAME
+Get-NetIPAddress -AddressFamily IPv4 | Where-Object PrefixOrigin -ne WellKnown |
+    Select-Object InterfaceAlias, IPAddress, PrefixLength
+Get-NetConnectionProfile | Select-Object InterfaceAlias, Name, NetworkCategory</pre>
+<ul>
+  <li>La prima riga è il <strong>nome del tablet</strong>: scrivilo nel foglio dei dati.</li>
+  <li>Della scheda collegata alla sala annota l'<strong>indirizzo IP</strong> (es. <code>192.168.1.10</code>) e il <code>PrefixLength</code>.</li>
+  <li>La <strong>subnet</strong> si ottiene dall'IP mettendo <code>0</code> all'ultimo numero e aggiungendo <code>/</code> e il PrefixLength. Con IP <code>192.168.1.10</code> e PrefixLength <code>24</code> la subnet è <code>192.168.1.0/24</code>.</li>
+  <li>La rete della sala deve risultare <code>Private</code>. Se è <code>Public</code>: <code>Set-NetConnectionProfile -InterfaceAlias "&lt;nome scheda&gt;" -NetworkCategory Private</code>. Il Wi-Fi di casa o del telefono, se c'è, deve restare <code>Public</code>.</li>
+</ul>
+<div class="warn"><p><strong>IP fisso.</strong> L'IP del tablet non deve cambiare: nel modem/router imposta una "prenotazione DHCP" (o "IP statico") per il tablet. Se cambia, le postazioni non lo trovano più.</p></div>
+
+<h3>A2. La porta 5443 è libera?</h3>
+<p>Se sul tablet gira Pancafè, avvialo e poi:</p>
+<pre>Get-NetTCPConnection -State Listen -LocalPort 5443 -ErrorAction SilentlyContinue</pre>
+<p>Se non compare nulla, la porta <strong>5443</strong> è libera e la usi. Se compare una riga, fermati e avvisa lo sviluppatore: va scelta un'altra porta (5444–5449) e cambiata in tutti i comandi di questo documento.</p>
+
+<h3>A3. Copia del programma</h3>
+<p>Inserisci la chiavetta. Sostituisci <code>E:</code> con la lettera della chiavetta:</p>
+<pre>New-Item -ItemType Directory -Force "C:\Program Files\Underdome\Server" | Out-Null
+Copy-Item "E:\Underdome\Server\*" "C:\Program Files\Underdome\Server" -Recurse
+Get-ChildItem "C:\Program Files\Underdome\Server" -Recurse | Unblock-File</pre>
+<p>Controllo: nella cartella c'è <code>Underdome.Server.exe</code> e una sottocartella <code>panel</code>.</p>
+
+<h3>A4. File di configurazione del tablet</h3>
+<pre>notepad "C:\Program Files\Underdome\Server\appsettings.Local.json"</pre>
+<p>Il Blocco note chiede se creare il file: <strong>Sì</strong>. Incolla questo testo sostituendo i tre valori, poi File → Salva e chiudi:</p>
+<pre>{
+  "Tls": {
+    "SubjectAlternativeNames": [ "&lt;IP-TABLET&gt;", "&lt;NOME-TABLET&gt;" ],
+    "PermittedSubnets": [ "&lt;SUBNET&gt;" ],
+    "PermittedDnsNames": [ "&lt;NOME-TABLET&gt;" ]
+  }
+}</pre>
+<p class="small">Esempio: <code>"192.168.1.10", "UNDERDOME-TAB"</code>, <code>"192.168.1.0/24"</code>, <code>"UNDERDOME-TAB"</code>. Le virgolette e le parentesi vanno lasciate. Questi valori finiscono nel certificato di sicurezza al primo avvio: controllali bene, cambiarli dopo costringe a rifare il certificato su tutte le postazioni.</p>
+
+<h3>A5. Servizio di Windows e firewall</h3>
+<p>Copia e incolla tutto il blocco in una volta:</p>
+<pre>if (-not [System.Diagnostics.EventLog]::SourceExists('UnderdomeServer')) {
+    [System.Diagnostics.EventLog]::CreateEventSource('UnderdomeServer', 'Application')
+}
+$exe = "C:\Program Files\Underdome\Server\Underdome.Server.exe"
+New-Service -Name UnderdomeServer -BinaryPathName "`"$exe`"" -StartupType Automatic `
+    -DisplayName "Underdome LAN - Server"
+sc.exe config UnderdomeServer obj= "NT SERVICE\UnderdomeServer"
+sc.exe failure UnderdomeServer reset= 86400 `
+    actions= restart/5000/restart/30000/restart/60000
+sc.exe failureflag UnderdomeServer 1
+New-NetFirewallRule -DisplayName "Underdome Server (HTTPS)" -Direction Inbound `
+    -Protocol TCP -LocalPort 5443 -Profile Private -RemoteAddress LocalSubnet `
+    -Program $exe -Action Allow
+Get-CimInstance Win32_Service -Filter "Name='UnderdomeServer'" | Select-Object StartName, PathName</pre>
+<p>Atteso: nessuna riga in rosso; l'ultima riga mostra <code>NT SERVICE\UnderdomeServer</code> e il percorso del programma fra virgolette.</p>
+
+<h3>A6. Primo avvio</h3>
+<pre>Start-Service UnderdomeServer
+Get-Service UnderdomeServer
+Get-WinEvent -LogName Application -MaxEvents 20 | Where-Object ProviderName -eq 'UnderdomeServer' |
+    Format-List TimeCreated, Id, LevelDisplayName, Message</pre>
+<p>Atteso: stato <code>Running</code>; tra gli eventi un avviso <strong>1030 "Nuova CA generata"</strong> (è normale la prima volta). Se lo stato è <code>Stopped</code>, fotografa gli eventi e avvisa lo sviluppatore: di solito è un errore di battitura nel file del passo A4.</p>
+
+<h3>A7. Certificato di sicurezza (una volta sola)</h3>
+<p>Il server ha creato il suo certificato. Lo copiamo sul desktop e sulla chiavetta (servirà alla postazione) e lo rendiamo attendibile sul tablet:</p>
+<pre>$dst = "$env:USERPROFILE\Desktop\underdome-ca"
+New-Item -ItemType Directory -Force $dst | Out-Null
+$certs = "$env:ProgramData\Underdome\Server\certs"
+Copy-Item "$certs\root.cer", "$certs\root.cer.sha256.txt" $dst
+Copy-Item "$dst\*" "E:\Underdome\"
+Import-Certificate -FilePath "$dst\root.cer" -CertStoreLocation Cert:\LocalMachine\Root
+Get-Content "$dst\root.cer.sha256.txt"</pre>
+<p>L'ultima riga mostra l'<strong>impronta</strong> (64 caratteri): annota i primi 8 e gli ultimi 8 nel foglio dei dati. Copia <strong>solo</strong> questi due file: gli altri file della cartella <code>certs</code> non vanno mai spostati.</p>
+<p>Prova: apri Edge sul tablet e vai a <code>https://&lt;NOME-TABLET&gt;:5443/health</code>. Deve comparire <strong>ok</strong> senza avvisi di sicurezza.</p>
+
+<h3>A8. Il tuo accesso al pannello</h3>
+<pre>$exe = "C:\Program Files\Underdome\Server\Underdome.Server.exe"
+&amp; $exe admin create-operator --name "Max" --role Admin</pre>
+<p>Ti chiede il <strong>PIN</strong> due volte (6–8 cifre; mentre scrivi non si vede nulla, è normale). Il PIN non si scrive da nessuna parte.</p>
+
+<h3>A9. Apri il pannello</h3>
+<p>In Edge sul tablet vai a <code>https://&lt;NOME-TABLET&gt;:5443</code>, scegli <strong>Max</strong> e inserisci il PIN. Vedi la mappa delle postazioni, tutte <strong>OFFLINE</strong> (è giusto: nessuna ha ancora l'agente). Aggiungi la pagina ai preferiti.</p>
+
+<!-- ===================== PARTE B ===================== -->
+<h2>3. Parte B – La postazione di prova</h2>
+<p>Tutti i passi della parte B si fanno <strong>sulla postazione</strong>, con il tuo utente amministratore di Windows (non con <code>Cliente</code>), salvo dove indicato.</p>
+
+<h3>B1. Preparazione (una volta)</h3>
+<table>
+  <tr><th style="width:8mm"></th><th>Cosa</th><th>Come</th></tr>
+  <tr><td class="ck">☐</td><td>Utente <strong>Cliente</strong> standard</td><td>Impostazioni → Account → Altri utenti → Aggiungi account → "Non ho le informazioni di accesso di questa persona" → "Aggiungi un utente senza account Microsoft". Nome <code>Cliente</code>, con password. <strong>Non</strong> renderlo amministratore: l'installazione si rifiuta se lo è.</td></tr>
+  <tr><td class="ck">☐</td><td>Un secondo utente standard <code>Prova2</code></td><td>Stessa procedura. Serve solo per la prova 6.</td></tr>
+  <tr><td class="ck">☐</td><td>PowerShell 7</td><td>Se manca: PowerShell di Windows come amministratore → <code>winget install Microsoft.PowerShell</code></td></tr>
+  <tr><td class="ck">☐</td><td>.NET 10 Desktop Runtime x64</td><td>Da <code>dotnet.microsoft.com/download/dotnet/10.0</code>, voce "Windows Desktop Runtime", x64. Controllo: <code>dotnet --list-runtimes</code> mostra <code>Microsoft.NETCore.App 10.…</code> e <code>Microsoft.WindowsDesktop.App 10.…</code></td></tr>
+  <tr><td class="ck">☐</td><td>WebView2 Runtime</td><td>Su Windows 11 c'è già: Impostazioni → App installate → "Microsoft Edge WebView2 Runtime". Se manca, scaricalo dal sito Microsoft (versione "Evergreen", programma di installazione per x64).</td></tr>
+  <tr><td class="ck">☐</td><td>Giochi e launcher</td><td>Installati e aggiornati: Steam, Discord, Epic Games (Fortnite, Rocket League), Riot Client (League of Legends: dopo l'installazione di Vanguard serve un riavvio), Battle.net (Warzone: richiede Secure Boot e TPM attivi). Accedi ai launcher <strong>dall'utente Cliente</strong> con gli account di prova.</td></tr>
+  <tr><td class="ck">☐</td><td>Wake-on-LAN</td><td>Nel BIOS: attiva "Wake on LAN / PCI-E" e disattiva "ErP / Deep Sleep". In Windows: Gestione dispositivi → scheda di rete Ethernet → Proprietà → Avanzate → <strong>Wake on Magic Packet</strong> attivo; scheda Risparmio energia → "Consenti al dispositivo di riattivare il computer". Poi in PowerShell amministratore: <code>powercfg /h off</code> (spegne l'avvio rapido).</td></tr>
+  <tr><td class="ck">☐</td><td>Pancafè</td><td>Se su questo PC c'è il client di Pancafè, durante la prova deve essere chiuso o disattivato, altrimenti blocca i giochi come sempre. Annota cosa hai fatto.</td></tr>
+  <tr><td class="ck">☐</td><td>MAC e IP</td><td><code>Get-NetAdapter | Select-Object Name, MacAddress</code> e <code>ipconfig</code>: annotali nel foglio dei dati.</td></tr>
+</table>
+
+<h3>B2. Copia dei file</h3>
+<p>Dalla chiavetta copia sul <strong>tuo Desktop</strong> (quello dell'amministratore, che il cliente non può modificare) le cartelle <code>station</code> e <code>station-scripts</code> e i file <code>root.cer</code> e <code>root.cer.sha256.txt</code>. Poi in PowerShell 7 come amministratore:</p>
+<pre>cd "$env:USERPROFILE\Desktop"
+Get-ChildItem .\station-scripts, .\station -Recurse | Unblock-File</pre>
+
+<h3>B3. Installazione</h3>
+<p>Prima una prova che <strong>non cambia nulla</strong> e mostra solo cosa farebbe:</p>
+<pre>cd "$env:USERPROFILE\Desktop\station-scripts"
+$pkg = "$env:USERPROFILE\Desktop\station"
+./Install-UnderdomeStation.ps1 -PackagePath $pkg -ClientUserName Cliente -WhatIf</pre>
+<p>Se non compaiono errori in rosso, installa davvero:</p>
+<pre>./Install-UnderdomeStation.ps1 -PackagePath $pkg -ClientUserName Cliente</pre>
+<p>A ogni domanda di conferma rispondi <code>T</code> ("Sì a tutti"). Il programma finisce in <code>C:\Program Files\Underdome</code>. Il servizio non parte ancora: prima va registrata la postazione.</p>
+
+<h3>B4. Registrazione della postazione (una volta)</h3>
+<ol>
+  <li>Sul <strong>tablet</strong>, nel pannello: <strong>IMPOSTAZIONI → Agenti</strong> → riga della postazione di prova → <strong>Genera codice</strong>. Il codice vale 10 minuti e si usa una volta sola.</li>
+  <li>Sulla <strong>postazione</strong>, in PowerShell 7 come amministratore (incolla l'impronta completa dal file <code>root.cer.sha256.txt</code>, aprendolo con il Blocco note):
+<pre>$agent = "$env:ProgramFiles\Underdome\Agent\Underdome.Agent.exe"
+$ca = "$env:USERPROFILE\Desktop\root.cer"
+&amp; $agent enroll --server https://&lt;IP-TABLET&gt;:5443 --ca-file $ca --ca-sha256 &lt;IMPRONTA&gt;</pre></li>
+  <li>Quando lo chiede, <strong>scrivi il codice</strong> del pannello (non si vede mentre scrivi) e premi Invio.</li>
+  <li>Atteso: <strong>"Postazione N registrata."</strong> Nel pannello, in Agenti, la postazione risulta "Registrata" con il MAC che hai annotato.</li>
+</ol>
+
+<h3>B5. Avvio e controlli</h3>
+<pre>Start-Service Underdome.Agent
+Get-CimInstance Win32_Service -Filter "Name='Underdome.Agent'" |
+    Select-Object Name, State, StartMode, StartName
+icacls "$env:ProgramFiles\Underdome"</pre>
+<p>Atteso: <code>Running</code>, <code>Auto</code>, <code>LocalSystem</code>. <code>icacls</code> mostra solo tre righe: SYSTEM e Administrators con <code>(F)</code>, Users con <code>(RX)</code> (i nomi possono essere in italiano). Sul tablet la postazione diventa <strong>PRONTA</strong> sulla mappa.</p>
+<p>Ora esci (Start → tuo nome → Esci) e <strong>accedi come Cliente</strong>: dopo qualche secondo compare la shell a tutto schermo. Per tornare al tuo utente: Ctrl+Alt+Canc → Cambia utente.</p>
+
+<!-- ===================== PARTE C ===================== -->
+<h2>4. Parte C – Il catalogo</h2>
+<p>Il catalogo si fa <strong>a mano</strong> dal pannello: il sistema non cerca i giochi da solo. Una voce compare su una postazione solo se la selezioni in "Postazioni dove compare" <strong>e</strong> se il programma è davvero installato su quel PC.</p>
+<p>Nel pannello: <strong>CATALOGO → + Aggiungi gioco</strong>. Campi principali:</p>
+<table>
+  <tr><th style="width:42mm">Campo</th><th>Cosa scrivere</th></tr>
+  <tr><td>NOME</td><td>Come appare al cliente (es. "Fortnite").</td></tr>
+  <tr><td>TIPO</td><td><strong>Gioco</strong>: il tempo a pagamento parte quando il gioco si apre. <strong>Launcher</strong> o <strong>App</strong> (Steam, Discord…): si possono aprire ma il tempo <strong>non</strong> parte.</td></tr>
+  <tr><td>COMANDO DI AVVIO</td><td>Cosa lanciare. Per Steam ed Epic il modo più semplice: nel launcher crea il collegamento sul desktop del gioco, tasto destro → Proprietà, e copia l'indirizzo (inizia con <code>steam://</code> o <code>com.epicgames.launcher://</code>). Per gli altri: percorso del file <code>.exe</code> (tasto destro sul collegamento → Apri percorso file).</td></tr>
+  <tr><td>ESEGUIBILE DEL GIOCO</td><td>Serve a riconoscere il gioco e far partire il tempo. Tre modi: il nome del file (<code>FortniteClient-Win64-Shipping.exe</code>), il percorso completo del file, oppure una <strong>cartella che finisce con <code>\</code></strong> (ogni programma lì dentro fa partire il tempo).</td></tr>
+  <tr><td>Copertina</td><td>Trascina un'immagine (PNG, JPG o WebP, max 5 MB, formato 16:9) oppure <strong>Da indirizzo web</strong>: su internet apri l'immagine, tasto destro → "Copia indirizzo immagine", incollalo e premi <strong>Scarica</strong>. La scarica il tablet; la postazione non va mai su internet.</td></tr>
+  <tr><td>POSTAZIONI DOVE COMPARE</td><td>Seleziona la postazione di prova.</td></tr>
+</table>
+
+<div class="warn"><p><strong>Attenzione con le cartelle.</strong> Se scrivi come eseguibile una cartella che contiene anche un launcher (per esempio tutto il disco <code>D:\</code> con dentro Steam), il tempo parte anche quando il cliente apre solo il launcher. Per questa prova usa la cartella <strong>del singolo gioco</strong>.</p></div>
+
+<h3>Voci da creare per la prova</h3>
+<table>
+  <tr><th>Nome</th><th>Tipo</th><th>Comando di avvio</th><th>Eseguibile del gioco (percorsi tipici: controllali sul PC)</th></tr>
+  <tr><td>Fortnite</td><td>Gioco</td><td>indirizzo del collegamento Epic</td><td><code>C:\Program Files\Epic Games\Fortnite\</code></td></tr>
+  <tr><td>Rocket League</td><td>Gioco</td><td>indirizzo del collegamento Epic</td><td><code>C:\Program Files\Epic Games\rocketleague\</code></td></tr>
+  <tr><td>League of Legends</td><td>Gioco</td><td><code>C:\Riot Games\Riot Client\RiotClientServices.exe</code><br>argomenti: <code>--launch-product=league_of_legends --launch-patchline=live</code></td><td><code>C:\Riot Games\League of Legends\</code></td></tr>
+  <tr><td>Warzone</td><td>Gioco</td><td><code>C:\Program Files (x86)\Battle.net\Battle.net.exe</code> (poi si avvia Warzone da Battle.net)</td><td>cartella di installazione di Call of Duty, es. <code>C:\Program Files (x86)\Call of Duty\</code></td></tr>
+  <tr><td>Steam</td><td>Launcher</td><td><code>C:\Program Files (x86)\Steam\steam.exe</code></td><td>—</td></tr>
+  <tr><td>Discord</td><td>App</td><td>percorso del collegamento di Discord dell'utente Cliente</td><td>—</td></tr>
+</table>
+<p>Annota per ogni voce il percorso reale che hai usato: se un percorso tipico non esiste, cerca la cartella vera del gioco.</p>
+
+<!-- ===================== PARTE D ===================== -->
+<h2>5. Parte D – Le prove</h2>
+<p>Falle <strong>in quest'ordine</strong> e segna l'esito nella scheda finale (capitolo 7). Una prova è <em>passata</em> solo se tutto quello che c'è in "Atteso" succede.</p>
+<p>Quando una prova chiede PowerShell come amministratore mentre sei nell'utente Cliente: premi il tasto Windows, cerca PowerShell 7 → Esegui come amministratore e inserisci nome e password del tuo utente amministratore.</p>
+
+<h3>Prova 1 – Avvio senza accesso e ripartenza</h3>
+<ol>
+  <li>Riavvia la postazione e <strong>non accedere</strong>. Sul tablet la postazione torna PRONTA entro un paio di minuti.</li>
+  <li>Accedi come amministratore, PowerShell come amministratore: <code>Stop-Process -Name Underdome.Agent -Force</code>. Dopo 5 secondi: <code>Get-Service Underdome.Agent</code> → di nuovo <code>Running</code>.</li>
+  <li>Accedi come <strong>Cliente</strong>, apri il Blocco note e prova a salvare un file in <code>C:\Program Files\Underdome\Agent</code>: deve dire <strong>Accesso negato</strong>.</li>
+</ol>
+
+<h3>Prova 2 – Cavo di rete staccato</h3>
+<ol>
+  <li>Avvia una sessione (come nella prova 3, fino a quando un gioco è aperto e il tempo corre).</li>
+  <li><strong>Stacca il cavo di rete</strong> della postazione per 2 minuti. Sul tablet la postazione va <strong>OFFLINE</strong> entro circa 30 secondi.</li>
+  <li>Riattacca il cavo: entro circa 30 secondi torna in linea e il tempo della sessione comprende anche i 2 minuti senza rete (non si perde nulla).</li>
+</ol>
+
+<h3>Prova 3 – Una sessione completa</h3>
+<ol>
+  <li>Come Cliente, dalla shell chiedi l'accesso. Sul tablet la postazione mostra <strong>RICHIESTA</strong>: premi <strong>Accetta</strong>.</li>
+  <li>Sul tablet, sulla postazione: <strong>Invia messaggio</strong> con un testo breve. Il messaggio compare sullo schermo della postazione.</li>
+  <li><strong>Termina sessione</strong>, poi <strong>Chiudi conto</strong> (pagato). La postazione passa a PULIZIA e poi a <strong>BLOCCATA</strong>. <strong>È il comportamento giusto</strong> per ora: manca ancora la pulizia completa.</li>
+  <li>Ora attiva la "pulizia parziale" (solo su questa postazione, solo con account di prova). PowerShell 7 come amministratore, incolla tutto il blocco:
+<pre>$f = "$env:ProgramFiles\Underdome\Agent\appsettings.Local.json"
+$j = Get-Content $f -Raw | ConvertFrom-Json -AsHashtable
+$j.Agent.Cleanup = @{ PartialCleanupAcknowledged = $true }
+$j | ConvertTo-Json -Depth 10 | Set-Content $f -Encoding utf8
+Restart-Service Underdome.Agent</pre></li>
+  <li>Ripeti i passi 1–3: questa volta a fine pulizia la postazione torna <strong>PRONTA</strong>.</li>
+</ol>
+
+<h3>Prova 4 – Catalogo, anche con il tablet spento</h3>
+<ol>
+  <li>Nella shell della postazione compaiono <strong>solo</strong> le voci del catalogo assegnate a lei e installate davvero (per prova, assegna anche un gioco che non è installato: non deve comparire).</li>
+  <li>Spegni il tablet (o ferma il servizio: <code>Stop-Service UnderdomeServer</code>) e riavvia la postazione. Accedi come Cliente: catalogo e copertine si vedono lo stesso.</li>
+  <li>Riaccendi il tablet prima di continuare.</li>
+</ol>
+
+<h3>Prova 5 – La shell</h3>
+<ol>
+  <li>Come Cliente, con la shell aperta: la shell è a tutto schermo, senza bordi. Ctrl+Shift+Esc → Gestione attività → Dettagli → tasto destro sulle colonne → Seleziona colonne → <strong>Con privilegi elevati</strong>: per <code>Underdome.Shell.exe</code> deve essere <strong>No</strong>.</li>
+  <li>PowerShell come amministratore. Ripeti <strong>3 volte</strong>, aspettando che la shell ricompaia ogni volta:
+<pre>Stop-Process -Name Underdome.Shell -Force</pre>
+  Atteso: la shell torna entro 3 secondi. Poi leggi i tempi misurati:
+<pre>$f = @{ LogName = 'Application'; ProviderName = 'Underdome.Agent'; Id = 1754 }
+Get-WinEvent -FilterHashtable $f -MaxEvents 3 | Format-List TimeCreated, Message</pre>
+  Annota i tre valori <code>ElapsedMs</code> (devono essere sotto 3000). Controlla anche che non ci siano eventi <strong>1753</strong>:
+<pre>$f = @{ LogName = 'Application'; ProviderName = 'Underdome.Agent'; Id = 1753 }
+Get-WinEvent -FilterHashtable $f -MaxEvents 5 -ErrorAction SilentlyContinue</pre></li>
+  <li>Ora chiudi la shell con lo stesso comando <strong>6 volte in meno di un minuto</strong>: sul tablet compare un avviso dell'agente sulla postazione (la shell si chiude troppo spesso).</li>
+</ol>
+
+<h3>Prova 6 – Collegamento shell–agente protetto</h3>
+<ol>
+  <li>Come <strong>Cliente</strong>, apri PowerShell 7 <strong>normale</strong> (non amministratore) e incolla:
+<pre>$dir = [System.IO.Pipes.PipeDirection]::InOut
+$p = [System.IO.Pipes.NamedPipeClientStream]::new('.', 'Underdome.Shell', $dir)
+$p.Connect(3000); Start-Sleep -Seconds 8; "Ancora collegato: $($p.IsConnected)"</pre>
+  Atteso: viene scollegato (o <code>Ancora collegato: False</code>, o un errore) e sul tablet compare un avviso dell'agente sulla postazione.</li>
+  <li>Esci, accedi come <strong>Prova2</strong> e ripeti lo stesso comando: atteso un errore di <strong>accesso negato</strong>.</li>
+</ol>
+
+<h3>Prova 7 – I quattro giochi con anticheat</h3>
+<p>Ripeti questi passi per <strong>Fortnite (7a)</strong>, <strong>League of Legends (7b)</strong>, <strong>Warzone (7c)</strong> e <strong>Rocket League (7d)</strong>, con una sessione aperta come nella prova 3:</p>
+<ol>
+  <li>Dalla shell premi <strong>Avvia</strong> sul gioco. Si apre il launcher; mentre fai l'accesso o il launcher aggiorna, sul tablet la sessione è aperta ma il tempo <strong>non</strong> parte ("In attesa del primo gioco").</li>
+  <li>Quando il gioco si apre, il tempo parte: annota quanti secondi passano tra la comparsa del gioco e la partenza del tempo sul tablet (atteso 2–4 s).</li>
+  <li>Gioca una <strong>partita completa</strong>. Atteso: nessuna espulsione, nessun errore e nessun avviso dell'anticheat. Se succede, annota il messaggio esatto e l'ora: la prova è fallita.</li>
+  <li>Chiudi il gioco, poi riaprilo <strong>dall'interno del launcher</strong> (senza Avvia nella shell): il tempo parte lo stesso. Con solo Steam o Discord aperti il tempo non parte.</li>
+  <li>Durante una partita, sul tablet: <strong>Chiudi app attiva</strong>. Annota se il gioco si chiude da solo in modo ordinato o viene chiuso di forza, e se l'anticheat dice qualcosa.</li>
+  <li>Salva gli eventi dell'agente (comando del capitolo 6) e annota il nome del processo del gioco che vi compare.</li>
+</ol>
+
+<h3>Prova 8 – Spegnimento e accensione da tablet</h3>
+<ol>
+  <li>Postazione PRONTA: sul tablet <strong>Spegni</strong>. Si spegne entro circa 15 secondi.</li>
+  <li><strong>Accendi (Wake-on-LAN)</strong>: si accende e torna PRONTA entro 3 minuti, passando da IN ACCENSIONE e AVVIO. Annota i tempi.</li>
+  <li><strong>Riavvia</strong>: si riavvia e torna PRONTA.</li>
+  <li>Con una sessione aperta: <strong>Termina sessione e spegni</strong>. Atteso: prima il conto, poi la pulizia, poi lo spegnimento.</li>
+</ol>
+
+<h3>Prova 9 – Quanto pesa il sistema durante una partita</h3>
+<p>Con una partita in corso da almeno 2 minuti, PowerShell come amministratore (Windows in italiano):</p>
+<pre>$cores = [Environment]::ProcessorCount
+foreach ($name in 'Underdome.Agent', 'Underdome.Shell') {
+    $counter = "\Processo($name)\% Tempo processore"
+    $samples = (Get-Counter $counter -SampleInterval 5 -MaxSamples 12).CounterSamples
+    $cpu = ($samples | Measure-Object CookedValue -Average).Average / $cores
+    $mb = (Get-Process -Name $name).WorkingSet64 / 1MB
+    '{0}: CPU media {1:N2}% - memoria {2:N0} MB' -f $name, $cpu, $mb
+}
+Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum |
+    ForEach-Object { 'WebView2: {0:N0} MB' -f ($_.Sum / 1MB) }</pre>
+<p class="small">Se Windows è in inglese, sostituisci <code>\Processo($name)\% Tempo processore</code> con <code>\Process($name)\% Processor Time</code>. Il comando dura un minuto.</p>
+<p>Atteso: agente e shell sotto l'1% di CPU in media e sotto 300 MB insieme. Annota i tre valori e il gioco.</p>
+
+<h3>Prova 10 – Prove di fuga</h3>
+<p>Tasto Windows, Alt+Tab, Ctrl+Shift+Esc e simili <strong>funzionano ancora</strong>: il blocco arriva nella fase successiva. Nella scheda scrivi "rimandata".</p>
+
+<h3>Prove in più sul tablet (facoltative ma utili)</h3>
+<ul>
+  <li><strong>Riavvio del tablet senza accesso</strong>: riavvia il tablet e non accedere; dalla postazione apri Edge su <code>https://&lt;IP-TABLET&gt;:5443/health</code> (dal tuo utente amministratore): risponde. La postazione resta in linea.</li>
+  <li><strong>PIN sbagliato</strong>: sul pannello sbaglia il PIN 5 volte: compare "Operatore temporaneamente bloccato. Riprova tra … s". Aspetta e accedi col PIN giusto.</li>
+  <li><strong>Pannello dal telefono</strong>: copia <code>root.cer</code> sul telefono e installalo come "Certificato CA" (Android: Impostazioni → Sicurezza → Crittografia e credenziali → Installa un certificato → Certificato CA; iPhone: apri il file → Impostazioni → Profilo scaricato → Installa, poi Generali → Info → Impostazioni attendibilità certificati → attiva "Underdome LAN Server CA"). Apri <code>https://&lt;IP-TABLET&gt;:5443</code>: nessun avviso di sicurezza.</li>
+</ul>
+
+<!-- ===================== PARTE E ===================== -->
+<h2>6. Se qualcosa non va: raccogli i log</h2>
+<p>Sulla postazione, PowerShell come amministratore. Crea il file <code>underdome-log.csv</code> sul desktop:</p>
+<pre>$f = @{ LogName = 'Application'; ProviderName = 'Underdome.Agent', 'Underdome.Shell' }
+Get-WinEvent -FilterHashtable $f -MaxEvents 200 |
+    Select-Object TimeCreated, ProviderName, Id, LevelDisplayName, Message |
+    Export-Csv "$env:USERPROFILE\Desktop\underdome-log.csv" -NoTypeInformation -Encoding utf8</pre>
+<p>Sul tablet, lo stesso per il server:</p>
+<pre>$f = @{ LogName = 'Application'; ProviderName = 'UnderdomeServer' }
+Get-WinEvent -FilterHashtable $f -MaxEvents 200 |
+    Select-Object TimeCreated, Id, LevelDisplayName, Message |
+    Export-Csv "$env:USERPROFILE\Desktop\underdome-server-log.csv" -NoTypeInformation -Encoding utf8</pre>
+<p>Nei log non ci sono password, PIN o codici: puoi mandarli allo sviluppatore insieme alla scheda compilata e alle foto di eventuali messaggi di errore.</p>
+
+<h3>Tornare a com'era prima</h3>
+<p>Sulla postazione, PowerShell 7 come amministratore:</p>
+<pre>cd "$env:USERPROFILE\Desktop\station-scripts"
+./Uninstall-UnderdomeStation.ps1 -RemoveData</pre>
+<p>Sul tablet: <code>Stop-Service UnderdomeServer</code> e <code>Set-Service UnderdomeServer -StartupType Disabled</code> (i dati restano; Pancafè non viene toccato). Riattiva Pancafè sulla postazione se l'avevi disattivato.</p>
+
+<!-- ===================== SCHEDA ===================== -->
+<h2 class="page-break">7. Scheda dei risultati</h2>
+<p class="small">Esito: passata / fallita / non fatta.</p>
+<p>Data: <span class="fill"></span> &nbsp; Versione (scritta sulla chiavetta): <span class="fill"></span></p>
+<p>Postazione n. <span class="fill s"></span> &nbsp; MAC <span class="fill"></span> &nbsp; Windows <span class="fill"></span></p>
+<p>WebView2 <span class="fill s"></span> &nbsp; .NET Desktop Runtime <span class="fill s"></span> &nbsp; Pancafè sulla postazione: chiuso / disattivato / assente</p>
+<table>
+  <tr><th style="width:10mm">#</th><th>Prova</th><th>Esito</th><th>Note e misure</th></tr>
+  <tr><td>A</td><td>Installazione del tablet, pannello aperto</td><td class="res"></td><td class="notes"></td></tr>
+  <tr><td>B</td><td>Installazione e registrazione della postazione</td><td class="res"></td><td class="notes"></td></tr>
+  <tr><td>1</td><td>Avvio senza accesso, ripartenza, accesso negato</td><td class="res"></td><td class="notes"></td></tr>
+  <tr><td>2</td><td>Cavo staccato 2 minuti</td><td class="res"></td><td class="notes">OFFLINE dopo ___ s; in linea dopo ___ s</td></tr>
+  <tr><td>3</td><td>Sessione completa: messaggio, conto; BLOCCATA senza consenso, PRONTA con consenso</td><td class="res"></td><td class="notes"></td></tr>
+  <tr><td>4</td><td>Catalogo giusto, anche col tablet spento</td><td class="res"></td><td class="notes"></td></tr>
+  <tr><td>5</td><td>Shell: tutto schermo, non elevata, torna entro 3 s, avviso dopo 6 chiusure</td><td class="res"></td><td class="notes">ElapsedMs: ____ / ____ / ____<br>eventi 1753: no / sì</td></tr>
+  <tr><td>6</td><td>Collegamento protetto: estraneo scollegato, Prova2 negato</td><td class="res"></td><td class="notes"></td></tr>
+  <tr><td>7a</td><td>Fortnite (EAC)</td><td class="res"></td><td class="notes">ritardo ___ s; processo ________;<br>chiusura: ordinata / forzata; anticheat: ____</td></tr>
+  <tr><td>7b</td><td>League of Legends (Vanguard)</td><td class="res"></td><td class="notes">ritardo ___ s; processo ________;<br>chiusura: ordinata / forzata; anticheat: ____</td></tr>
+  <tr><td>7c</td><td>Warzone (Ricochet)</td><td class="res"></td><td class="notes">ritardo ___ s; processo ________;<br>chiusura: ordinata / forzata; anticheat: ____</td></tr>
+  <tr><td>7d</td><td>Rocket League</td><td class="res"></td><td class="notes">ritardo ___ s; processo ________;<br>chiusura: ordinata / forzata; anticheat: ____</td></tr>
+  <tr><td>8</td><td>Spegni, Accendi, Riavvia, Termina e spegni</td><td class="res"></td><td class="notes">spenta in ___ s; PRONTA dopo ___ min</td></tr>
+  <tr><td>9</td><td>CPU e memoria durante una partita</td><td class="res"></td><td class="notes">Agente ___% ___ MB; Shell ___% ___ MB; WebView2 ___ MB; gioco ______</td></tr>
+  <tr><td>10</td><td>Prove di fuga</td><td class="res">rimandata</td><td class="notes">Fase successiva</td></tr>
+  <tr><td>+</td><td>Prove in più sul tablet (riavvio, PIN, telefono)</td><td class="res"></td><td class="notes"></td></tr>
+</table>
+<p><strong>Esito complessivo</strong> (passato solo se le prove da 1 a 9 sono tutte passate): <span class="fill"></span></p>
+<p>Problemi e osservazioni: scrivili sul retro di questo foglio.</p>
+
+</body>
+</html>

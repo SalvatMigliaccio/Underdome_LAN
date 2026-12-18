@@ -174,8 +174,11 @@ public sealed class CatalogValidationTests
     [InlineData(@"D:\Games\", HttpStatusCode.Created)]
     [InlineData(@"D:\Games\Valorant\VALORANT.exe", HttpStatusCode.Created)]
     [InlineData(@"VALORANT-Win64-Shipping.exe", HttpStatusCode.Created)]
+    [InlineData(@"D:\", HttpStatusCode.Created)] // qa: D-34, radice di unita' ammessa (cartella dei giochi scelta da Max)
+    [InlineData(@"D:", HttpStatusCode.BadRequest)] // qa: senza barra finale non e' una cartella
     [Trait("Req", "AG-09")]
     [Trait("Req", "PN-10")]
+    [Trait("Req", "D-34")]
     public async Task CreateCatalogItem_ValidatesMatcherForms(string matcher, HttpStatusCode expected)
     {
         var time = new ManualTimeProvider(TestData.T0);

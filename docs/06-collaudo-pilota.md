@@ -20,7 +20,7 @@ PC pilota: postazione n. ___, MAC ___, Windows ___ (build ___), WebView2 Runtime
 | 2 | | | Registrazione, collegamento, cavo staccato 2 min (036, 037; AG-02, TR-04, WL-01) | | |
 | 3 | | | Richiesta, accettazione, fine sessione, conto, pulizia con e senza consenso (038; AG-03..05) | | |
 | 4 | | | Catalogo e installati, catalogo senza tablet (039; FE-09, FE-10) | | |
-| 5 | | | Shell: schermo intero, non elevata, riavvio ≤ 3 s (3 misure), ciclo di crash (040, 042; AG-06, AG-08, SC-01) | | Misure: ___ ms, ___ ms, ___ ms |
+| 5 | | | Shell: schermo intero, non elevata, riavvio ≤ 3 s (3 misure), ciclo di crash (040, 042; AG-06, AG-08, SC-01) | | Misure (`ElapsedMs` dell'evento 1754): ___ ms, ___ ms, ___ ms; eventi 1753 `ShellStartFailed`: nessuno / codice Win32 ___ |
 | 6 | | | Pipe: client estraneo rifiutato, secondo utente negato (041; SC-01) | | |
 | 7a | | | Fortnite (EAC): avvio, tempo solo al gioco, partita completa senza anticheat, chiusura (044, 045; NF-01, TR-03, AG-07, AG-09..11) | | Ritardo tempo: ___ s; processo: ___; percorso: ___; QueryFullProcessImageName: riuscito/negato; PROCESS_TERMINATE: concesso/negato; chiusura con WM_CLOSE/terminazione |
 | 7b | | | League of Legends (Vanguard): come 7a | | come 7a |
