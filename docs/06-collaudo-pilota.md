@@ -8,7 +8,7 @@ Regole:
 - **Note**: misure (tempi, CPU, memoria), messaggi esatti, nomi e percorsi dei processi; per un esito `fallito`, l'ID del requisito e il riferimento al problema aperto.
 - Il collaudo è `passato` solo con tutte le voci verdi. Altrimenti non si estende a 3 postazioni.
 
-## M4 – agente e shell (piani 036–047)
+## M4 – agente e shell (piani 036–053)
 
 Procedura: `docs/guides/pilot-m4-agent-shell.md`, paragrafo 12.
 
@@ -29,5 +29,11 @@ PC pilota: postazione n. ___, MAC ___, Windows ___ (build ___), WebView2 Runtime
 | 8 | | | Spegni, Wake-on-LAN, Riavvia, Termina sessione e spegni (045; WL-05, WL-03, D-20) | | Tempo di spegnimento: ___ s; Online dopo WoL: ___ min |
 | 9 | | | CPU e memoria di agente e shell durante una partita, prima misura (NF-03) | | Agente: ___% / ___ MB; shell: ___% / ___ MB; WebView2: ___ MB; gioco: ___ |
 | 10 | | | Prove di fuga (Win, Ctrl+Alt+Canc, AppLocker) | rimandato | Rimandate a M6 (AG-13, SC-03, SC-04) |
+| 11 | | | Radice dei dati creata dallo script (053; SC-01, SC-07): prima dell'installazione rimuovere `C:\ProgramData\Underdome` di prove vecchie; dopo l'installazione e **prima** dell'avvio del servizio `icacls "%ProgramData%\Underdome"` = solo `SYSTEM` e `Administrators` `(OI)(CI)(F)` e `Cliente:(RX)`, nessuna `(I)`; proprietario (`(Get-Acl C:\ProgramData\Underdome).Owner`) `BUILTIN\Administrators` o `NT AUTHORITY\SYSTEM`; dopo il primo avvio dell'agente `icacls` identico (l'agente non la riapplica) | | Proprietario: ___; `icacls` prima/dopo l'avvio uguali: sì/no |
+| 12 | | | Cartelle dell'agente (052; SC-01, SC-07, FE-11): `icacls` di `…\Agent`, `…\Cache`, `…\Cache\media` come nel piano 052 §5.1, nessuna `(I)` da `ProgramData`; come `Cliente` `echo x > C:\ProgramData\Underdome\x.txt` e `mkdir C:\ProgramData\Underdome\Cache\media2` negati; la shell mostra le copertine | | |
+| 13 | | | Rifiuto dei collegamenti (052, 053; SC-01): a servizio fermo, junction al posto di `Cache\media` → avviso `unsafe-cache-directory` sul pannello, nessuna copertina, `icacls` della cartella di prova invariato; junction al posto della radice → `Install-UnderdomeStation.ps1 -WhatIf` si ferma con "è un collegamento". Ripristinare | | |
+| 14 | | | Ambiente del cliente (051; SC-01, SC-12, Q87): da `Cliente` `setx` di `DOTNET_STARTUP_HOOKS`, `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, `DOTNET_ENVIRONMENT=Development`, `ProgramFiles`, `COR_ENABLE_PROFILING`; nuovo accesso: shell normale, `netstat -ano \| findstr 9222` vuoto, ambiente di `Underdome.Shell.exe` e di un gioco (Process Explorer da amministratore) senza quelle variabili e con `ProgramFiles=C:\Program Files`; Steam, Epic, Riot, Battle.net partono; file trascinato sulla shell non si apre; poi `reg delete HKCU\Environment /v <nome> /f` | | Launcher rotti dal filtro di `Path`: ___ |
+| 15 | | | "Riprova pulizia" con esito perso (050, 052; SC-10, CV-02, D-22): postazione `Bloccata` senza consenso alla pulizia parziale, poi consenso, cavo staccato, "Riprova pulizia" dal pannello, cavo ricollegato dopo più di 30 s → la postazione torna `Pronta` sul pannello senza altri comandi (registro: `RetryCleanupReconciled`); ripetere senza consenso → resta `Bloccata` | | |
+| 16 | | | Registro del 429 (050; NF-06, PN-14): dal pannello oltre `Catalog:RemoteFetch:RateLimit:PermitLimit` importazioni da indirizzo in una finestra → messaggio "troppi scaricamenti" e **una sola** voce `MediaFetchFailed` (`rate-limited`) nel registro per quella finestra, senza indirizzo | | |
 
 **Esito complessivo M4**: ___ (data ___). Problemi aperti: ___.

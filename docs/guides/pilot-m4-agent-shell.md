@@ -37,13 +37,20 @@ Se PowerShell blocca gli script copiati ("non è firmato digitalmente"), sblocca
 
 ## 4. Installazione
 
-PowerShell 7 **come amministratore**, nella cartella `station-scripts`:
+PowerShell 7 **come amministratore**, nella cartella `station-scripts`.
+
+**Prima della prima installazione (piano 053):** se `C:\ProgramData\Underdome` esiste già da prove precedenti, rimuovila (sul pilota non ci sono ancora dati da conservare; la registrazione con `enroll` del paragrafo 5 va comunque rifatta). Una radice lasciata da prove vecchie può contenere file del cliente o essere un collegamento: lo script si fermerebbe con un messaggio.
+
+```powershell
+Get-Service Underdome.Agent -ErrorAction SilentlyContinue | Stop-Service   # se esiste da prove precedenti
+Remove-Item -LiteralPath "$env:ProgramData\Underdome" -Recurse -Force      # solo se esiste
+```
 
 ```powershell
 ./Install-UnderdomeStation.ps1 -PackagePath <cartella>\station -ClientUserName Cliente -WhatIf
 ```
 
-Controlla l'elenco "What if": verifiche, arresto del servizio (solo se esiste), copia in `%ProgramFiles%\Underdome`, ACL, `Agent\appsettings.Local.json`, servizio, ripristino, sorgenti del registro eventi. Poi:
+Controlla l'elenco "What if": verifiche, arresto del servizio (solo se esiste), copia in `%ProgramFiles%\Underdome`, ACL, `Agent\appsettings.Local.json`, radice dei dati `%ProgramData%\Underdome`, servizio, ripristino, sorgenti del registro eventi. Poi:
 
 ```powershell
 ./Install-UnderdomeStation.ps1 -PackagePath <cartella>\station -ClientUserName Cliente
@@ -53,14 +60,23 @@ Lo script chiede conferma per ogni passo (rispondi `S`, o `T` per "Sì a tutti")
 
 | Passo | Risultato |
 | --- | --- |
-| Verifiche | amministratore; pacchetto completo; `Cliente` esiste e **non** è in Administrators (confronto per SID); WebView2 presente (altrimenti avviso); cartella d'installazione nuova, vuota o già nostra (marcatore `.underdome-station`) |
+| Verifiche | amministratore; pacchetto completo; `Cliente` esiste e **non** è in Administrators (confronto per SID); WebView2 presente (altrimenti avviso); cartella d'installazione nuova, vuota o già nostra (marcatore `.underdome-station`); `-DataRoot` uguale alla cartella padre di `Agent:DataDirectory` del pacchetto; `%ProgramData%\Underdome` e, se esistono, `Agent`, `Cache`, `Cache\media`: né collegamenti (junction o simbolici) né create da un utente diverso da SYSTEM o Administrators, altrimenti lo script si ferma **prima di qualunque modifica** con un messaggio che chiede di controllarle e rimuoverle a mano |
 | Copia | `%ProgramFiles%\Underdome\Agent`, `\Shell`, `\ClientUi` sostituiti per intero; un `appsettings.Local.json` già installato resta |
 | ACL | `SYSTEM` e `Administrators` controllo completo, `Users` lettura ed esecuzione, ereditarietà disattivata |
 | Configurazione | `Agent\appsettings.Local.json` (solo se manca) con `Agent:ClientUserName` e `Agent:Shell:ExecutablePath`; nessun segreto, nessun consenso alla pulizia parziale |
+| Radice dei dati | `%ProgramData%\Underdome` creata **già protetta** (nessun istante con l'ACL ereditata da `ProgramData`), oppure ACL riallineata se diversa: `SYSTEM` e `Administrators` controllo completo ereditato, `Cliente` solo lettura ed esecuzione sulla sola cartella, ereditarietà disattivata (piano 053). `Agent`, `Cache` e `Cache\media` le crea l'agente al primo avvio (piano 052) |
 | Servizio | `Underdome.Agent` (nome da `Agent:ServiceName`), `LocalSystem`, avvio automatico; ripristino: riavvio dopo 1 s, 1 s, 5 s (azzeramento dopo 24 h), anche quando l'agente esce con codice diverso da 0 (`failureflag`) |
 | Registro eventi | sorgenti `Underdome.Agent` e `Underdome.Shell` nel registro Application |
 
-Il servizio **non** parte: prima va registrata la postazione. Parametri facoltativi: `-InstallRoot` (altra cartella; i percorsi nell'`appsettings.json` della shell vengono allineati), `-ServiceName`, `-Start`.
+Il servizio **non** parte: prima va registrata la postazione. Parametri facoltativi: `-InstallRoot` (altra cartella; i percorsi nell'`appsettings.json` della shell vengono allineati), `-DataRoot` (radice dei dati, predefinita `%ProgramData%\Underdome`: deve coincidere con la cartella padre di `Agent:DataDirectory`), `-ServiceName`, `-Start`.
+
+Subito dopo l'installazione, **prima** di `enroll` e dell'avvio del servizio, controlla la radice dei dati:
+
+```powershell
+icacls "$env:ProgramData\Underdome"
+```
+
+Attese solo tre voci, nessuna con `(I)` (ereditata): `NT AUTHORITY\SYSTEM:(OI)(CI)(F)`, `BUILTIN\Administrators:(OI)(CI)(F)`, `<PC>\Cliente:(RX)` (nomi in italiano se Windows è in italiano). Nessuna voce per `Users`, `Authenticated Users`, `Everyone`, `INTERACTIVE` o `CREATOR OWNER`. Come `Cliente`, creare un file o una cartella in `C:\ProgramData\Underdome` fallisce con "Accesso negato" (SC-01, SC-07).
 
 ## 5. Registrazione della postazione (`enroll`, una volta)
 
@@ -115,6 +131,10 @@ Annota esito, data e versione in `docs/06-collaudo-pilota.md`.
 3. [ ] `Stop-Process -Name Underdome.Agent -Force` da amministratore: il servizio riparte da solo entro pochi secondi (AG-01).
 4. [ ] `icacls "$env:ProgramFiles\Underdome"`: `Users` solo lettura ed esecuzione; come `Cliente`, creare un file in `%ProgramFiles%\Underdome\Agent` fallisce con "Accesso negato" (SC-01).
 5. [ ] `Uninstall-UnderdomeStation.ps1` e reinstallazione (paragrafi 4 e 7, senza nuovo `enroll`): la postazione torna `Online` con lo stesso numero, senza nuova registrazione (dati conservati, NF-08).
+6. [ ] Piano 053: dopo l'installazione e prima dell'avvio del servizio, `icacls "$env:ProgramData\Underdome"` mostra solo le tre voci del paragrafo 4, senza `(I)`; come `Cliente` non si crea nulla nella radice. Poi avvio del servizio e verifica delle sottocartelle `Agent`, `Cache`, `Cache\media` (collaudo del piano 052, passo 2). Una reinstallazione non cambia l'ACL della radice (già quella attesa).
+7. [ ] Piano 053, rifiuto (solo con l'utente, a servizio fermo): rinominare `C:\ProgramData\Underdome` in `Underdome.prova`, creare una junction (`New-Item -ItemType Junction -Path C:\ProgramData\Underdome -Target C:\ProgramData\Underdome.prova`) e rilanciare `Install-UnderdomeStation.ps1 -WhatIf`: lo script si ferma con "è un collegamento", senza modifiche (`icacls` di `Underdome.prova` uguale prima e dopo). Ripristinare (`[System.IO.Directory]::Delete('C:\ProgramData\Underdome')` toglie solo la junction, poi rinominare `Underdome.prova` in `Underdome`).
+
+Vedi anche i collaudi dei piani 051 (ambiente della shell) e 052 (cartelle in `ProgramData`) nei rispettivi piani in `docs/plans/`.
 
 Poi il collaudo completo di M4 del paragrafo 12 (piani 036–047).
 
@@ -146,6 +166,7 @@ Avvia il server (se non risponde già), compila `client-ui`, compila agente e sh
 
 - `Get-LocalGroupMember` in PowerShell 7: con membri orfani o account Microsoft Entra nel gruppo Administrators può fallire; in quel caso lo script si ferma e chiede di controllare a mano.
 - ACL: `icacls` dopo l'installazione mostra solo le tre voci, propagate a tutti i file.
+- Radice dei dati (piano 053): `icacls "$env:ProgramData\Underdome"` subito dopo l'installazione mostra solo SYSTEM e Administrators `(OI)(CI)(F)` e `Cliente:(RX)`, nessuna `(I)`; dopo il primo avvio dell'agente l'ACL della radice resta uguale (l'agente non la riapplica, segno che le due definizioni coincidono). Se cambia, annotare l'output di `icacls` prima e dopo.
 - Riavvio con `failureflag`: un'uscita con codice diverso da 0 (per esempio configurazione non valida, codice 3) fa ripartire il servizio ogni 5 s finché non si corregge; per fermarlo `Stop-Service Underdome.Agent`.
 
 ## 12. Collaudo M4 sul PC pilota (piano 047)

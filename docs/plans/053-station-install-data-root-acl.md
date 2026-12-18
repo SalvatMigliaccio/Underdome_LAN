@@ -94,4 +94,27 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 11. Stato
 
-`approvato` (2026-12-18). Risposte dell'utente: Q90 = A (tutte le opzioni consigliate, approvate in blocco).
+`implementato` (2026-12-18). Risposte dell'utente: Q90 = A (tutte le opzioni consigliate, approvate in blocco).
+
+### Note di implementazione (`lockdown-engineer`, 2026-12-18)
+
+Dove sono i criteri di accettazione:
+
+| Criterio | Implementazione | Test (`scripts/station/tests/Install-UnderdomeStation.Tests.ps1`) |
+| --- | --- | --- |
+| 1 | `Initialize-StationDataRoot` crea o riapplica solo dietro `ShouldProcess`; le verifiche sono in sola lettura | `SC-01 data root: installazione con -DataRoot in TestDrive` → "criterio 1" |
+| 2 | `New-StationDataRootSecurity` (ACL di 5.2), `New-StationProtectedDirectory` (`FileSystemAclExtensions.Create(DirectoryInfo, DirectorySecurity)`), passo 6 dello script tra la configurazione locale (dopo copia e ACL dei programmi) e il servizio | `SC-01 / SC-07 data root: ACL attesa…` (voci, SDDL uguale all'equivalente `icacls` dell'agente, confronto) e "criterio 2" (creazione con l'oggetto di sicurezza, ordine copia → radice → servizio, nessun `Set-Acl`) |
+| 3 | `Get-StationPathAttribute` (attributi senza seguire i collegamenti, come l'agente), `Get-StationDirectoryProblem`, `Assert-StationDataTree` nelle verifiche iniziali; `Initialize-StationDataRoot` ricontrolla prima di agire | "criterio 3" (teoria: radice collegamento, radice del cliente, radice file, `Agent` collegamento, `Cache\media` collegamento, `Cache` del cliente) e ricontrollo in `Initialize-StationDataRoot`; `Get-StationPathAttribute` provato su una junction vera in `TestDrive`, anche con destinazione sparita |
+| 4 | `Test-StationDirectoryAcl` (stesso confronto di `MatchesExpected` dell'agente: protezione, nessuna voce ereditata, voci raggruppate per SID, tipo, ereditarietà e propagazione con i diritti uniti) → `Set-Acl` solo se diversa | "criterio 4" (proprietario SYSTEM o Administrators con ACL attesa: nessun `Set-Acl`; `Users` in più: un `Set-Acl` con l'ACL attesa) |
+| 5 | `Assert-SafeDataRoot` (con `Test-IsSystemFolder`, estratta da `Assert-SafeInstallRoot` senza cambiarne il comportamento) e `Get-PackageAgentDirectory`, nelle verifiche prima di ogni modifica | `NF-09 -DataRoot non valido` (relativo, radice di unità, `ProgramData`, diverso dal padre di `Agent:DataDirectory`, pacchetto senza `Agent:DataDirectory`) |
+| 6 | PSScriptAnalyzer con `scripts/PSScriptAnalyzerSettings.psd1` su `scripts/station`, `scripts/tests`, `scripts/lockdown`: 0 risultati | `Invoke-Pester scripts/station scripts/tests`: 222 superati, 0 falliti; test del piano 046 invariati salvo il Mock della radice dei dati in `Initialize-InstallMock` |
+
+Costanti (SID con controllo completo, proprietari ammessi, nome `media`) in `UnderdomeStation.psd1` → `DataRoot`. Guida `docs/guides/pilot-m4-agent-shell.md` aggiornata (paragrafi 4, 8, 11) e voci in `.skill/pilot-pc-checklist/SKILL.md`.
+
+Scostamenti e aggiunte rispetto al piano:
+
+- **Verifica anche delle sottocartelle esistenti** `Agent` (da `Agent:DataDirectory`), `Cache` (da `Agent:CacheDirectory`) e `Cache\media`, solo lettura e dall'alto verso il basso, senza mai scendere oltre un collegamento: un collegamento, un file o un proprietario diverso da SYSTEM/Administrators ferma lo script prima di ogni modifica (richiesta della sessione principale, coerente con l'agente del 052, che su radice e `Agent` esce con codice 3 e su `Cache`/`media` dà un avviso). Le sottocartelle non si creano né si correggono (fuori ambito, 9).
+- **Le verifiche avvengono nel passo 1**, prima della copia dei programmi, invece che solo nel passo nuovo: una radice manomessa non lascia un'installazione a metà. `Initialize-StationDataRoot` le ripete subito prima di creare o riapplicare.
+- **Attributi letti con `FileInfo.Attributes`** in `Get-StationPathAttribute` invece di `Get-Item -Force`, come l'agente: legge anche una junction con destinazione assente; i test simulano questa funzione invece di `Get-Item`.
+- `Agent:DataDirectory` mancante nel pacchetto è un errore (prima di ogni modifica).
+- Non coperto: un `Agent:DataDirectory` diverso in un `appsettings.Local.json` già installato (lo script confronta solo con il pacchetto); eventuali file lasciati dal cliente dentro una radice di proprietà di SYSTEM restano (la guida chiede di rimuovere la radice prima della prima installazione, rischio già in 8).

@@ -10,16 +10,16 @@ Non toccano utenti, shell di Windows, accesso automatico, criteri o AppLocker: q
 
 | File | Cosa fa |
 | --- | --- |
-| `Install-UnderdomeStation.ps1` | Verifiche (amministratore, pacchetto, utente cliente esistente e non amministratore, WebView2), arresto del servizio, copia in `-InstallRoot`, ACL, `Agent\appsettings.Local.json` (solo se assente), servizio automatico con riavvio dopo errore, sorgenti del registro eventi, avvio con `-Start` |
+| `Install-UnderdomeStation.ps1` | Verifiche (amministratore, pacchetto, utente cliente esistente e non amministratore, WebView2), arresto del servizio, copia in `-InstallRoot`, ACL, `Agent\appsettings.Local.json` (solo se assente), radice dei dati `-DataRoot` (`%ProgramData%\Underdome`) creata già protetta o riallineata, con la stessa ACL che si aspetta l'agente; si ferma prima di ogni modifica se la radice o `Agent`, `Cache`, `Cache\media` sono collegamenti o di un altro proprietario (piano 053), servizio automatico con riavvio dopo errore, sorgenti del registro eventi, avvio con `-Start` |
 | `Uninstall-UnderdomeStation.ps1` | Arresto e rimozione del servizio, rimozione di `-InstallRoot` e delle sorgenti del registro eventi; con `-RemoveData` anche `%ProgramData%\Underdome` |
-| `UnderdomeStation.psd1` | Nomi delle cartelle e degli eseguibili, testi del servizio, azioni di ripristino, sorgenti del registro eventi, chiavi del WebView2 Runtime (NF-09, NF-10) |
+| `UnderdomeStation.psd1` | Nomi delle cartelle e degli eseguibili, SID dell'ACL della radice dei dati, testi del servizio, azioni di ripristino, sorgenti del registro eventi, chiavi del WebView2 Runtime (NF-09, NF-10) |
 | `tests/` | Test Pester: tutto simulato con Mock, file solo in `TestDrive` |
 
 Il pacchetto lo produce `scripts/publish-station.ps1` sul PC di sviluppo, in `artifacts/station/` (`Agent\`, `Shell\`, `ClientUi\`).
 
 ## Ordine di esecuzione (sul PC pilota)
 
-1. `Install-UnderdomeStation.ps1 -PackagePath <pacchetto> -ClientUserName <utente> -WhatIf`, poi senza `-WhatIf`.
+1. `Install-UnderdomeStation.ps1 -PackagePath <pacchetto> -ClientUserName <utente> -WhatIf`, poi senza `-WhatIf`. Alla prima installazione rimuovere prima una `%ProgramData%\Underdome` rimasta da prove precedenti (guida, paragrafo 4).
 2. `Underdome.Agent.exe enroll --server … --ca-file … --ca-sha256 …` da prompt elevato: il codice monouso si digita quando richiesto (mai sulla riga di comando).
 3. `Start-Service Underdome.Agent` (o reinstallazione con `-Start`).
 
@@ -35,4 +35,4 @@ Dalla radice del repository, insieme agli altri con `./scripts/test.ps1`, oppure
 Invoke-Pester scripts/station -Output Detailed
 ```
 
-I test caricano le funzioni degli script dall'AST e li eseguono solo con Mock di `New-Service`, `Set-Service`, `Stop-Service`, `Start-Service`, `Remove-Service`, `sc.exe`, `Set-Acl`, utenti, gruppi e registro eventi; le copie di file avvengono solo in `TestDrive`.
+I test caricano le funzioni degli script dall'AST e li eseguono solo con Mock di `New-Service`, `Set-Service`, `Stop-Service`, `Start-Service`, `Remove-Service`, `sc.exe`, `Set-Acl`, `Get-Acl`, creazione della cartella protetta, utenti, gruppi e registro eventi; le copie di file avvengono solo in `TestDrive` e nessun test legge o scrive il vero `%ProgramData%`.
