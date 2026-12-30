@@ -82,4 +82,22 @@ public sealed class LogoffClientSessionStepTests
         Assert.Equal(CleanupStepResult.Failure("profile-delete-failed"), result);
         Assert.Empty(kit.Wts.Logoffs);
     }
+
+    // Req: SC-07 - piano 077, criterio 4 (Q130 = A): account rifiutato = nessun logout, client-account-rejected.
+    [Theory]
+    [Trait("Req", "SC-07")]
+    [InlineData(Underdome.Agent.Identity.ClientGroupCheck.Administrator)]
+    [InlineData(Underdome.Agent.Identity.ClientGroupCheck.NotInRequiredGroup)]
+    public async Task Run_ClientAccountRejected_NoLogoff(Underdome.Agent.Identity.ClientGroupCheck check)
+    {
+        using var kit = new CleanupStepKit();
+        kit.Wts.Add(1, "Cliente", WtsSessionState.Active);
+        kit.Groups.Result = (_, _) => check;
+
+        var result = await kit.Logoff().RunAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(CleanupStepResult.Failure("client-account-rejected"), result);
+        Assert.Empty(kit.Wts.Logoffs);
+        Assert.Equal([1], kit.Wts.Ids);
+    }
 }

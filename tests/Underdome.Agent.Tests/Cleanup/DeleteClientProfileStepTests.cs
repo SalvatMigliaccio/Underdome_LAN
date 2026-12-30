@@ -200,4 +200,25 @@ public sealed class DeleteClientProfileStepTests
             Assert.True(Directory.Exists(profile));
         }
     }
+
+    // Req: SC-07 - piano 077, criterio 4: guardia che rifiuta l'account (amministratore) = nessuna eliminazione, client-account-rejected.
+    [Fact]
+    [Trait("Req", "SC-07")]
+    public async Task Run_ClientAccountRejected_NoDeleteNoProfileTouched()
+    {
+        var (kit, profile) = Arrange();
+        using (kit)
+        {
+            kit.Groups.Result = (_, _) => Underdome.Agent.Identity.ClientGroupCheck.Administrator;
+
+            var result = await kit.Delete().RunAsync(TestContext.Current.CancellationToken);
+
+            Assert.Equal(CleanupStepResult.Failure("client-account-rejected"), result);
+            Assert.Empty(kit.ProfileApi.Calls);
+            Assert.Equal(0, kit.Locator.Calls);
+            Assert.Equal(0, kit.ProfileList.Calls);
+            Assert.True(Directory.Exists(profile));
+            Assert.Null(kit.RunState.ProfileDeletionStartedUtc);
+        }
+    }
 }

@@ -2145,7 +2145,8 @@ function Get-UdlLockdownReport {
 # --- AppLocker per il cliente (piano 073) ------------------------------------------------------------------------------
 # Dati in UnderdomeAppLocker.psd1 (NF-09). AppLocker è un controllo di Windows: nessun hook, driver o iniezione (AG-11).
 # Le uniche funzioni che toccano il sistema sono i wrapper Get-/Set-UdlLocalAppLockerPolicy, Invoke-UdlScExe,
-# Write-UdlLockdownFile e Get-UdlAppLockerEvent (sola lettura): nei test sono tutte simulate.
+# Write-UdlLockdownFile, Get-UdlAppLockerEvent e Get-UdlAppLockerFileInformation (sola lettura), oltre ai cmdlet dei
+# gruppi locali del piano 079 (Invoke-UdlMaintainerGroupStep): nei test sono tutte simulate.
 
 $script:UdlAppLockerSettingsCache = $null
 $script:UdlAppLockerCollections = @('Appx', 'Dll', 'Exe', 'Msi', 'Script')

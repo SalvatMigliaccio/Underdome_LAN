@@ -1,4 +1,5 @@
 // Test piano 075 criteri 1 e 2: lettura del codice da detailsJson e testi dei motivi dalle risorse (PN-05, NF-10, SC-10).
+// Piano 081 criteri 1 e 5: codice dell'ultimo CleanupFailed (anche riconosciuto) e due codici nuovi della revisione M6.
 
 import { describe, expect, it as test } from 'vitest';
 import { AlertType } from '../../api/types';
@@ -8,6 +9,7 @@ import {
   describeAlertCode,
   getAlertCode,
   getAlertReason,
+  getLatestCleanupFailedCode,
   getLatestCleanupFailedReason,
 } from './alertDetails';
 
@@ -50,6 +52,15 @@ const EXPECTED_REASONS: readonly (readonly [string, string])[] = [
   ['pipe-client-rejected', "Rifiutato un programma che cercava di parlare con l'agente"],
   ['profile-unavailable', 'Profilo del cliente non valido: shell e giochi non avviabili'],
   ['unsafe-cache-directory', 'Cartella delle immagini non sicura: copertine disattivate'],
+  // Piano 081 par. 5.4 (revisione M6, I-2 e I-1).
+  [
+    'client-account-rejected',
+    'Utente cliente non valido (amministratore o fuori dal gruppo dei clienti): pulizia non eseguita',
+  ],
+  [
+    'shell-default-dacl-unrestricted',
+    'Protezione dei thread della shell disattivata in configurazione',
+  ],
 ];
 
 describe('getAlertCode (piano 075 criterio 1, PN-05)', () => {
@@ -176,5 +187,70 @@ describe('getLatestCleanupFailedReason (piano 075 par. 5.3, SC-10)', () => {
 
   test('nessun avviso aperto -> null', () => {
     expect(getLatestCleanupFailedReason([], 'st-9')).toBeNull();
+  });
+});
+
+describe('getLatestCleanupFailedCode (piano 081 criterio 1, PN-05)', () => {
+  const oldRedirectedOpen = makeAlert({
+    id: 'al-old-redirected',
+    createdAt: '2026-12-30T10:00:00Z',
+    detailsJson: '{"errorCode":"profile-redirected"}',
+  });
+  const newRemnantsAcknowledged = makeAlert({
+    id: 'al-new-remnants',
+    createdAt: '2026-12-30T10:05:00Z',
+    acknowledgedBy: 'gestore',
+    acknowledgedAt: '2026-12-30T10:06:00Z',
+    detailsJson: '{"errorCode":"profile-remnants"}',
+  });
+  const newRedirectedAcknowledged = makeAlert({
+    id: 'al-new-redirected',
+    createdAt: '2026-12-30T10:05:00Z',
+    acknowledgedBy: 'gestore',
+    acknowledgedAt: '2026-12-30T10:06:00Z',
+    detailsJson: '{"errorCode":"profile-redirected"}',
+  });
+
+  test('il più recente vince anche se riconosciuto, indipendentemente dall\u2019ordine', () => {
+    expect(getLatestCleanupFailedCode([oldRedirectedOpen, newRemnantsAcknowledged], 'st-9')).toBe(
+      'profile-remnants',
+    );
+    expect(getLatestCleanupFailedCode([newRemnantsAcknowledged, oldRedirectedOpen], 'st-9')).toBe(
+      'profile-remnants',
+    );
+  });
+
+  test('solo un recente profile-redirected riconosciuto -> profile-redirected', () => {
+    expect(getLatestCleanupFailedCode([newRedirectedAcknowledged], 'st-9')).toBe(
+      'profile-redirected',
+    );
+  });
+
+  test('nessun avviso -> null', () => {
+    expect(getLatestCleanupFailedCode([], 'st-9')).toBeNull();
+  });
+
+  test('avvisi di un\u2019altra postazione o di altro tipo -> null', () => {
+    const otherStation = makeAlert({
+      id: 'al-other',
+      stationId: 'st-3',
+      detailsJson: '{"errorCode":"profile-redirected"}',
+    });
+    const agentError = makeAlert({
+      id: 'al-agent',
+      type: AlertType.AgentError,
+      createdAt: '2026-12-30T11:00:00Z',
+      detailsJson: '{"code":"profile-redirected"}',
+    });
+    expect(getLatestCleanupFailedCode([otherStation, agentError], 'st-9')).toBeNull();
+  });
+
+  test('codice non valido nel più recente -> null', () => {
+    const invalid = makeAlert({
+      id: 'al-invalid',
+      createdAt: '2026-12-30T11:00:00Z',
+      detailsJson: '{"errorCode":"BAD CODE"}',
+    });
+    expect(getLatestCleanupFailedCode([oldRedirectedOpen, invalid], 'st-9')).toBeNull();
   });
 });
