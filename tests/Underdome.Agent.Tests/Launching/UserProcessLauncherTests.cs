@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Win32.SafeHandles;
 using Underdome.Agent.Configuration;
 using Underdome.Agent.Connection;
+using Underdome.Agent.Identity;
 using Underdome.Agent.Launching;
 using Underdome.Agent.Lifecycle;
 using Underdome.Agent.Session;
@@ -16,20 +17,23 @@ using Underdome.Contracts.Agents;
 namespace Underdome.Agent.Tests.Launching;
 
 // Req: SC-01, SC-12, Q70 - piano 051, par. 5.1, criteri 1 e 4; piano 054, par. 5.1, criteri 1, 2 e 4: filtro dell'ambiente
-// (elenco ammesso) solo in Wts, mai in CurrentUser.
+// (elenco ammesso) solo in Wts, mai in CurrentUser; piano 070, par. 5.2, criteri 1, 5 e 6: variabili ricavate dal profilo,
+// nessun avvio senza profilo valido.
 [Collection(ProcessEnvironmentGroup.Name)]
 public sealed class UserProcessLauncherTests
 {
     private static readonly ClientSession Session = new(2, "S-1-5-21-1", "Cliente");
 
-    private static ChildEnvironmentPolicy Policy(FakeLogger<ChildEnvironmentPolicy>? logger = null) => new(
+    private static ChildEnvironmentPolicy Policy(FakeLogger<ChildEnvironmentPolicy>? logger = null, Action<AgentOptions>? configure = null) => new(
         new TrustedEnvironment(new Dictionary<string, string?>
         {
             ["ProgramFiles"] = @"C:\Program Files",
             ["Path"] = @"C:\Windows\system32",
+            ["USERPROFILE"] = @"C:\Windows\system32\config\systemprofile",
         }),
-        AgentUnit.Options(),
-        logger ?? new FakeLogger<ChildEnvironmentPolicy>());
+        AgentUnit.Options(configure),
+        logger ?? new FakeLogger<ChildEnvironmentPolicy>(),
+        "PC04");
 
     private static AlertQueue NewAlerts() => new(new AgentClock(TimeProvider.System), AgentUnit.Options(), NullLogger<AlertQueue>.Instance);
 
@@ -38,9 +42,11 @@ public sealed class UserProcessLauncherTests
         ChildEnvironmentPolicy? policy = null,
         Action<AgentOptions>? configure = null,
         AlertQueue? alerts = null,
-        FakeLogger<WtsUserProcessLauncher>? logger = null) => new(
+        FakeLogger<WtsUserProcessLauncher>? logger = null,
+        FakeProfileLocator? profiles = null) => new(
         TimeProvider.System,
         policy ?? Policy(),
+        profiles ?? new FakeProfileLocator(),
         AgentUnit.Options(configure),
         alerts ?? NewAlerts(),
         logger ?? new FakeLogger<WtsUserProcessLauncher>(),
@@ -76,22 +82,100 @@ public sealed class UserProcessLauncherTests
             new("ProgramFiles", @"C:\Users\Cliente\pf"),
             new("NODE_OPTIONS", "--require C:\\Users\\Cliente\\x.js"),
             new("QT_PLUGIN_PATH", @"C:\Users\Cliente\qt"),
-            new("APPDATA", @"C:\Users\Cliente\AppData\Roaming"),
+            new("APPDATA", @"\\srv\share"),
+            new("SESSIONNAME", @"\\127.0.0.1\s"),
+            new("=C:", @"C:\"),
         ]);
         Assert.Equal(
-            [new("APPDATA", @"C:\Users\Cliente\AppData\Roaming"), new("Path", @"C:\Windows\system32"), new("ProgramFiles", @"C:\Program Files")],
+        [
+            new("APPDATA", @"C:\Users\Cliente\AppData\Roaming"),
+            new("HOMEDRIVE", "C:"),
+            new("HOMEPATH", @"\Users\Cliente"),
+            new("LOCALAPPDATA", @"C:\Users\Cliente\AppData\Local"),
+            new("LOGONSERVER", @"\\PC04"),
+            new("Path", @"C:\Windows\system32"),
+            new("ProgramFiles", @"C:\Program Files"),
+            new("PUBLIC", @"C:\Users\Public"),
+            new("TEMP", @"C:\Users\Cliente\AppData\Local\Temp"),
+            new("TMP", @"C:\Users\Cliente\AppData\Local\Temp"),
+            new("USERDOMAIN", "PC04"),
+            new("USERNAME", "Cliente"),
+            new("USERPROFILE", @"C:\Users\Cliente"),
+        ],
             result);
 
-        // Nel log solo il numero delle variabili scartate, mai nomi ne' valori (piano 054, criterio 4).
+        // Nel log solo i numeri delle variabili scartate, mai nomi ne' valori (piano 054, criterio 4; piano 070, criterio 6).
         var record = Assert.Single(logger.Collector.GetSnapshot(), r => r.Id.Name == "ChildEnvironmentFiltered");
         Assert.Equal(LogLevel.Debug, record.Level);
-        Assert.Contains("5", record.Message, StringComparison.Ordinal);
+        Assert.Equal("8", record.GetStructuredStateValue("DiscardedCount"));
+        Assert.Equal("1", record.GetStructuredStateValue("UnsafeCount"));
         Assert.All(logger.Collector.GetSnapshot(), r =>
         {
             Assert.DoesNotContain("NODE_OPTIONS", r.Message, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(@"Users\Cliente", r.Message, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("QT_PLUGIN_PATH", r.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("APPDATA", r.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("srv", r.Message, StringComparison.OrdinalIgnoreCase);
         });
+    }
+
+    public static TheoryData<string, bool> UnavailableProfiles => new()
+    {
+        { "missing", false },
+        { "missing", true },
+        { "temporary", false },
+        { "temporary", true },
+    };
+
+    // Req: SC-01, SC-07 - piano 070, criterio 5: senza profilo valido (o con un profilo temporaneo) shell e voci non partono.
+    [Theory]
+    [Trait("Req", "SC-01")]
+    [Trait("Req", "SC-07")]
+    [MemberData(nameof(UnavailableProfiles))]
+    public async Task Wts_ProfileUnavailable_NothingStarted(string reason, bool shell)
+    {
+        var starts = 0;
+        var profiles = new FakeProfileLocator
+        {
+            Profile = reason == "missing" ? null : new ClientProfile(@"C:\Users\TEMP", null, IsTemporary: true, DirectoryCreatedUtc: null),
+        };
+        var logger = new FakeLogger<WtsUserProcessLauncher>();
+        var alerts = NewAlerts();
+        var launcher = Launcher(
+            (_, _, _, _, _, _, _) =>
+            {
+                starts++;
+                return new SessionProcessStart(1, null);
+            },
+            configure: o => o.Shell.RestrictProcessAccess = false,
+            alerts: alerts,
+            logger: logger,
+            profiles: profiles);
+
+        var ex = shell
+            ? await Assert.ThrowsAsync<ProfileUnavailableException>(() => launcher.StartShellAsync(Session, @"C:\Program Files\Underdome\Shell\Underdome.Shell.exe", TestContext.Current.CancellationToken))
+            : await Assert.ThrowsAsync<ProfileUnavailableException>(() => launcher.StartAsync(Session, @"C:\Giochi\gioco.exe", null, null, TestContext.Current.CancellationToken));
+
+        Assert.IsAssignableFrom<UserProcessStartException>(ex);
+        Assert.Equal(0, starts);
+        Assert.Equal(Session.UserSid, Assert.Single(profiles.Requests));
+
+        // Nessun effetto prima del controllo del profilo (nemmeno l'avviso shell-unrestricted); nel log sessione e motivo.
+        Assert.Null(alerts.Peek());
+        var record = Assert.Single(logger.Collector.GetSnapshot());
+        Assert.Equal("ClientProfileUnavailable", record.Id.Name);
+        Assert.Equal(reason, record.GetStructuredStateValue("Reason"));
+        Assert.DoesNotContain(@"C:\", record.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-01")]
+    public async Task Wts_InvalidSessionSid_ProfileUnavailable()
+    {
+        var launcher = Launcher((_, _, _, _, _, _, _) => new SessionProcessStart(1, null));
+
+        await Assert.ThrowsAsync<ProfileUnavailableException>(
+            () => launcher.StartAsync(Session with { UserSid = "non-un-sid" }, @"C:\Giochi\gioco.exe", null, null, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -248,7 +332,8 @@ public sealed class UserProcessLauncherTests
         var policy = Policy();
 
         Assert.Equal(AgentTestHost.DefaultUserVariables.Length, policy.UserVariables.Count);
-        Assert.Contains("onedrive", policy.UserVariables);
+        Assert.Contains("sessionname", policy.UserVariables);
+        Assert.DoesNotContain("OneDrive", policy.UserVariables);
     }
 }
 

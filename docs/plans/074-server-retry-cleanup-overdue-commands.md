@@ -74,7 +74,9 @@ Nessuna.
 
 ## 11. Stato
 
-`implementato` (2026-12-30, `server-engineer`). Prima: `approvato` (2026-12-30, utente). Risposte nella sezione "Decisioni dell'utente" qui sotto.
+`testato` (2026-12-30, `qa-engineer`). Verifica qa: criteri 1–4 coperti da test verdi; confine `ExpiresAt <= now` coerente con `ExpireDueAsync` e con l'invio dei comandi (`CommandService`).
+
+Prima: `implementato` (2026-12-30, `server-engineer`). Prima: `approvato` (2026-12-30, utente). Risposte nella sezione "Decisioni dell'utente" qui sotto.
 
 ### Note di implementazione
 

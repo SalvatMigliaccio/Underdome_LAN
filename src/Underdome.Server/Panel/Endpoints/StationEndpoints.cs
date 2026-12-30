@@ -106,6 +106,13 @@ public static class StationEndpoints
             IssueOutcome.Issued => Results.Accepted(value: new { commandId = result.CommandId!.Value }),
             IssueOutcome.Invalid => Results.Json(new { error = result.Reason ?? "Comando non valido." }, statusCode: StatusCodes.Status400BadRequest),
             IssueOutcome.StationNotFound => Results.Json(new { error = "Postazione non trovata." }, statusCode: StatusCodes.Status404NotFound),
+            IssueOutcome.PreconditionFailed when result.Reason == CommandService.SkipNotApplicableReason => Results.Json(
+                new
+                {
+                    error = "Il salto del controllo dei reindirizzamenti vale solo se l'ultima pulizia e' fallita per profilo reindirizzato.",
+                    code = "skip_not_applicable",
+                },
+                statusCode: StatusCodes.Status409Conflict),
             IssueOutcome.TransitionNotAllowed when commandType == CommandType.Shutdown
                 && result.CurrentState is StationState.SessionOpen or StationState.InGame
                 => Results.Json(
@@ -447,6 +454,27 @@ public static class StationEndpoints
                 }
 
                 payload = new CloseAppPayload(catalogItemId);
+                return true;
+            }
+
+            case CommandType.RetryCleanup:
+            {
+                // Req: SC-06, AG-03, D-22 - piano 076, par. 5.2: nessun payload oppure { "skipRedirectionCheck": bool };
+                // con false si invia null (agenti non aggiornati rifiuterebbero un payload, D-15).
+                if (!hasPayload)
+                {
+                    return true;
+                }
+
+                if (rawPayload!.Value.ValueKind != JsonValueKind.Object
+                    || !TryGetPropertyCaseInsensitive(rawPayload.Value, "skipRedirectionCheck", out var skipProp)
+                    || skipProp.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    error = "RetryCleanup accetta solo un payload con il campo booleano 'skipRedirectionCheck'.";
+                    return false;
+                }
+
+                payload = skipProp.ValueKind == JsonValueKind.True ? new RetryCleanupPayload(true) : null;
                 return true;
             }
 

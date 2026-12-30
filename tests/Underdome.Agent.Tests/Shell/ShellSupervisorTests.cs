@@ -219,6 +219,49 @@ public sealed class ShellSupervisorTests
         Assert.Equal("shell-start-failed", rig.Kit.Alerts.Peek()!.Code);
     }
 
+    // Req: AG-04, SC-01 - piano 070, par. 5.2, criterio 5: senza profilo valido la shell non parte; avviso profile-unavailable
+    // una volta per sessione del cliente, al posto di shell-start-failed; nuovo tentativo dopo StartRetryDelayMilliseconds.
+    [Fact]
+    [Trait("Req", "AG-04")]
+    [Trait("Req", "SC-01")]
+    public async Task ProfileUnavailable_NoStart_OneAlertPerClientSession()
+    {
+        await using var rig = new Rig(mode: AgentSessionMode.Wts);
+        var attempts = 0;
+        var unavailable = 1;
+        rig.Processes.FailProfile = () =>
+        {
+            Interlocked.Increment(ref attempts);
+            return Volatile.Read(ref unavailable) == 1;
+        };
+
+        await rig.Supervisor.StartAsync(TestContext.Current.CancellationToken);
+        await Rig.WaitAsync(() => Volatile.Read(ref attempts) == 1 && rig.Time.PendingTimers > 0, "primo tentativo");
+        rig.Time.Advance(TimeSpan.FromSeconds(2));
+        await Rig.WaitAsync(() => Volatile.Read(ref attempts) == 2 && rig.Time.PendingTimers > 0, "secondo tentativo");
+
+        Assert.Equal(0, rig.Processes.StartCount);
+        Assert.Null(rig.Supervisor.CurrentProcessId);
+        Assert.Equal(1, rig.Kit.Alerts.Count);
+        Assert.Equal("profile-unavailable", rig.Kit.Alerts.Peek()!.Code);
+        Assert.Equal(2, rig.LogCount("ShellProfileUnavailable"));
+        Assert.Equal(0, rig.LogCount("ShellStartFailed"));
+
+        // Nuova sessione del cliente, profilo ancora assente: un secondo avviso.
+        rig.Sessions.Set(Client with { SessionId = 4 });
+        rig.Time.Advance(TimeSpan.FromSeconds(2));
+        await Rig.WaitAsync(() => Volatile.Read(ref attempts) == 3 && rig.Time.PendingTimers > 0, "tentativo nella nuova sessione");
+        Assert.Equal(2, rig.Kit.Alerts.Count);
+
+        // Profilo ripristinato: la shell parte al tentativo successivo, nessun altro avviso.
+        Volatile.Write(ref unavailable, 0);
+        rig.Time.Advance(TimeSpan.FromSeconds(2));
+        await Rig.WaitAsync(() => rig.Supervisor.CurrentProcessId is not null, "shell avviata");
+        Assert.Equal(1, rig.Processes.StartCount);
+        Assert.Equal(2, rig.Kit.Alerts.Count);
+        Assert.DoesNotContain(rig.Logger.Collector.GetSnapshot(), r => r.Id.Name == "ShellStartFailed");
+    }
+
     [Fact]
     [Trait("Req", "AG-08")]
     public async Task EmptyExecutablePath_SupervisionDisabled()

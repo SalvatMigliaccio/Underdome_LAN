@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Net;
 using Microsoft.Extensions.Hosting;
@@ -17,8 +18,23 @@ namespace Underdome.Agent.Configuration;
 internal sealed class SystemFolders
 {
     public SystemFolders(string programData)
+        : this(
+            programData,
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            ReadProfilesDirectory())
+    {
+    }
+
+    /// <summary>Piano 071: tutte le cartelle scelte dal chiamante (test con cartelle temporanee).</summary>
+    public SystemFolders(string programData, string windows, string programFiles, string programFilesX86, string profilesDirectory)
     {
         ProgramData = programData ?? string.Empty;
+        Windows = windows ?? string.Empty;
+        ProgramFiles = programFiles ?? string.Empty;
+        ProgramFilesX86 = programFilesX86 ?? string.Empty;
+        ProfilesDirectory = profilesDirectory ?? string.Empty;
     }
 
     /// <summary>Valori del sistema.</summary>
@@ -26,6 +42,27 @@ internal sealed class SystemFolders
 
     /// <summary><c>C:\ProgramData</c> (<see cref="Environment.SpecialFolder.CommonApplicationData"/>).</summary>
     public string ProgramData { get; }
+
+    /// <summary><c>C:\Windows</c> (piano 071).</summary>
+    public string Windows { get; }
+
+    /// <summary><c>C:\Program Files</c> (piano 071).</summary>
+    public string ProgramFiles { get; }
+
+    /// <summary><c>C:\Program Files (x86)</c> (piano 071).</summary>
+    public string ProgramFilesX86 { get; }
+
+    /// <summary>
+    /// Piano 071: <c>ProfileList\ProfilesDirectory</c> di <c>HKLM</c> (sola lettura) espansa con l'ambiente del processo; vuota se
+    /// non leggibile.
+    /// </summary>
+    public string ProfilesDirectory { get; }
+
+    private static string ReadProfilesDirectory()
+    {
+        var raw = new Identity.RegistryProfileListReader().ReadProfilesDirectory();
+        return string.IsNullOrWhiteSpace(raw) ? string.Empty : Environment.ExpandEnvironmentVariables(raw.Trim());
+    }
 }
 
 /// <summary>
@@ -41,6 +78,9 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
     /// <summary>Attesa massima prima del riavvio della shell: lascia margine per creare il processo entro i 3 s di AG-08.</summary>
     public const int MaxShellRestartDelayMilliseconds = 2500;
 
+    /// <summary>Piano 071: massimo di una voce di <c>Agent:Cleanup:StepTimeouts</c> (15 minuti).</summary>
+    public const int MaxStepTimeoutSeconds = 900;
+
     private readonly IHostEnvironment _environment;
     private readonly SystemFolders _folders;
 
@@ -53,17 +93,25 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
 
     public ValidateOptionsResult Validate(string? name, AgentOptions options)
     {
-        var failures = Collect(options, _environment.EnvironmentName, _folders.ProgramData);
+        var failures = Collect(options, _environment.EnvironmentName, _folders);
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 
     /// <summary>Elenco degli errori (vuoto = valida), con la cartella <c>ProgramData</c> del sistema.</summary>
     public static List<string> Collect(AgentOptions options, string environmentName) =>
-        Collect(options, environmentName, SystemFolders.System.ProgramData);
+        Collect(options, environmentName, SystemFolders.System);
+
+    /// <summary>Elenco degli errori (vuoto = valida), con la cartella <c>ProgramData</c> scelta e le altre del sistema.</summary>
+    public static List<string> Collect(AgentOptions options, string environmentName, string programData) =>
+        Collect(options, environmentName, string.Equals(programData, SystemFolders.System.ProgramData, StringComparison.Ordinal)
+            ? SystemFolders.System
+            : new SystemFolders(programData));
 
     /// <summary>Elenco degli errori (vuoto = valida). Messaggi senza segreti: mai token o codici.</summary>
-    public static List<string> Collect(AgentOptions options, string environmentName, string programData)
+    public static List<string> Collect(AgentOptions options, string environmentName, SystemFolders folders)
     {
+        ArgumentNullException.ThrowIfNull(folders);
+        var programData = folders.ProgramData;
         ArgumentNullException.ThrowIfNull(options);
         var failures = new List<string>();
         var isDevelopment = string.Equals(environmentName, Environments.Development, StringComparison.OrdinalIgnoreCase);
@@ -95,6 +143,8 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
         {
             CheckDataRoot(options, programData, failures);
             CheckChildEnvironment(options, failures);
+            CheckLauncherData(options, folders, failures);
+            CheckClientGroups(options.ClientGroups, failures);
         }
 
         if (!string.IsNullOrWhiteSpace(options.MacAddressOverride) && !MacAddressFormat.TryNormalize(options.MacAddressOverride, out _))
@@ -126,6 +176,24 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
         if (options.Cleanup.Steps.Distinct(StringComparer.Ordinal).Count() != options.Cleanup.Steps.Count)
         {
             failures.Add("Agent:Cleanup:Steps contiene passi ripetuti.");
+        }
+
+        // Piano 071, par. 5.2: ordine canonico (sottoinsiemi ammessi) e tempi massimi per passo.
+        if (!CleanupStepNames.IsCanonicalOrder(options.Cleanup.Steps))
+        {
+            failures.Add("Agent:Cleanup:Steps non rispetta l'ordine dei passi: " + string.Join(", ", CleanupStepNames.CanonicalOrder) + ".");
+        }
+
+        foreach (var (step, seconds) in options.Cleanup.StepTimeouts)
+        {
+            if (!CleanupStepNames.Known.Contains(step))
+            {
+                failures.Add($"Agent:Cleanup:StepTimeouts contiene un passo sconosciuto: {step}.");
+            }
+            else
+            {
+                RequireRange(seconds, 1, MaxStepTimeoutSeconds, "Agent:Cleanup:StepTimeouts:" + step, failures);
+            }
         }
 
         // Piano 040: supervisione della shell (AG-08: nuovo processo entro 3 s, Q67) e sessione del cliente.
@@ -174,6 +242,44 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
 
         ValidateServer(options, isDevelopment, failures);
         return failures;
+    }
+
+    /// <summary>Piano 077, par. 5.2: caratteri mai ammessi nel nome di un gruppo locale.</summary>
+    private static readonly SearchValues<char> InvalidGroupNameCharacters = SearchValues.Create("\\/\"[]:;|=,+*?<>@");
+
+    /// <summary>
+    /// Piano 077, par. 5.2 (solo <c>Wts</c>): <c>Agent:ClientGroups</c>. Nomi di 1-256 caratteri senza caratteri di controllo ne'
+    /// <c>\ / " [ ] : ; | = , + * ? &lt; &gt; @</c>; <c>Required</c> obbligatorio e non dentro <c>Forbidden</c>.
+    /// </summary>
+    private static void CheckClientGroups(AgentClientGroupsOptions groups, List<string> failures)
+    {
+        if (!IsValidGroupName(groups.Required))
+        {
+            failures.Add("Agent:ClientGroups:Required deve essere il nome di un gruppo locale (1-256 caratteri, senza \\ / \" [ ] : ; | = , + * ? < > @).");
+        }
+
+        foreach (var name in groups.Forbidden)
+        {
+            if (!IsValidGroupName(name))
+            {
+                failures.Add("Agent:ClientGroups:Forbidden contiene un nome di gruppo non valido (1-256 caratteri, senza \\ / \" [ ] : ; | = , + * ? < > @).");
+                break;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(groups.Required)
+            && groups.Forbidden.Any(f => string.Equals(f?.Trim(), groups.Required.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            failures.Add("Agent:ClientGroups:Required non puo' comparire anche in Agent:ClientGroups:Forbidden.");
+        }
+    }
+
+    private static bool IsValidGroupName(string? name)
+    {
+        var trimmed = name?.Trim();
+        return trimmed is { Length: >= 1 and <= 256 }
+            && trimmed.AsSpan().IndexOfAny(InvalidGroupNameCharacters) < 0
+            && !trimmed.Any(char.IsControl);
     }
 
     /// <summary>Vero se <paramref name="url"/> e' un indirizzo HTTPS assoluto senza credenziali, query o frammento.</summary>
@@ -280,9 +386,9 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
 
         // Il passo di pulizia deve poter finire la chiusura (attesa della shell + attesa dell'uscita) entro il suo tempo.
         if (options.Cleanup.Steps.Contains(CleanupStepNames.CloseClientApplications, StringComparer.Ordinal)
-            && options.Cleanup.StepTimeoutSeconds <= options.Close.GraceSeconds + options.Close.ShellAckTimeoutSeconds)
+            && options.Cleanup.TimeoutFor(CleanupStepNames.CloseClientApplications).TotalSeconds <= options.Close.GraceSeconds + options.Close.ShellAckTimeoutSeconds)
         {
-            failures.Add("Agent:Cleanup:StepTimeoutSeconds deve superare Agent:Close:GraceSeconds + Agent:Close:ShellAckTimeoutSeconds.");
+            failures.Add("Il tempo massimo del passo CloseClientApplications (Agent:Cleanup:StepTimeoutSeconds o StepTimeouts) deve superare Agent:Close:GraceSeconds + Agent:Close:ShellAckTimeoutSeconds.");
         }
     }
 
@@ -364,6 +470,46 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
                 default:
                     failures.Add("Agent:ChildEnvironment:UserVariables contiene un nome non valido (vuoto, con '=', spazi ai bordi o piu' lungo di 255 caratteri).");
                     break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Piano 071, par. 5.4: voci di <c>Agent:Cleanup:LauncherData</c> (solo <c>Wts</c>). <c>Root</c> assoluto, locale, normalizzato,
+    /// non radice di un'unita', non dentro <c>Windows</c> o la radice dei dati dell'agente, non uguale a <c>ProgramData</c>,
+    /// <c>Program Files</c>, <c>Program Files (x86)</c> o <c>ProfilesDirectory</c>; schemi secondo <see cref="LauncherDataRules"/>.
+    /// </summary>
+    // Req: SC-06, SC-07, NF-09
+    internal static void CheckLauncherData(AgentOptions options, SystemFolders folders, List<string> failures)
+    {
+        var dataRoot = IsUsableAbsolute(options.ExpandedDataDirectory)
+            ? Normalize(Storage.ProtectedDirectories.RootOf(Normalize(Path.GetFullPath(options.ExpandedDataDirectory))))
+            : string.Empty;
+        for (var i = 0; i < options.Cleanup.LauncherData.Count; i++)
+        {
+            var entry = options.Cleanup.LauncherData[i];
+            var key = string.Create(CultureInfo.InvariantCulture, $"Agent:Cleanup:LauncherData:{i}");
+            if (!LauncherDataRules.IsValidLauncherName(entry.Launcher))
+            {
+                failures.Add($"{key}:Launcher e' obbligatorio (nome semplice, al massimo 64 caratteri).");
+            }
+
+            if (LauncherDataRules.CheckRoot(entry.ExpandedRoot, folders, dataRoot) is { } rootReason)
+            {
+                failures.Add($"{key}:Root non valido ({rootReason}).");
+            }
+
+            if (entry.Patterns.Count == 0)
+            {
+                failures.Add($"{key}:Patterns deve contenere almeno uno schema.");
+            }
+
+            foreach (var pattern in entry.Patterns)
+            {
+                if (LauncherDataRules.CheckPattern(pattern) is { } patternReason)
+                {
+                    failures.Add($"{key}:Patterns contiene uno schema non valido ({patternReason}): {pattern}.");
+                }
             }
         }
     }

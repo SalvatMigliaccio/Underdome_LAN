@@ -2,7 +2,7 @@ namespace Underdome.Agent.Tests;
 
 /// <summary>
 /// Elenco chiuso definitivo delle API native che l'agente puo' importare (AG-11, AG-12). Aperto vuoto dal piano 036,
-/// riempito solo con le voci dichiarate dai piani 040, 041 e 045 e chiuso dal piano 047: coincide esattamente con gli
+/// riempito solo con le voci dichiarate dai piani 040, 041 e 045, chiuso dal piano 047 ed esteso dal piano 071: coincide esattamente con gli
 /// import dell'assembly (un import fuori elenco o una voce non piu' usata fanno fallire <see cref="ArchitectureTests"/>).
 /// Ogni voce: DLL (minuscolo, con estensione), punto d'ingresso esatto e piano che la giustifica. Mai SetWindowsHookEx,
 /// ReadProcessMemory, WriteProcessMemory, CreateRemoteThread, VirtualAllocEx, LoadLibrary in altri processi o API di driver.
@@ -36,5 +36,11 @@ internal static class NativeApiAllowlist
         ("advapi32.dll", "InitiateShutdownW"), // Req: AG-12 - piano 045, solo NativePower
         ("advapi32.dll", "AdjustTokenPrivileges"), // Req: AG-12 - piano 045, SeShutdownPrivilege dell'agente
         ("advapi32.dll", "LookupPrivilegeValueW"), // Req: AG-12 - piano 045
+
+        // Piano 071, par. 5.7: profilo usa-e-getta (logout di tutte le sessioni del cliente, eliminazione del profilo). Solo
+        // WindowsWtsSessions e WindowsProfileApi, registrate solo con SessionMode = Wts.
+        ("wtsapi32.dll", "WTSEnumerateSessionsW"), // Req: AG-12 - piano 071, sessioni del cliente anche disconnesse
+        ("wtsapi32.dll", "WTSLogoffSession"), // Req: AG-12 - piano 071, logout del cliente a fine sessione
+        ("userenv.dll", "DeleteProfileW"), // Req: AG-12 - piano 071, eliminazione del profilo del cliente
     };
 }

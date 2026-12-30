@@ -62,6 +62,7 @@ public sealed record CommandResultMessage(Guid CommandId, CommandOutcome Outcome
 [JsonDerivedType(typeof(SessionPayload), "Session")]
 [JsonDerivedType(typeof(ShowMessagePayload), "ShowMessage")]
 [JsonDerivedType(typeof(CloseAppPayload), "CloseApp")]
+[JsonDerivedType(typeof(RetryCleanupPayload), "RetryCleanup")]
 public abstract record CommandPayload;
 
 /// <summary>Payload di <c>GrantAccess</c>.</summary>
@@ -78,3 +79,9 @@ public sealed record ShowMessagePayload(string Text) : CommandPayload;
 
 /// <summary>Payload di <c>CloseApp</c>.</summary>
 public sealed record CloseAppPayload(Guid CatalogItemId) : CommandPayload;
+
+/// <summary>Payload facoltativo di <c>RetryCleanup</c> (piano 076, I-3): il server lo invia solo con
+/// <c>SkipRedirectionCheck = true</c>; senza payload la pulizia esegue il controllo dei reindirizzamenti come prima
+/// (compatibilita' con agenti non aggiornati, D-15).</summary>
+// Req: AG-03, SC-06, D-22
+public sealed record RetryCleanupPayload(bool SkipRedirectionCheck) : CommandPayload;

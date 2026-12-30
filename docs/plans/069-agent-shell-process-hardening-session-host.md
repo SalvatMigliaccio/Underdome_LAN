@@ -122,6 +122,7 @@ Casi `billing-rules`: non applicabili.
 - **Nuovo progetto**: modifica architetturale (tabella dei progetti in `04` §1) da approvare con Q112.
 - **PC di sviluppo**: `CreateProcessAsUserW` con descrittore non si prova senza SYSTEM; coperto da test con API finte e dal pilota.
 - Revisione **`security-reviewer`**: sì.
+- **M-6, rischio residuo (revisione di sicurezza M6, 2026-12-30, solo annotato)**: `Underdome.SessionHost.exe` nasce con la DACL predefinita del cliente, quindi il cliente lo può terminare. Nessun impatto atteso (non fa nulla, la shell vera la avvia e sorveglia l'agente); da confermare sul pilota che Winlogon non reagisca (logout o riavvio della shell di Winlogon) alla sua chiusura. La DACL dei thread della shell vera è corretta dal piano 077 (I-1).
 
 ## 9. Fuori ambito
 
@@ -138,7 +139,9 @@ Casi `billing-rules`: non applicabili.
 
 ## 11. Stato
 
-`implementato` (2026-12-30, `windows-agent-engineer`). Approvato il 2026-12-30 dall'utente; risposte nella sezione "Decisioni dell'utente" qui sotto.
+`testato` (2026-12-30, `qa-engineer`). Verifica qa: criteri 1–8 coperti da test automatici verdi (criterio 9: guida §4 presente); collaudi di §7.2 nella skill `pilot-pc-checklist` (M6 – shell protetta), da collaudare sul PC pilota. Aggiunto da qa: `Underdome.SessionHost.exe` in `allowedNativeExecutables` di `tests/Underdome.Agent.Tests/Architecture/anticheat-constraints.json` (senza, `PublishedStation_HasOnlyAllowedNativeBinaries_AndNoDrivers` falliva sul pacchetto reale) e controllo della DLL del segnaposto nel pacchetto.
+
+Prima: `implementato` (2026-12-30, `windows-agent-engineer`). Approvato il 2026-12-30 dall'utente; risposte nella sezione "Decisioni dell'utente" qui sotto.
 
 Nota d'implementazione:
 

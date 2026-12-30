@@ -246,7 +246,7 @@ public sealed class CommandValidationTests
         }
     }
 
-    private static CommandService CreateCommandService(UnderdomeDbContext db, TimeProvider time, CommandOptions? options = null)
+    internal static CommandService CreateCommandService(UnderdomeDbContext db, TimeProvider time, CommandOptions? options = null)
     {
         var opts = options ?? new CommandOptions
         {

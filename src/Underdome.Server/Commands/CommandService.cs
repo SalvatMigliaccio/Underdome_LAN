@@ -20,6 +20,9 @@ public enum IssueOutcome
     Invalid,
     TransitionNotAllowed,
     StationNotFound,
+
+    /// <summary>Stato ammesso ma manca una precondizione specifica del comando (piano 076: <c>skip-not-applicable</c>).</summary>
+    PreconditionFailed,
 }
 
 /// <summary>Esito di <see cref="ICommandService.IssueAsync"/>: mai eccezioni per i casi previsti.</summary>
@@ -39,6 +42,8 @@ public sealed record IssueResult(
     public static IssueResult TransitionNotAllowed(StationState state) => new(IssueOutcome.TransitionNotAllowed, CurrentState: state);
 
     public static IssueResult StationNotFound() => new(IssueOutcome.StationNotFound);
+
+    public static IssueResult PreconditionFailed(string reason) => new(IssueOutcome.PreconditionFailed, Reason: reason);
 }
 
 /// <summary>Esito di <see cref="ICommandService.CompleteAsync"/> (piano 011, par. 5.6).</summary>
@@ -98,6 +103,13 @@ public interface ICommandService
 
 public sealed class CommandService : ICommandService
 {
+    /// <summary>Motivo di <see cref="IssueOutcome.PreconditionFailed"/> quando il salto del controllo dei reindirizzamenti
+    /// non e' applicabile: l'ultimo avviso <c>CleanupFailed</c> della postazione non e' <c>profile-redirected</c> (piano 076).</summary>
+    public const string SkipNotApplicableReason = "skip-not-applicable";
+
+    /// <summary>Codice d'errore della pulizia che consente "Riprova pulizia" senza controllo dei reindirizzamenti (piano 076, I-3).</summary>
+    internal const string ProfileRedirectedErrorCode = "profile-redirected";
+
     private const int MaxMessageLength = 500;
     private const int MaxErrorCodeLength = 64;
 
@@ -211,6 +223,19 @@ public sealed class CommandService : ICommandService
             return IssueResult.TransitionNotAllowed(station.CurrentState);
         }
 
+        // Piano 076 (I-3, SC-06, SC-10): il salto del controllo dei reindirizzamenti vale solo se l'ultimo avviso
+        // CleanupFailed della postazione (riconosciuto o no) riporta profile-redirected.
+        var skipRedirectionCheck = type == CommandType.RetryCleanup && payload is RetryCleanupPayload { SkipRedirectionCheck: true };
+        Guid? lastCleanupFailedAlertId = null;
+        if (skipRedirectionCheck)
+        {
+            lastCleanupFailedAlertId = await FindLastProfileRedirectedAlertAsync(stationId, cancellationToken).ConfigureAwait(false);
+            if (lastCleanupFailedAlertId is null)
+            {
+                return IssueResult.PreconditionFailed(SkipNotApplicableReason);
+            }
+        }
+
         var now = _time.GetUtcNow();
         var expiresAt = now + _options.Value.GetExpiry(type);
         var commandId = Guid.CreateVersion7(now);
@@ -242,15 +267,47 @@ public sealed class CommandService : ICommandService
             Action = AuditActions.CommandIssued,
             TargetType = "Command",
             TargetId = commandId.ToString(),
-            DetailsJson = JsonDefaults.Serialize(new
-            {
-                stationId,
-                stationNumber = station.Number,
-                type = type.ToString(),
-                expiresAt,
-                via,
-            }),
+            DetailsJson = skipRedirectionCheck
+                ? JsonDefaults.Serialize(new
+                {
+                    stationId,
+                    stationNumber = station.Number,
+                    type = type.ToString(),
+                    expiresAt,
+                    via,
+                    skipRedirectionCheck = true,
+                })
+                : JsonDefaults.Serialize(new
+                {
+                    stationId,
+                    stationNumber = station.Number,
+                    type = type.ToString(),
+                    expiresAt,
+                    via,
+                }),
         });
+
+        if (skipRedirectionCheck)
+        {
+            // Req: NF-06, SC-10 - piano 076, par. 5.4: stessa unita' di lavoro del comando; nessun dato del cliente.
+            _db.AuditEntries.Add(new AuditEntry
+            {
+                Id = Guid.CreateVersion7(now),
+                OccurredAt = now,
+                ActorType = actor.Type,
+                ActorId = actor.Id,
+                Action = AuditActions.RetryCleanupRedirectionCheckSkipped,
+                TargetType = "Station",
+                TargetId = stationId.ToString(),
+                DetailsJson = JsonDefaults.Serialize(new
+                {
+                    stationId,
+                    stationNumber = station.Number,
+                    commandId,
+                    lastCleanupFailedAlertId,
+                }),
+            });
+        }
 
         // Se il chiamante ha gia' una transazione aperta (piano 012), non salva e non invia prima del commit.
         if (_db.Database.CurrentTransaction is not null)
@@ -670,6 +727,38 @@ public sealed class CommandService : ICommandService
         }
     }
 
+    /// <summary>Id dell'ultimo avviso <c>CleanupFailed</c> della postazione se il suo <c>errorCode</c> e'
+    /// <c>profile-redirected</c>; altrimenti (nessun avviso o codice diverso) <c>null</c>. Piano 076, par. 5.3.</summary>
+    private async Task<Guid?> FindLastProfileRedirectedAlertAsync(Guid stationId, CancellationToken cancellationToken)
+    {
+        var last = await _db.Alerts.AsNoTracking()
+            .Where(a => a.StationId == stationId && a.Type == AlertType.CleanupFailed)
+            .OrderByDescending(a => a.CreatedAt)
+            .ThenByDescending(a => a.Id)
+            .Select(a => new { a.Id, a.DetailsJson })
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (last?.DetailsJson is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(last.DetailsJson);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("errorCode", out var code)
+                && code.ValueKind == JsonValueKind.String
+                && string.Equals(code.GetString(), ProfileRedirectedErrorCode, StringComparison.Ordinal)
+                ? last.Id
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private static bool IsSessionServiceCommand(CommandType type) => type is
         CommandType.GrantAccess
         or CommandType.DenyAccess
@@ -686,10 +775,16 @@ public sealed class CommandService : ICommandService
             case CommandType.Shutdown:
             case CommandType.Restart:
             case CommandType.EnterMaintenance:
-            case CommandType.RetryCleanup:
             case CommandType.ExitMaintenance:
             case CommandType.Lock:
                 return payload is null ? null : $"Il comando {type} non accetta un payload.";
+
+            case CommandType.RetryCleanup:
+                // Piano 076, par. 5.3: nessun payload (controllo attivo) o RetryCleanupPayload con salto; una sola forma per
+                // "controllo attivo", quindi RetryCleanupPayload(false) e' invalido.
+                return payload is null or RetryCleanupPayload { SkipRedirectionCheck: true }
+                    ? null
+                    : "RetryCleanup accetta solo nessun payload o un RetryCleanupPayload con SkipRedirectionCheck = true.";
 
             case CommandType.ShowMessage:
                 if (payload is not ShowMessagePayload message)

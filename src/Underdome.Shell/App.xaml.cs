@@ -36,12 +36,10 @@ public sealed partial class App : Application, IDisposable
         _logger = _host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Underdome.Shell");
         DispatcherUnhandledException += OnDispatcherUnhandledException;
 
-        _instanceMutex = new Mutex(initiallyOwned: true, InstanceMutexName, out var createdNew);
-        if (!createdNew)
+        _instanceMutex = InstanceMutex.TryAcquire(() => new Mutex(initiallyOwned: true, InstanceMutexName, out var createdNew) is var m ? (m, createdNew) : default);
+        if (_instanceMutex is null)
         {
             ShellLog.SecondInstance(_logger);
-            _instanceMutex.Dispose();
-            _instanceMutex = null;
             Shutdown(0);
             return;
         }
@@ -110,5 +108,40 @@ public sealed partial class App : Application, IDisposable
 
         // L'agente riavvia la shell (piano 040, AG-08).
         Shutdown(1);
+    }
+}
+
+/// <summary>
+/// Mutex d'istanza della shell (piano 042, par. 5.1; piano 077, par. 5.3). Con la DACL predefinita ristretta del token (I-1) il
+/// mutex creato da una shell concede al cliente solo <c>SYNCHRONIZE</c>: una seconda copia riceve
+/// <see cref="UnauthorizedAccessException"/> invece di <c>createdNew = false</c>, e la si tratta come "istanza gia' presente".
+/// </summary>
+// Req: AG-06
+internal static class InstanceMutex
+{
+    /// <summary>
+    /// Mutex posseduto se questa e' la prima istanza; <see langword="null"/> se un'altra istanza esiste gia' (mutex gia' creato o
+    /// non apribile per la sua DACL). <paramref name="create"/> restituisce il mutex e se e' stato creato ora.
+    /// </summary>
+    public static Mutex? TryAcquire(Func<(Mutex Mutex, bool CreatedNew)> create)
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        (Mutex Mutex, bool CreatedNew) result;
+        try
+        {
+            result = create();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        if (!result.CreatedNew)
+        {
+            result.Mutex.Dispose();
+            return null;
+        }
+
+        return result.Mutex;
     }
 }

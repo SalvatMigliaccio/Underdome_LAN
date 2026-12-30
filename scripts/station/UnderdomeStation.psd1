@@ -7,12 +7,15 @@
         Agent    = 'Agent'
         Shell    = 'Shell'
         ClientUi = 'ClientUi'
+        # Segnaposto della shell di Winlogon dell'utente cliente (piani 069 e 072, AG-06).
+        SessionHost = 'SessionHost'
     }
 
     # File che devono esistere nel pacchetto: senza, l'installazione si ferma prima di toccare il sistema.
     AgentExecutable   = 'Underdome.Agent.exe'
     ShellExecutable   = 'Underdome.Shell.exe'
     ClientUiEntry     = 'index.html'
+    SessionHostExecutable = 'Underdome.SessionHost.exe'
 
     # File di configurazione locale (mai nel pacchetto, conservato tra un'installazione e l'altra).
     LocalSettingsFile = 'appsettings.Local.json'

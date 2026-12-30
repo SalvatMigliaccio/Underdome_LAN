@@ -249,6 +249,20 @@ public sealed class ArchitectureTests
         Assert.Equal([Path.Combine("Interop", "NativeSessions.cs")], FilesContaining("EnvironmentBlock.Read("));
     }
 
+    [Fact]
+    [Trait("Req", "AG-12")]
+    [Trait("Req", "SC-07")]
+    public void LogoffAndDeleteProfile_ReachableOnlyFromWtsImplementations()
+    {
+        // Piano 071, par. 5.7: DeleteProfileW solo da NativeProfiles, NativeProfiles solo da WindowsProfileApi; logout solo da
+        // NativeSessions tramite WindowsWtsSessions; entrambe create solo nel ramo Wts della registrazione dei servizi.
+        Assert.Equal([Path.Combine("Interop", "NativeProfiles.cs")], FilesContaining("UserEnv.DeleteProfile("));
+        Assert.Equal([Path.Combine("Cleanup", "CleanupPlatform.cs")], FilesContaining("NativeProfiles."));
+        Assert.Equal([Path.Combine("Interop", "NativeSessions.cs")], FilesContaining("WtsApi32.WTSLogoffSession", "WtsApi32.WTSEnumerateSessions"));
+        Assert.Equal([Path.Combine("Cleanup", "CleanupPlatform.cs")], FilesContaining("NativeSessions.LogoffSession"));
+        Assert.Equal([Path.Combine("Hosting", "AgentHostBuilder.cs")], FilesContaining("new WindowsProfileApi(", "new WindowsWtsSessions("));
+    }
+
     private static List<string> FilesContaining(params string[] tokens) =>
         [.. AgentSourceFiles()
             .Where(file => tokens.Any(token => File.ReadAllText(file).Contains(token, StringComparison.Ordinal)))

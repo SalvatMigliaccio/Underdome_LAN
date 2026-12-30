@@ -82,6 +82,8 @@ public sealed class AgentOptions
 
     public AgentChildEnvironmentOptions ChildEnvironment { get; set; } = new();
 
+    public AgentClientGroupsOptions ClientGroups { get; set; } = new();
+
     /// <summary>Cartella dei dati con le variabili d'ambiente espanse.</summary>
     public string ExpandedDataDirectory => Expand(DataDirectory);
 
@@ -192,6 +194,41 @@ public sealed class AgentCleanupOptions
     /// con account di prova, mai nei file versionati.
     /// </summary>
     public bool PartialCleanupAcknowledged { get; set; }
+
+    /// <summary>
+    /// Piano 071, par. 5.2: tempo massimo di singoli passi (nome → secondi, 1..900) che prevale su <see cref="StepTimeoutSeconds"/>.
+    /// Predefiniti in <c>appsettings.json</c>: <c>LogoffClientSession</c> 60, <c>DeleteClientProfile</c> 120,
+    /// <c>AwaitFreshClientSession</c> 300.
+    /// </summary>
+    public IDictionary<string, int> StepTimeouts { get; } = new Dictionary<string, int>(StringComparer.Ordinal);
+
+    /// <summary>Piano 071, par. 5.4: file dei launcher fuori dal profilo da cancellare nel passo <c>CleanLauncherData</c>.</summary>
+    public IList<AgentLauncherDataOptions> LauncherData { get; } = [];
+
+    /// <summary>Tempo massimo effettivo del passo <paramref name="step"/> (voce di <see cref="StepTimeouts"/> o <see cref="StepTimeoutSeconds"/>).</summary>
+    public TimeSpan TimeoutFor(string step) =>
+        TimeSpan.FromSeconds(StepTimeouts.TryGetValue(step, out var seconds) ? seconds : StepTimeoutSeconds);
+}
+
+/// <summary>
+/// Voce di <c>Agent:Cleanup:LauncherData</c> (piano 071, par. 5.4): cartella d'installazione di un launcher e schemi relativi dei
+/// file di accesso da cancellare. Verificata da <see cref="AgentOptionsValidator"/> in <c>Wts</c> (codice 3).
+/// </summary>
+// Req: SC-06, SC-07, SC-09, NF-09
+public sealed class AgentLauncherDataOptions
+{
+    /// <summary>Nome del launcher, solo per il log (es. <c>Steam</c>).</summary>
+    public string Launcher { get; set; } = string.Empty;
+
+    /// <summary>Cartella assoluta e locale del launcher (variabili d'ambiente della macchina espanse); assente = launcher non installato.</summary>
+    public string Root { get; set; } = string.Empty;
+
+    /// <summary>Schemi relativi a <see cref="Root"/>, senza <c>..</c>; <c>*</c> e <c>?</c> solo nell'ultimo segmento.</summary>
+    public IList<string> Patterns { get; } = [];
+
+    /// <summary><see cref="Root"/> con le variabili d'ambiente espanse.</summary>
+    public string ExpandedRoot =>
+        string.IsNullOrWhiteSpace(Root) ? string.Empty : Environment.ExpandEnvironmentVariables(Root.Trim());
 }
 
 /// <summary>Sotto-sezione <c>Agent:Messages</c> (piano 038, par. 5.2 <c>ShowMessage</c>).</summary>
@@ -243,6 +280,14 @@ public sealed class AgentShellOptions
     /// <c>Warning</c> e avviso <c>shell-unrestricted</c> una volta per avvio dell'agente.
     /// </summary>
     public bool RestrictProcessAccess { get; set; } = true;
+
+    /// <summary>
+    /// Piano 077, par. 5.1 (I-1, Q114): con <see cref="RestrictProcessAccess"/> attivo, anche la DACL predefinita del token della shell
+    /// e' ristretta (thread e oggetti creati dopo l'avvio; predefinito <see langword="true"/>). <see langword="false"/> solo come
+    /// ripiego da <c>appsettings.Local.json</c> se WebView2 non la regge: <c>Warning</c> e avviso
+    /// <c>shell-default-dacl-unrestricted</c> una volta per avvio dell'agente. Ignorata con <see cref="RestrictProcessAccess"/> spento.
+    /// </summary>
+    public bool RestrictDefaultDacl { get; set; } = true;
 
     /// <summary>Percorso con le variabili d'ambiente espanse.</summary>
     public string ExpandedExecutablePath =>
@@ -359,4 +404,20 @@ public sealed class AgentChildEnvironmentOptions
 {
     /// <summary>Nomi delle variabili dell'utente ammesse (identita' e cartelle dell'utente).</summary>
     public IList<string> UserVariables { get; } = [];
+}
+
+/// <summary>
+/// Sotto-sezione <c>Agent:ClientGroups</c> (piano 077, par. 5.2; I-2): gruppi locali richiesti e vietati per l'utente cliente, con
+/// gli stessi nomi del lockdown (072 <c>ClientGroupName</c>, 079 <c>MaintainerGroupName</c>). Administrators (<c>S-1-5-32-544</c>)
+/// e' sempre vietato, per SID, e non si configura. Predefiniti in <c>appsettings.json</c>: <c>UnderdomeClients</c> e
+/// <c>[ "UnderdomeMaintainers" ]</c>. Verificata solo con <c>SessionMode = Wts</c> (codice 3).
+/// </summary>
+// Req: SC-01, SC-07, NF-09
+public sealed class AgentClientGroupsOptions
+{
+    /// <summary>Gruppo locale di cui il cliente deve far parte (<c>UnderdomeClients</c>).</summary>
+    public string Required { get; set; } = string.Empty;
+
+    /// <summary>Gruppi locali di cui il cliente non deve far parte (<c>UnderdomeMaintainers</c>).</summary>
+    public IList<string> Forbidden { get; } = [];
 }

@@ -25,21 +25,27 @@ internal sealed record LaunchedProcess(int ProcessId, DateTimeOffset StartedAt, 
 
 /// <summary>
 /// Descrittori di sicurezza in forma binaria auto-relativa per il processo e il thread iniziale (piano 069, par. 5.2), passati a
-/// <c>CreateProcessAsUserW</c> come <c>SECURITY_ATTRIBUTES</c>. Costruiti da <see cref="ShellProcessSecurity"/>.
+/// <c>CreateProcessAsUserW</c> come <c>SECURITY_ATTRIBUTES</c>. Costruiti da <see cref="ShellProcessSecurity"/>. Piano 077,
+/// par. 5.1 (I-1): <see cref="DefaultDacl"/>, se presente, e' la DACL predefinita (ACL binaria) impostata sul token duplicato per la
+/// shell prima della creazione, cosi' anche thread e oggetti creati dopo l'avvio nascono ristretti.
 /// </summary>
 internal sealed class ProcessSecurity
 {
-    public ProcessSecurity(byte[] processDescriptor, byte[] threadDescriptor)
+    public ProcessSecurity(byte[] processDescriptor, byte[] threadDescriptor, byte[]? defaultDacl = null)
     {
         ArgumentNullException.ThrowIfNull(processDescriptor);
         ArgumentNullException.ThrowIfNull(threadDescriptor);
         ProcessDescriptor = processDescriptor;
         ThreadDescriptor = threadDescriptor;
+        DefaultDacl = defaultDacl;
     }
 
     public byte[] ProcessDescriptor { get; }
 
     public byte[] ThreadDescriptor { get; }
+
+    /// <summary>Piano 077: ACL in forma binaria (<c>RawAcl.GetBinaryForm</c>) per <c>TokenDefaultDacl</c>; <see langword="null"/> = invariata.</summary>
+    public byte[]? DefaultDacl { get; }
 }
 
 /// <summary>Esito dell'avvio nativo: PID e, se richiesto, handle di creazione del processo (di proprieta' del chiamante).</summary>
@@ -116,9 +122,11 @@ internal sealed class WtsUserProcessLauncher : IUserProcessLauncher
     private readonly IClientProfileLocator _profiles;
     private readonly SessionProcessStarter _start;
     private readonly bool _restrictShell;
+    private readonly bool _restrictDefaultDacl;
     private readonly IAlertReporter _alerts;
     private readonly ILogger<WtsUserProcessLauncher> _logger;
     private int _unrestrictedReported;
+    private int _defaultDaclUnrestrictedReported;
 
     public WtsUserProcessLauncher(
         TimeProvider time,
@@ -150,6 +158,7 @@ internal sealed class WtsUserProcessLauncher : IUserProcessLauncher
         _environment = environment;
         _profiles = profiles;
         _restrictShell = options.Value.Shell.RestrictProcessAccess;
+        _restrictDefaultDacl = options.Value.Shell.RestrictDefaultDacl;
         _alerts = alerts;
         _logger = logger;
         _start = start;
@@ -171,7 +180,14 @@ internal sealed class WtsUserProcessLauncher : IUserProcessLauncher
         ProcessSecurity? security = null;
         if (_restrictShell)
         {
-            security = ShellProcessSecurity.Create(session.UserSid);
+            // Piano 077, par. 5.1: DACL predefinita del token solo con RestrictProcessAccess attivo.
+            security = ShellProcessSecurity.Create(session.UserSid, _restrictDefaultDacl);
+            if (!_restrictDefaultDacl && Interlocked.Exchange(ref _defaultDaclUnrestrictedReported, 1) == 0)
+            {
+                // Ripiego dichiarato se WebView2 non regge la DACL ristretta: mai silenzioso.
+                AgentLog.ShellDefaultDaclUnrestricted(_logger);
+                _alerts.Report(AgentAlertType.AgentError, "shell-default-dacl-unrestricted", ShellAlertTexts.DefaultDaclUnrestricted);
+            }
         }
         else if (Interlocked.Exchange(ref _unrestrictedReported, 1) == 0)
         {

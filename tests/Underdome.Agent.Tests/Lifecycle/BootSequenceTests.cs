@@ -100,7 +100,9 @@ public sealed class BootSequenceTests
         Assert.False(final.CleanupPending);
         Assert.Contains(StationState.Cleaning, states);
         Assert.DoesNotContain(StationState.Ready, states);
-        Assert.Equal(AgentAlertType.CleanupFailed, kit.Alerts.Peek()!.Type);
+
+        // Piano 071, Q119 = A: l'avviso lo crea il server dall'evento CleanupFailed, l'agente non manda ReportAlert.
+        Assert.Equal(0, kit.Alerts.Count);
     }
 
     [Fact]

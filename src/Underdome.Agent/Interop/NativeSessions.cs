@@ -148,6 +148,7 @@ internal static class NativeSessions
     /// e' leggibile. Piano 069, par. 5.2-5.3: con <paramref name="security"/> il processo e il thread iniziale nascono con quei
     /// descrittori (<c>SECURITY_ATTRIBUTES</c>, handle non ereditabili); con <paramref name="keepHandle"/> l'handle del processo
     /// restituito da <c>CreateProcessAsUserW</c> passa al chiamante invece di essere chiuso (quello del thread si chiude sempre).
+    /// Piano 077, par. 5.1: con <see cref="ProcessSecurity.DefaultDacl"/> il token duplicato riceve prima la DACL predefinita.
     /// </summary>
     public static unsafe SessionProcessStart StartProcessAsSessionUser(
         int sessionId,
@@ -179,6 +180,11 @@ internal static class NativeSessions
 
             using (primary)
             {
+                if (security?.DefaultDacl is { } defaultDacl)
+                {
+                    SetDefaultDacl(primary, defaultDacl);
+                }
+
                 if (!UserEnv.CreateEnvironmentBlock(out var environment, primary, inherit: false))
                 {
                     throw new Win32Exception(Marshal.GetLastPInvokeError());
@@ -261,6 +267,115 @@ internal static class NativeSessions
             }
         }
     }
+
+    /// <summary>
+    /// Piano 077, par. 5.1 (I-1): DACL predefinita del token <b>duplicato</b> per la shell (<c>TOKEN_ADJUST_DEFAULT</c> gia' chiesto
+    /// da <c>DuplicateTokenEx</c>), con l'ACL fissata in memoria per la sola durata della chiamata. Errore = <see cref="Win32Exception"/>:
+    /// mai una shell avviata senza la DACL chiesta. Il token della sessione e quelli delle voci del catalogo non cambiano.
+    /// </summary>
+    private static unsafe void SetDefaultDacl(SafeKernelHandle primary, byte[] defaultDacl)
+    {
+        fixed (byte* acl = defaultDacl)
+        {
+            var information = new AdvApi32.TokenDefaultDacl { DefaultDacl = (IntPtr)acl };
+            if (!AdvApi32.SetTokenInformation(primary, AdvApi32.TokenDefaultDaclClass, (IntPtr)(&information), (uint)sizeof(AdvApi32.TokenDefaultDacl)))
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError());
+            }
+        }
+    }
+
+    /// <summary>
+    /// Piano 077, par. 5.2 (I-2): utente e gruppi del token della sessione (<c>WTSQueryUserToken</c> + <c>GetTokenInformation</c>
+    /// <c>TokenUser</c> e <c>TokenGroups</c>), con <b>ogni</b> attributo (anche <i>deny-only</i> del token filtrato da UAC). Solo
+    /// lettura; <see langword="null"/> se il token o i gruppi non si leggono.
+    /// </summary>
+    public static (SecurityIdentifier User, IReadOnlyList<SecurityIdentifier> Groups)? QuerySessionTokenGroups(int sessionId)
+    {
+        if (!WtsApi32.WTSQueryUserToken((uint)sessionId, out var token))
+        {
+            token.Dispose();
+            return null;
+        }
+
+        using (token)
+        {
+            var user = ReadTokenUserSid(token);
+            if (user is null)
+            {
+                return null;
+            }
+
+            AdvApi32.GetTokenInformation(token, AdvApi32.TokenGroupsClass, IntPtr.Zero, 0, out var length);
+            if (length == 0)
+            {
+                return null;
+            }
+
+            var buffer = Marshal.AllocHGlobal((int)length);
+            try
+            {
+                if (!AdvApi32.GetTokenInformation(token, AdvApi32.TokenGroupsClass, buffer, length, out _))
+                {
+                    return null;
+                }
+
+                // TOKEN_GROUPS { DWORD GroupCount; SID_AND_ATTRIBUTES Groups[]; }: l'elenco e' allineato al puntatore.
+                var count = Marshal.ReadInt32(buffer);
+                var entrySize = Marshal.SizeOf<SidAndAttributes>();
+                var first = buffer + IntPtr.Size;
+                var groups = new List<SecurityIdentifier>(count);
+                for (var i = 0; i < count; i++)
+                {
+                    var entry = Marshal.PtrToStructure<SidAndAttributes>(first + (i * entrySize));
+                    groups.Add(new SecurityIdentifier(entry.Sid));
+                }
+
+                return (new SecurityIdentifier(user), groups);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SidAndAttributes
+    {
+        public IntPtr Sid;
+        public uint Attributes;
+    }
+
+    /// <summary>Piano 071: sessioni della macchina (id e stato <c>WTS_CONNECTSTATE_CLASS</c>); errore = elenco vuoto.</summary>
+    public static IReadOnlyList<(int SessionId, int State)> EnumerateSessions()
+    {
+        if (!WtsApi32.WTSEnumerateSessions(WtsApi32.CurrentServer, 0, 1, out var buffer, out var count))
+        {
+            return [];
+        }
+
+        try
+        {
+            var result = new List<(int, int)>((int)count);
+            var size = Marshal.SizeOf<WtsApi32.SessionInfo>();
+            for (var i = 0; i < count; i++)
+            {
+                var info = Marshal.PtrToStructure<WtsApi32.SessionInfo>(buffer + (i * size));
+                result.Add(((int)info.SessionId, info.State));
+            }
+
+            return result;
+        }
+        finally
+        {
+            WtsApi32.WTSFreeMemory(buffer);
+        }
+    }
+
+    /// <summary>Piano 071: logout della sessione con attesa della fine; codice Win32 (0 = riuscito).</summary>
+    public static int LogoffSession(int sessionId) =>
+        WtsApi32.WTSLogoffSession(WtsApi32.CurrentServer, (uint)sessionId, wait: true) ? 0 : Marshal.GetLastPInvokeError();
 
     private static string? QueryString(int sessionId, int infoClass)
     {

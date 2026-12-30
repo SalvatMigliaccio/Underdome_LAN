@@ -109,10 +109,24 @@ internal sealed class FakeFileSystemSecurity : IFileSystemSecurity
 
     public bool IsReparsePoint(string path) => ReparsePoints.Contains(Key(path)) || (_real.Exists(path) && _real.IsReparsePoint(path));
 
-    public SecurityIdentifier? GetOwner(string path) =>
-        Owners.TryGetValue(Key(path), out var owner) ? owner : new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+    /// <summary>
+    /// Piano 070 (N-7): eccezione lanciata da <see cref="GetOwner"/> (chiave <c>owner:</c>) o <see cref="MatchesExpected"/>
+    /// (chiave <c>acl:</c>) per un percorso, per simulare una cartella sparita durante la verifica.
+    /// </summary>
+    public Dictionary<string, Exception> Throws { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public bool MatchesExpected(string path, DirectorySecurity expected) => !Mismatched.Contains(Key(path));
+    public SecurityIdentifier? GetOwner(string path)
+    {
+        if (Throws.TryGetValue("owner:" + Key(path), out var error))
+        {
+            throw error;
+        }
+
+        return Owners.TryGetValue(Key(path), out var owner) ? owner : new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+    }
+
+    public bool MatchesExpected(string path, DirectorySecurity expected) =>
+        Throws.TryGetValue("acl:" + Key(path), out var error) ? throw error : !Mismatched.Contains(Key(path));
 
     /// <summary>Proprietario passato a ogni <see cref="CreateProtected"/> (piano 054, par. 5.3).</summary>
     public ConcurrentDictionary<string, SecurityIdentifier> CreateOwners { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -139,7 +153,14 @@ internal sealed class FakeFileSystemSecurity : IFileSystemSecurity
         }
 
         Directory.CreateDirectory(path);
+        if (AfterCreate.TryGetValue(Key(path), out var after))
+        {
+            after(Key(path));
+        }
     }
+
+    /// <summary>Azione eseguita alla fine di <see cref="CreateProtected"/> (piano 070, N-7: cartella rimossa subito dopo).</summary>
+    public Dictionary<string, Action<string>> AfterCreate { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public void ApplyProtected(string path, DirectorySecurity security)
     {

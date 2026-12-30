@@ -898,3 +898,49 @@ Describe 'NF-09 / Q94 -DataRoot direttamente in ProgramData e CacheDirectory coe
             Should -Throw -ExpectedMessage '*direttamente in ProgramData*'
     }
 }
+
+Describe 'NF-08 / AG-06: segnaposto SessionHost nel pacchetto e nell installazione (piano 072, criterio 12)' -Tag 'NF-08' {
+    BeforeEach {
+        Initialize-InstallMock
+        $script:package = New-TestStationPackage -Path (Join-Path $TestDrive "pkg-$([guid]::NewGuid().ToString('N'))")
+        $script:root = Join-Path $TestDrive "install-$([guid]::NewGuid().ToString('N'))"
+    }
+
+    It 'UnderdomeStation.psd1 dichiara il componente SessionHost e il suo eseguibile' {
+        $settings = Import-PowerShellDataFile -LiteralPath (Join-Path (Get-StationScriptFolder) 'UnderdomeStation.psd1')
+        $settings.Components.SessionHost | Should -Be 'SessionHost'
+        $settings.SessionHostExecutable | Should -Be 'Underdome.SessionHost.exe'
+    }
+
+    It 'un pacchetto senza Underdome.SessionHost.exe è incompleto: nessuna copia, nessun servizio' {
+        Mock Copy-Item {}
+        Remove-Item -LiteralPath (Join-Path $script:package 'SessionHost/Underdome.SessionHost.exe')
+
+        { & $script:installScript -PackagePath $script:package -ClientUserName 'Cliente' -InstallRoot $script:root -Confirm:$false } |
+            Should -Throw -ExpectedMessage '*Pacchetto incompleto*Underdome.SessionHost.exe*'
+        Should -Invoke Copy-Item -Times 0 -Exactly
+        Should -Invoke New-Service -Times 0 -Exactly
+        Should -Invoke Set-Acl -Times 0 -Exactly
+    }
+
+    It 'copia SessionHost in -InstallRoot e applica l ACL Users RX ereditata dalla cartella d installazione' {
+        & $script:installScript -PackagePath $script:package -ClientUserName 'Cliente' -InstallRoot $script:root -Confirm:$false
+
+        Join-Path $script:root 'SessionHost/Underdome.SessionHost.exe' | Should -Exist
+        # L'ACL si applica una volta alla radice, con ereditarietà verso file e sottocartelle (SessionHost compresa),
+        # come per la shell.
+        Should -Invoke Set-Acl -Times 1 -Exactly -ParameterFilter {
+            $rules = @($AclObject.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]))
+            $users = @($rules | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' })
+            $LiteralPath -eq $script:root -and $AclObject.AreAccessRulesProtected -and $users.Count -eq 1 -and
+            $users[0].InheritanceFlags -eq ([System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit') -and
+            ([int]$users[0].FileSystemRights -band [int][System.Security.AccessControl.FileSystemRights]::WriteData) -eq 0
+        }
+    }
+
+    It 'con -WhatIf non copia il segnaposto' {
+        & $script:installScript -PackagePath $script:package -ClientUserName 'Cliente' -InstallRoot $script:root -WhatIf
+
+        Join-Path $script:root 'SessionHost' | Should -Not -Exist
+    }
+}

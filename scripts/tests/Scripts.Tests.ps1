@@ -1187,3 +1187,27 @@ Describe 'Piano 046 dev.ps1 -Only Station: postazione locale senza installazioni
         }
     }
 }
+
+Describe 'Piani 069 e 072 publish-station.ps1 comprende il segnaposto SessionHost (NF-08, AG-06; qa M6)' {
+    BeforeAll {
+        $script:publishPath = Join-Path (Get-TestScriptsFolder) 'publish-station.ps1'
+        $script:publishAst = Get-TestScriptAst -Path $script:publishPath
+        $script:publishContent = Get-Content -LiteralPath $script:publishPath -Raw
+    }
+
+    It 'pubblica src/Underdome.SessionHost nella sottocartella SessionHost, come agente e shell (framework-dependent)' {
+        $script:publishContent | Should -Match "Path\s*=\s*'src/Underdome\.SessionHost';\s*Output\s*=\s*\`$sessionHostOut"
+        $script:publishContent | Should -Match "\`$sessionHostOut\s*=\s*Join-Path\s+-Path\s+\`$output\s+-ChildPath\s+'SessionHost'"
+        Test-AstHasCommand -Ast $script:publishAst -CommandName 'dotnet' -ArgumentsPattern '--self-contained false' | Should -BeTrue
+    }
+
+    It 'toglie appsettings.Local.json e appsettings.Development.json anche dalla cartella SessionHost' {
+        $script:publishContent | Should -Match "foreach\s*\(\`$folder in @\(\`$agentOut, \`$shellOut, \`$sessionHostOut\)\)"
+    }
+
+    It 'il nome della cartella coincide con il componente SessionHost di scripts/station/UnderdomeStation.psd1' {
+        $station = Import-PowerShellDataFile -LiteralPath (Join-Path (Get-TestScriptsFolder) 'station/UnderdomeStation.psd1')
+        $station.Components.SessionHost | Should -Be 'SessionHost'
+        $station.SessionHostExecutable | Should -Be 'Underdome.SessionHost.exe'
+    }
+}

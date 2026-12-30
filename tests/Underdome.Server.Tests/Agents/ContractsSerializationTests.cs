@@ -21,6 +21,7 @@ public sealed class ContractsSerializationTests
         new SessionPayload(Guid.NewGuid()),
         new ShowMessagePayload("Chiudiamo tra 10 minuti"),
         new CloseAppPayload(Guid.NewGuid()),
+        new RetryCleanupPayload(true),
     ];
 
     public static TheoryData<AgentEventPayload> EventPayloads =>
@@ -94,6 +95,27 @@ public sealed class ContractsSerializationTests
     {
         AssertAllDerivedTypesCovered<CommandPayload>(CommandPayloads.Select(r => r.Data.GetType()).ToHashSet());
         AssertAllDerivedTypesCovered<AgentEventPayload>(EventPayloads.Select(r => r.Data.GetType()).ToHashSet());
+    }
+
+    // Req: AG-03, SC-06 - piano 076, criterio 1: RetryCleanupPayload viaggia con kind = "RetryCleanup"; un kind sconosciuto resta errore.
+    [Fact]
+    [Trait("Req", "AG-03")]
+    [Trait("Req", "SC-06")]
+    public void RetryCleanupPayload_EnvelopeRoundTripsWithRetryCleanupKind()
+    {
+        foreach (var options in new[] { JsonDefaults.Options, SignalROptions })
+        {
+            var envelope = new CommandEnvelope(Guid.NewGuid(), CommandType.RetryCleanup, new RetryCleanupPayload(true), TestData.T0, TestData.T0.AddSeconds(30));
+            var json = JsonSerializer.Serialize(envelope, options);
+            Assert.Contains("\"kind\":\"RetryCleanup\"", json, StringComparison.Ordinal);
+            Assert.Contains("\"skipRedirectionCheck\":true", json, StringComparison.OrdinalIgnoreCase);
+
+            var restored = JsonSerializer.Deserialize<CommandEnvelope>(json, options);
+            Assert.Equal(envelope, restored);
+            Assert.Equal(new RetryCleanupPayload(true), restored!.Payload);
+
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<CommandPayload>("{\"kind\":\"Boh\",\"skipRedirectionCheck\":true}", options));
+        }
     }
 
     [Theory]

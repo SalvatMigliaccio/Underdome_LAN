@@ -104,7 +104,9 @@ Nessuna (i testi di §5.2 sono una bozza da far confermare all'utente insieme al
 
 ## 11. Stato
 
-`implementato` (2026-12-30, `frontend-engineer`). Approvato il 2026-12-30 dall'utente; risposte nella sezione "Decisioni dell'utente" qui sotto.
+`testato` (2026-12-30, `qa-engineer`). Verifica qa: criteri 1–5 coperti da test Vitest verdi, criterio 6 (solo token, troncamento su una riga) verificato sul CSS. Guida §7 scritta da qa (era un segnaposto); coerenza dei codici con l'agente verificata da `PanelReasonCodesTests`.
+
+Prima: `implementato` (2026-12-30, `frontend-engineer`). Approvato il 2026-12-30 dall'utente; risposte nella sezione "Decisioni dell'utente" qui sotto.
 
 Nota di implementazione:
 - Nuovo `web/panel/src/features/stations/alertDetails.ts`: `getAlertCode`, `getAlertTypeDescription` (spostata da `AlertsDrawer.tsx`), `describeAlertCode`, `getAlertReason`, `getLatestCleanupFailedReason`. La ricerca nella tabella dei motivi usa solo proprietà proprie (un codice come `constructor` resta "sconosciuto").

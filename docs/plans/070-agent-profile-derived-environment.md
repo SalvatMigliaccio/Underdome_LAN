@@ -119,7 +119,18 @@ Casi `billing-rules`: non applicabili.
 
 ## 11. Stato
 
-`approvato` (2026-12-30, utente). Risposte nella sezione "Decisioni dell'utente" qui sotto.
+`testato` (2026-12-30, `qa-engineer`). Verifica qa: criteri 1–7 coperti da test automatici verdi; criterio 8 (guida §5) presente. Scostamenti dichiarati valutati coerenti (in particolare `PublicDirectory` con padre = `ProfilesDirectory`, corretto). Collaudi di §7.2 nella skill `pilot-pc-checklist` (M6 – ambiente dal profilo), da collaudare sul PC pilota.
+
+Prima: `implementato` (2026-12-30, `windows-agent-engineer`). In attesa di `qa-engineer` e `security-reviewer`.
+
+Nota di implementazione:
+
+- Localizzatore in `src/Underdome.Agent/Identity/ClientProfileLocator.cs` (`IClientProfileLocator`, `IProfileListReader`, `RegistryProfileListReader`); oltre alle regole di §5.1 rifiuta anche percorsi non normalizzati (`..`, `.`) e con `/`. Motivi nel log 1906 `ClientProfileRejected` (solo SID e motivo).
+- **Scostamento §5.1 (`PublicDirectory`)**: il piano dice "padre = padre di `ProfilesDirectory`", ma `ProfileList\Public` vale `%SystemDrive%\Users\Public`, il cui padre è `ProfilesDirectory` stesso (`C:\Users`); alla lettera `PUBLIC` mancherebbe sempre. Implementato con padre = `ProfilesDirectory`. Da confermare in revisione.
+- §5.2: `ProfileUnavailableException` deriva da `UserProcessStartException` (reso non `sealed`), così chi non la distingue la tratta come avvio fallito. Verso la shell la voce del catalogo risponde `launch-failed` (seconda frase di §5.2), non `profile-unavailable`; il codice preciso va nel log (1908) e nell'avviso del supervisore. L'avviso `profile-unavailable` lo manda solo il supervisore della shell (una volta per sessione del cliente, chiave sessione + SID). Testo dell'avviso in `ShellAlertTexts.ProfileUnavailable` (`Shell/ShellProcessSecurity.cs`, file non elencato in §5.5).
+- `Information` all'avvio per i nomi ricavati in `UserVariables`: 1909 `ProfileDerivedVariablesConfigured` dal costruttore di `ChildEnvironmentPolicy` (solo il numero).
+- §5.3 (N-7): oltre alle eccezioni, anche una cartella che dopo la creazione non esiste più (`Exists` falso) dà `changed-during-create`.
+- Guida: `docs/guides/pilot-m6-lockdown.md` §5.
 
 ## Decisioni dell'utente (2026-12-30)
 

@@ -183,6 +183,29 @@ public sealed class LaunchServiceTests
         Assert.Equal([LaunchStep.Requested, LaunchStep.Failed], kit.Steps(ProcessSamples.RocketLeague.Id));
     }
 
+    // Req: AG-04, SC-01 - piano 070, par. 5.2, criterio 5: senza profilo la voce non parte; verso la shell launch-failed (il
+    // codice preciso solo nel log), nessun avviso dal servizio di avvio (lo da' il supervisore della shell).
+    [Fact]
+    [Trait("Req", "AG-04")]
+    [Trait("Req", "SC-01")]
+    public async Task ProfileUnavailable_FailedLaunchFailed_NoStart()
+    {
+        await using var kit = new Kit();
+        await kit.Processes.InitializeAsync(StationState.SessionOpen, ProcessSamples.RocketLeague);
+        kit.Launcher.ProfileUnavailable = true;
+
+        var result = await kit.LaunchAsync(ProcessSamples.RocketLeague.Id);
+
+        Assert.Equal(new ClientActionResult(ShellRequestOutcome.Failed, ShellProtocol.ErrorCodes.LaunchFailed), result);
+        Assert.Empty(kit.Launcher.Starts);
+        Assert.Equal([LaunchStep.Requested, LaunchStep.Failed], kit.Steps(ProcessSamples.RocketLeague.Id));
+        Assert.Empty(kit.Processes.Catalog.Alerts());
+
+        // La voce si puo' richiedere subito (nessun debounce dopo un avvio fallito).
+        kit.Launcher.ProfileUnavailable = false;
+        Assert.Equal(ClientActionResult.Accepted, await kit.LaunchAsync(ProcessSamples.RocketLeague.Id));
+    }
+
     [Fact]
     [Trait("Req", "AG-07")]
     public async Task SteamThenGame_LauncherDetectedThenGameDetected()

@@ -265,7 +265,8 @@ public sealed class AgentOptionsTests
         Assert.Equal(2, options.Close.ShellAckTimeoutSeconds);
         Assert.Equal(500, options.Close.PollIntervalMilliseconds);
         Assert.Equal(5, options.Shutdown.DelaySeconds);
-        Assert.Equal(["CloseClientApplications"], options.Cleanup.Steps);
+        // Piano 071, par. 5.3: il file versionato elenca i sei passi in ordine canonico.
+        Assert.Equal(Underdome.Agent.Cleanup.CleanupStepNames.CanonicalOrder, options.Cleanup.Steps);
     }
 
     [Theory]
@@ -336,6 +337,46 @@ public sealed class AgentOptionsTests
 
         Assert.True(wts.Any(f => f.Contains("Agent:ChildEnvironment:UserVariables", StringComparison.Ordinal)), label);
         Assert.DoesNotContain(currentUser, f => f.Contains("ChildEnvironment", StringComparison.Ordinal));
+    }
+
+    // Req: NF-09 - piano 070, par. 5.2, criterio 6: un nome ricavato dal profilo nell'elenco e' valido, si ignora con un
+    // Information all'avvio (solo il numero, mai nomi).
+    [Fact]
+    [Trait("Req", "NF-09")]
+    [Trait("Req", "Q70")]
+    public void Validator_UserVariablesWithProfileDerivedName_ValidAndInformationLogged()
+    {
+        var options = AgentUnit.Options(o =>
+        {
+            o.SessionMode = Underdome.Agent.Configuration.AgentSessionMode.Wts;
+            o.ChildEnvironment.UserVariables.Add("APPDATA");
+            o.ChildEnvironment.UserVariables.Add("temp");
+        });
+        var failures = new List<string>();
+
+        Underdome.Agent.Configuration.AgentOptionsValidator.CheckChildEnvironment(options.Value, failures);
+        Assert.Empty(failures);
+
+        var logger = new FakeLogger<Underdome.Agent.Launching.ChildEnvironmentPolicy>();
+        _ = new Underdome.Agent.Launching.ChildEnvironmentPolicy(
+            new Underdome.Agent.Launching.TrustedEnvironment(new Dictionary<string, string?>()), options, logger);
+
+        var record = Assert.Single(logger.Collector.GetSnapshot());
+        Assert.Equal("ProfileDerivedVariablesConfigured", record.Id.Name);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Information, record.Level);
+        Assert.Contains("2", record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("APPDATA", record.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    [Trait("Req", "NF-09")]
+    public void ChildEnvironmentPolicy_DefaultList_NoInformation()
+    {
+        var logger = new FakeLogger<Underdome.Agent.Launching.ChildEnvironmentPolicy>();
+        _ = new Underdome.Agent.Launching.ChildEnvironmentPolicy(
+            new Underdome.Agent.Launching.TrustedEnvironment(new Dictionary<string, string?>()), AgentUnit.Options(), logger);
+
+        Assert.Empty(logger.Collector.GetSnapshot());
     }
 
     [Fact]

@@ -68,6 +68,14 @@ internal static partial class AgentLog
         Message = "La cartella della cache {Path} non e' sicura ({Reason}): nessuna modifica, immagini del catalogo non disponibili.")]
     public static partial void CacheDirectoryUnsafe(ILogger logger, string path, string reason);
 
+    [LoggerMessage(EventId = 1015, EventName = "ClientAccountForbidden", Level = LogLevel.Critical,
+        Message = "L'utente cliente {Sid} non e' ammesso ({Reason}: amministratore o in un gruppo vietato da Agent:ClientGroups:Forbidden). L'agente non parte (codice 3).")]
+    public static partial void ClientAccountForbidden(ILogger logger, string sid, string reason);
+
+    [LoggerMessage(EventId = 1016, EventName = "ClientAccountNotVerified", Level = LogLevel.Warning,
+        Message = "L'utente cliente {Sid} non risulta nel gruppo Agent:ClientGroups:Required o i suoi gruppi non sono verificabili ({Reason}): ogni pulizia fallira' con client-account-rejected finche' non si applica il lockdown 072.")]
+    public static partial void ClientAccountNotVerified(ILogger logger, string sid, string reason);
+
     // 1100-1199: registrazione (piano 036, par. 5.5).
     [LoggerMessage(EventId = 1101, EventName = "EnrollSucceeded", Level = LogLevel.Information,
         Message = "Postazione {StationNumber} registrata presso {Server} (MAC {MacAddress}).")]
@@ -231,8 +239,8 @@ internal static partial class AgentLog
     public static partial void CleanupStepError(ILogger logger, string step, Exception exception);
 
     [LoggerMessage(EventId = 1605, EventName = "CleanupFailed", Level = LogLevel.Warning,
-        Message = "Pulizia non riuscita ({ErrorCode}): postazione Bloccata, avviso al gestore (SC-10).")]
-    public static partial void CleanupFailed(ILogger logger, string errorCode);
+        Message = "Pulizia non riuscita ({ErrorCode}): {Description} L'avviso al gestore lo crea il server dall'evento (SC-10, Q119).")]
+    public static partial void CleanupFailed(ILogger logger, string errorCode, string description);
 
     [LoggerMessage(EventId = 1606, EventName = "CleanupSucceeded", Level = LogLevel.Information,
         Message = "Pulizia riuscita: postazione Pronta.")]
@@ -249,6 +257,107 @@ internal static partial class AgentLog
     [LoggerMessage(EventId = 1609, EventName = "RetryCleanupRealigned", Level = LogLevel.Warning,
         Message = "Riprova pulizia {CommandId} con stato locale {State}: per il server la postazione e' Bloccata, allineamento a Pulizia e nuova pulizia.")]
     public static partial void RetryCleanupRealigned(ILogger logger, Guid commandId, StationState state);
+
+    // 1610-1649: passi della pulizia del piano 071 (profilo usa-e-getta, launcher). Mai percorsi, nomi di file o valori.
+    [LoggerMessage(EventId = 1610, EventName = "PartialCleanupAcknowledgedIgnored", Level = LogLevel.Information,
+        Message = "Agent:Cleanup:PartialCleanupAcknowledged = true ignorato: la pulizia ha tutti i passi del piano 071 ed e' completa.")]
+    public static partial void PartialCleanupAcknowledgedIgnored(ILogger logger);
+
+    [LoggerMessage(EventId = 1611, EventName = "CleanupStepSkippedDevMode", Level = LogLevel.Information,
+        Message = "Passo di pulizia {Step} saltato: SessionMode = CurrentUser (sviluppo, Q70); la pulizia non conta come completa.")]
+    public static partial void CleanupStepSkippedDevMode(ILogger logger, string step);
+
+    [LoggerMessage(EventId = 1612, EventName = "CleanupClientSidRejected", Level = LogLevel.Error,
+        Message = "Passo di pulizia {Step}: SID del cliente {Sid} non ammesso ({Reason}); nessuna operazione sul profilo.")]
+    public static partial void CleanupClientSidRejected(ILogger logger, string step, string sid, string reason);
+
+    [LoggerMessage(EventId = 1613, EventName = "ProfileHiveNotLoaded", Level = LogLevel.Information,
+        Message = "Registro dell'utente {Sid} non caricato (nessuna sessione): controllo dei reindirizzamenti non necessario.")]
+    public static partial void ProfileHiveNotLoaded(ILogger logger, string sid);
+
+    [LoggerMessage(EventId = 1614, EventName = "ProfileRedirected", Level = LogLevel.Warning,
+        Message = "Reindirizzamento fuori dal profilo del cliente: chiave {Key}, valore {ValueName} (Q118; nulla cancellato fuori dal profilo).")]
+    public static partial void ProfileRedirected(ILogger logger, string key, string valueName);
+
+    [LoggerMessage(EventId = 1615, EventName = "ClientLogoffNothingToDo", Level = LogLevel.Information,
+        Message = "Nessuna sessione del cliente da disconnettere.")]
+    public static partial void ClientLogoffNothingToDo(ILogger logger);
+
+    [LoggerMessage(EventId = 1616, EventName = "ClientLogoffRequested", Level = LogLevel.Information,
+        Message = "Logout della sessione {SessionId} del cliente (stato {State}): Win32 {Win32Error}.")]
+    public static partial void ClientLogoffRequested(ILogger logger, int sessionId, Cleanup.WtsSessionState state, int win32Error);
+
+    [LoggerMessage(EventId = 1617, EventName = "ClientLogoffCompleted", Level = LogLevel.Information,
+        Message = "Logout del cliente completato: {Count} sessioni chiuse.")]
+    public static partial void ClientLogoffCompleted(ILogger logger, int count);
+
+    [LoggerMessage(EventId = 1618, EventName = "ClientLogoffTimedOut", Level = LogLevel.Warning,
+        Message = "Logout del cliente non completato: {Remaining} sessioni ancora presenti.")]
+    public static partial void ClientLogoffTimedOut(ILogger logger, int remaining);
+
+    [LoggerMessage(EventId = 1619, EventName = "ClientProfileAbsent", Level = LogLevel.Information,
+        Message = "Nessun profilo registrato per {Sid}: niente da eliminare.")]
+    public static partial void ClientProfileAbsent(ILogger logger, string sid);
+
+    [LoggerMessage(EventId = 1620, EventName = "ClientProfileDeleteFailed", Level = LogLevel.Error,
+        Message = "Profilo di {Sid} non eliminato ({Reason}, Win32 {Win32Error}).")]
+    public static partial void ClientProfileDeleteFailed(ILogger logger, string sid, string reason, int win32Error);
+
+    [LoggerMessage(EventId = 1621, EventName = "ClientProfileDeleted", Level = LogLevel.Information,
+        Message = "Profilo di {Sid} eliminato con DeleteProfileW al tentativo {Attempt}.")]
+    public static partial void ClientProfileDeleted(ILogger logger, string sid, int attempt);
+
+    [LoggerMessage(EventId = 1622, EventName = "ClientProfileDeleteRetry", Level = LogLevel.Information,
+        Message = "Eliminazione del profilo di {Sid}: tentativo {Attempt} non riuscito (Win32 {Win32Error}), nuovo tentativo tra 2 s.")]
+    public static partial void ClientProfileDeleteRetry(ILogger logger, string sid, int attempt, int win32Error);
+
+    [LoggerMessage(EventId = 1623, EventName = "ClientProfileFolderDeleteError", Level = LogLevel.Warning,
+        Message = "Cartella del profilo di {Sid} rimasta: cancellazione gestita non riuscita ({ExceptionType}, 0x{HResult:X8}).")]
+    public static partial void ClientProfileFolderDeleteError(ILogger logger, string sid, string exceptionType, int hResult);
+
+    [LoggerMessage(EventId = 1624, EventName = "ClientProfileRemnants", Level = LogLevel.Warning,
+        Message = "Restano parti del profilo di {Sid} dopo l'eliminazione: {Remnant}.")]
+    public static partial void ClientProfileRemnants(ILogger logger, string sid, string remnant);
+
+    [LoggerMessage(EventId = 1625, EventName = "LauncherDataInvalid", Level = LogLevel.Error,
+        Message = "Pulizia dei file del launcher {Launcher}: voce di configurazione non valida ({Reason}).")]
+    public static partial void LauncherDataInvalid(ILogger logger, string launcher, string reason);
+
+    [LoggerMessage(EventId = 1626, EventName = "LauncherDataSkipped", Level = LogLevel.Information,
+        Message = "Launcher {Launcher} non installato (cartella assente): voce saltata.")]
+    public static partial void LauncherDataSkipped(ILogger logger, string launcher);
+
+    [LoggerMessage(EventId = 1627, EventName = "LauncherDataLinkInPath", Level = LogLevel.Warning,
+        Message = "Pulizia del launcher {Launcher}, schema {Pattern}: collegamento nel percorso, non seguito.")]
+    public static partial void LauncherDataLinkInPath(ILogger logger, string launcher, string pattern);
+
+    [LoggerMessage(EventId = 1628, EventName = "LauncherDataCleaned", Level = LogLevel.Information,
+        Message = "Pulizia del launcher {Launcher}, schema {Pattern}: {Count} elementi cancellati.")]
+    public static partial void LauncherDataCleaned(ILogger logger, string launcher, string pattern, int count);
+
+    [LoggerMessage(EventId = 1629, EventName = "LauncherDataCleanFailed", Level = LogLevel.Warning,
+        Message = "Pulizia del launcher {Launcher}, schema {Pattern}: non riuscita dopo il nuovo tentativo ({ExceptionType}, 0x{HResult:X8}).")]
+    public static partial void LauncherDataCleanFailed(ILogger logger, string launcher, string pattern, string exceptionType, int hResult);
+
+    [LoggerMessage(EventId = 1630, EventName = "FreshSessionTemporaryProfile", Level = LogLevel.Warning,
+        Message = "Nuovo accesso del cliente {Sid} con profilo temporaneo (Q117).")]
+    public static partial void FreshSessionTemporaryProfile(ILogger logger, string sid);
+
+    [LoggerMessage(EventId = 1631, EventName = "FreshSessionReady", Level = LogLevel.Information,
+        Message = "Nuovo accesso del cliente {Sid} con profilo nuovo.")]
+    public static partial void FreshSessionReady(ILogger logger, string sid);
+
+    [LoggerMessage(EventId = 1632, EventName = "FreshSessionOldProfile", Level = LogLevel.Information,
+        Message = "Sessione del cliente {Sid} con profilo creato prima dell'eliminazione: attesa di un profilo nuovo.")]
+    public static partial void FreshSessionOldProfile(ILogger logger, string sid);
+
+    [LoggerMessage(EventId = 1633, EventName = "FreshSessionTimedOut", Level = LogLevel.Warning,
+        Message = "Nessun nuovo accesso del cliente con profilo nuovo entro il tempo del passo (sessione attiva presente: {SessionPresent}).")]
+    public static partial void FreshSessionTimedOut(ILogger logger, bool sessionPresent);
+
+    [LoggerMessage(EventId = 1634, EventName = "CleanupClientAccountRejected", Level = LogLevel.Error,
+        Message = "Passo di pulizia {Step}: account del cliente {Sid} non ammesso ({Reason}); nessuna operazione su sessioni o profilo (client-account-rejected).")]
+    public static partial void CleanupClientAccountRejected(ILogger logger, string step, string sid, string reason);
 
     // 1650-1699: azioni del cliente (piano 038).
     [LoggerMessage(EventId = 1651, EventName = "ClientActionAccepted", Level = LogLevel.Information,
@@ -320,6 +429,10 @@ internal static partial class AgentLog
     [LoggerMessage(EventId = 1763, EventName = "ShellProfileUnavailable", Level = LogLevel.Error,
         Message = "Shell non avviata nella sessione {SessionId}: profilo del cliente non disponibile, nuovo tentativo.")]
     public static partial void ShellProfileUnavailable(ILogger logger, int sessionId);
+
+    [LoggerMessage(EventId = 1764, EventName = "ShellDefaultDaclUnrestricted", Level = LogLevel.Warning,
+        Message = "Agent:Shell:RestrictDefaultDacl = false: la shell nasce senza DACL predefinita ristretta, i thread creati dopo l'avvio non sono protetti (ripiego del piano 077, da riattivare).")]
+    public static partial void ShellDefaultDaclUnrestricted(ILogger logger);
 
     [LoggerMessage(EventId = 1702, EventName = "BackgroundWorkFailed", Level = LogLevel.Error,
         Message = "Lavoro in background {Name} terminato con un errore.")]

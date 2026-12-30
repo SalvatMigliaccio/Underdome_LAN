@@ -36,7 +36,7 @@ public sealed class CleanupRunnerTests
 
     [Fact]
     [Trait("Req", "SC-10")]
-    public async Task Run_NoStepsNoConsent_CleanupIncompleteBlockedAlert()
+    public async Task Run_NoStepsNoConsent_CleanupIncompleteBlockedNoAgentAlert()
     {
         await using var kit = await StartAsync(acknowledged: false);
 
@@ -50,9 +50,9 @@ public sealed class CleanupRunnerTests
         var state = await kit.State.GetAsync(TestContext.Current.CancellationToken);
         Assert.Equal(StationState.Blocked, state.State);
         Assert.False(state.CleanupPending);
-        var alert = kit.Alerts.Peek()!;
-        Assert.Equal(AgentAlertType.CleanupFailed, alert.Type);
-        Assert.Equal("cleanup-incomplete", alert.Code);
+
+        // Piano 071, Q119 = A: l'avviso lo crea il server dall'evento (con il codice), nessun ReportAlert dall'agente.
+        Assert.Equal(0, kit.Alerts.Count);
     }
 
     [Fact]
@@ -138,5 +138,235 @@ public sealed class CleanupRunnerTests
         Assert.Contains(events, e => e.Payload is StateChangedPayload { Trigger: AgentStateTrigger.BootCompletedNoSession });
         Assert.Contains(events, e => e.Type == AgentEventType.CleanupStarted);
         Assert.Equal(StationState.Ready, (await kit.State.GetAsync(TestContext.Current.CancellationToken)).State);
+    }
+
+    // Piano 071, criteri 1, 8 e 9: regola di completezza, sviluppo (CurrentUser), ripetizione dopo un riavvio.
+
+    private static (FakeCleanupStep[] Steps, List<string> Calls) RecordingSteps(IEnumerable<string> names)
+    {
+        var calls = new List<string>();
+        var steps = names.Select(name => new FakeCleanupStep(name, _ =>
+        {
+            lock (calls)
+            {
+                calls.Add(name);
+            }
+
+            return Task.FromResult(CleanupStepResult.Success);
+        })).ToArray();
+        return (steps, calls);
+    }
+
+    private static async Task<AgentUnit.Kit> StartWtsAsync(bool acknowledged, ICleanupStep[] steps, bool pending = false)
+    {
+        var kit = new AgentUnit.Kit(
+            T0,
+            o =>
+            {
+                o.SessionMode = Underdome.Agent.Configuration.AgentSessionMode.Wts;
+                o.ClientUserName = "Cliente";
+                o.Cleanup.PartialCleanupAcknowledged = acknowledged;
+                foreach (var step in steps)
+                {
+                    o.Cleanup.Steps.Add(step.Name);
+                }
+            },
+            steps);
+        await kit.Journal.InitializeAsync(TestContext.Current.CancellationToken);
+        await kit.Journal.SaveStateAsync(
+            LocalStationState.Initial(T0) with { State = StationState.Cleaning, OpenSessionId = Guid.NewGuid(), CleanupPending = pending },
+            TestContext.Current.CancellationToken);
+        return kit;
+    }
+
+    [Fact]
+    [Trait("Req", "SC-10")]
+    [Trait("Req", "AG-05")]
+    public async Task Run_WtsAllSixStepsSucceededNoConsent_Ready()
+    {
+        var (steps, calls) = RecordingSteps(CleanupStepNames.CanonicalOrder);
+        await using var kit = await StartWtsAsync(acknowledged: false, steps);
+
+        Assert.True(await kit.Cleanup.RunAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(CleanupStepNames.CanonicalOrder, calls);
+        Assert.Equal(StationState.Ready, (await kit.State.GetAsync(TestContext.Current.CancellationToken)).State);
+        Assert.Null(FailureCode(await kit.EventsAsync()));
+    }
+
+    [Fact]
+    [Trait("Req", "SC-10")]
+    public async Task Run_WtsFiveStepsNoConsent_CleanupIncomplete()
+    {
+        var (steps, _) = RecordingSteps(CleanupStepNames.CanonicalOrder.Where(n => n != CleanupStepNames.CleanLauncherData));
+        await using var kit = await StartWtsAsync(acknowledged: false, steps);
+
+        Assert.False(await kit.Cleanup.RunAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal("cleanup-incomplete", FailureCode(await kit.EventsAsync()));
+        Assert.Equal(StationState.Blocked, (await kit.State.GetAsync(TestContext.Current.CancellationToken)).State);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-10")]
+    public async Task Run_WtsAllSixStepsWithConsent_ReadyConsentIgnored()
+    {
+        var (steps, _) = RecordingSteps(CleanupStepNames.CanonicalOrder);
+        var logs = new Microsoft.Extensions.Logging.Testing.FakeLogCollector();
+        await using var kit = await StartWtsAsync(acknowledged: true, steps);
+        using var runner = new CleanupRunner(
+            kit.Journal, kit.State, kit.Clock, kit.Time, steps, kit.OptionsValue,
+            new Microsoft.Extensions.Logging.Testing.FakeLogger<CleanupRunner>(logs));
+
+        Assert.True(await runner.RunAsync(TestContext.Current.CancellationToken));
+        Assert.Contains(logs.GetSnapshot(), r => r.Id.Id == 1610 && r.Level == Microsoft.Extensions.Logging.LogLevel.Information);
+        Assert.DoesNotContain(logs.GetSnapshot(), r => r.Id.Id == 1608);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-10")]
+    [Trait("Req", "NF-09")]
+    public void Validator_StepsOutOfCanonicalOrder_Fails()
+    {
+        var reversed = AgentUnit.Options(o =>
+        {
+            foreach (var name in CleanupStepNames.CanonicalOrder.Reverse())
+            {
+                o.Cleanup.Steps.Add(name);
+            }
+        }).Value;
+        var subset = AgentUnit.Options(o =>
+        {
+            o.Cleanup.Steps.Add(CleanupStepNames.CloseClientApplications);
+            o.Cleanup.Steps.Add(CleanupStepNames.DeleteClientProfile);
+        }).Value;
+
+        Assert.Contains(Underdome.Agent.Configuration.AgentOptionsValidator.Collect(reversed, "Development"), f => f.Contains("ordine", StringComparison.Ordinal));
+        Assert.DoesNotContain(Underdome.Agent.Configuration.AgentOptionsValidator.Collect(subset, "Development"), f => f.Contains("ordine", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Req", "NF-09")]
+    [InlineData("DeleteClientProfile", 0, true)]
+    [InlineData("DeleteClientProfile", 901, true)]
+    [InlineData("PassoInventato", 60, true)]
+    [InlineData("AwaitFreshClientSession", 900, false)]
+    public void Validator_StepTimeouts_Checked(string step, int seconds, bool fails)
+    {
+        var options = AgentUnit.Options(o => o.Cleanup.StepTimeouts[step] = seconds).Value;
+
+        var failures = Underdome.Agent.Configuration.AgentOptionsValidator.Collect(options, "Development");
+
+        Assert.Equal(fails, failures.Any(f => f.Contains("StepTimeouts", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    [Trait("Req", "SC-10")]
+    public async Task Run_StepTimeoutsOverrideDefault()
+    {
+        // StepTimeoutSeconds = 60, ma il passo ha 120 s: a 61 s non e' ancora oltre il tempo.
+        var gate = new TaskCompletionSource<CleanupStepResult>();
+        var step = new FakeCleanupStep(CleanupStepNames.DeleteClientProfile, _ => gate.Task);
+        await using var kit = new AgentUnit.Kit(
+            T0,
+            o =>
+            {
+                o.SessionMode = Underdome.Agent.Configuration.AgentSessionMode.Wts;
+                o.Cleanup.PartialCleanupAcknowledged = true;
+                o.Cleanup.Steps.Add(step.Name);
+                o.Cleanup.StepTimeouts[step.Name] = 120;
+            },
+            [step]);
+        await kit.Journal.InitializeAsync(TestContext.Current.CancellationToken);
+        await kit.Journal.SaveStateAsync(LocalStationState.Initial(T0) with { State = StationState.Cleaning }, TestContext.Current.CancellationToken);
+
+        var run = kit.Cleanup.RunAsync(TestContext.Current.CancellationToken);
+        await Underdome.Server.Tests.Support.TimerTimeProvider.WaitUntilAsync(() => kit.Time.PendingTimers > 0, "timer del passo");
+        kit.Time.Advance(TimeSpan.FromSeconds(61));
+        await Task.Delay(20, TestContext.Current.CancellationToken);
+        Assert.False(run.IsCompleted);
+        kit.Time.Advance(TimeSpan.FromSeconds(60));
+
+        Assert.False(await run);
+        Assert.Equal("step-timeout", FailureCode(await kit.EventsAsync()));
+    }
+
+    [Fact]
+    [Trait("Req", "Q70")]
+    [Trait("Req", "Q69")]
+    public async Task Run_CurrentUserSixRealSteps_NoPlatformCallsCleanupIncomplete()
+    {
+        using var steps = new CleanupStepKit(mode: Underdome.Agent.Configuration.AgentSessionMode.CurrentUser);
+        var all = steps.AllSteps();
+        await using var kit = await StartAsync(acknowledged: false, all);
+
+        Assert.False(await kit.Cleanup.RunAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(0, steps.PlatformCalls);
+        Assert.Equal("cleanup-incomplete", FailureCode(await kit.EventsAsync()));
+    }
+
+    [Fact]
+    [Trait("Req", "Q70")]
+    public async Task Steps_CurrentUserCalledDirectly_SkipWithoutPlatformCalls()
+    {
+        using var steps = new CleanupStepKit(mode: Underdome.Agent.Configuration.AgentSessionMode.CurrentUser);
+        steps.Wts.Add(1, "Cliente", WtsSessionState.Active);
+        steps.ProfileList.Keys.Add(CleanupStepKit.ClientSid.Value);
+        var callsBefore = steps.Wts.Calls;
+
+        foreach (var step in steps.AllSteps().Skip(1))
+        {
+            Assert.True((await step.RunAsync(TestContext.Current.CancellationToken)).Succeeded, step.Name);
+        }
+
+        Assert.Equal(callsBefore, steps.Wts.Calls);
+        Assert.Equal(0, steps.PlatformCalls);
+        Assert.Equal(5, steps.Logs.GetSnapshot().Count(r => r.Id.Id == 1611));
+    }
+
+    [Fact]
+    [Trait("Req", "CV-02")]
+    public async Task Boot_RestartAfterStep3_CleanupRepeatedFromStep1()
+    {
+        var (steps, calls) = RecordingSteps(CleanupStepNames.CanonicalOrder);
+        await using var kit = await StartWtsAsync(acknowledged: false, steps, pending: true);
+
+        // Riavvio simulato a meta' pulizia (CleanupPending = 1 nel journal): il server non risponde, decide il journal.
+        await kit.Boot().RunAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(CleanupStepNames.CanonicalOrder, calls);
+        Assert.Equal(StationState.Ready, (await kit.State.GetAsync(TestContext.Current.CancellationToken)).State);
+        Assert.False((await kit.State.GetAsync(TestContext.Current.CancellationToken)).CleanupPending);
+    }
+
+    [Fact]
+    [Trait("Req", "D-22")]
+    public async Task Run_RetryCleanupAfterFailure_RepeatsAllSteps()
+    {
+        var calls = new List<string>();
+        var failOnce = true;
+        var steps = CleanupStepNames.CanonicalOrder.Select(name => (ICleanupStep)new FakeCleanupStep(name, _ =>
+        {
+            calls.Add(name);
+            if (name == CleanupStepNames.DeleteClientProfile && failOnce)
+            {
+                failOnce = false;
+                return Task.FromResult(CleanupStepResult.Failure("profile-remnants"));
+            }
+
+            return Task.FromResult(CleanupStepResult.Success);
+        })).ToArray();
+        await using var kit = await StartWtsAsync(acknowledged: false, steps);
+        Assert.False(await kit.Cleanup.RunAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(StationState.Blocked, (await kit.State.GetAsync(TestContext.Current.CancellationToken)).State);
+        calls.Clear();
+
+        // "Riprova pulizia" (D-22): Bloccata → Pulizia, poi tutti i passi da capo.
+        var applied = await kit.State.ApplyAsync(Underdome.Domain.Stations.StationTrigger.RetryCleanup, Underdome.Domain.Stations.ActorType.Operator, s => s, TestContext.Current.CancellationToken);
+        Assert.True(applied.IsSuccess);
+        Assert.True(await kit.Cleanup.RunAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(CleanupStepNames.CanonicalOrder, calls);
     }
 }

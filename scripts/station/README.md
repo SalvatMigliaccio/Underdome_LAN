@@ -4,7 +4,7 @@ Script PowerShell 7 che installano, aggiornano e disinstallano agente (`Underdom
 
 **Non eseguire mai sul PC di sviluppo.** Ogni script usa `SupportsShouldProcess` (`-WhatIf`, conferma per ogni passo) e ha test Pester con Mock; si esegue solo sul PC pilota, dall'utente, da PowerShell 7 avviato come amministratore (regola 6 di `CLAUDE.md`, D-15). Guida passo per passo: [`docs/guides/pilot-m4-agent-shell.md`](../../docs/guides/pilot-m4-agent-shell.md).
 
-Non toccano utenti, shell di Windows, accesso automatico, criteri o AppLocker: quelli sono M6 (`scripts/lockdown`).
+Non toccano utenti, shell di Windows, accesso automatico, criteri o AppLocker: quelli sono M6 (`scripts/lockdown`). Prima di disinstallare, annullare il lockdown con `scripts/lockdown/Remove-UnderdomeLockdown.ps1`; `-RemoveData` cancella anche il backup del lockdown.
 
 ## File
 
@@ -15,7 +15,7 @@ Non toccano utenti, shell di Windows, accesso automatico, criteri o AppLocker: q
 | `UnderdomeStation.psd1` | Nomi delle cartelle e degli eseguibili, SID dell'ACL della radice dei dati, testi del servizio, azioni di ripristino, sorgenti del registro eventi, chiavi del WebView2 Runtime (NF-09, NF-10) |
 | `tests/` | Test Pester: tutto simulato con Mock, file solo in `TestDrive` |
 
-Il pacchetto lo produce `scripts/publish-station.ps1` sul PC di sviluppo, in `artifacts/station/` (`Agent\`, `Shell\`, `ClientUi\`).
+Il pacchetto lo produce `scripts/publish-station.ps1` sul PC di sviluppo, in `artifacts/station/` (`Agent\`, `Shell\`, `ClientUi\`, `SessionHost\`). `SessionHost\Underdome.SessionHost.exe` è il segnaposto che `scripts/lockdown/Set-UnderdomeLockdown.ps1` imposta come shell di Winlogon del cliente (piani 069 e 072): è obbligatorio nel pacchetto, si copia con la stessa ACL della shell (Users lettura ed esecuzione, ereditata da `-InstallRoot`) e si rimuove con la disinstallazione.
 
 ## Ordine di esecuzione (sul PC pilota)
 

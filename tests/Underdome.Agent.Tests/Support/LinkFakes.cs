@@ -199,12 +199,15 @@ internal static class AgentUnit
             Alerts = new AlertQueue(Clock, Options(), NullLogger<AlertQueue>.Instance);
             ServerData = new ServerDataStore(Journal);
             BootState = new BootState();
-            Cleanup = new CleanupRunner(Journal, State, Clock, Alerts, Time, steps ?? [], OptionsValue, NullLogger<CleanupRunner>.Instance);
+            Cleanup = new CleanupRunner(Journal, State, Clock, Time, steps ?? [], OptionsValue, NullLogger<CleanupRunner>.Instance, RunState);
         }
 
         public IOptions<AgentOptions> OptionsValue { get; }
 
         public CleanupRunner Cleanup { get; }
+
+        /// <summary>Piano 071: stato della pulizia condiviso con i passi.</summary>
+        public CleanupRunState RunState { get; } = new();
 
         public Underdome.Server.Tests.Support.TimerTimeProvider Time { get; }
 

@@ -48,7 +48,8 @@
   ],
   "allowedNativeExecutables": [
     { "name": "Underdome.Agent.exe", "reason": "Apphost .NET dell'agente (piano 046)." },
-    { "name": "Underdome.Shell.exe", "reason": "Apphost .NET della shell (piano 046)." }
+    { "name": "Underdome.Shell.exe", "reason": "Apphost .NET della shell (piano 046)." },
+    { "name": "Underdome.SessionHost.exe", "reason": "Apphost .NET del segnaposto della shell di Winlogon (piani 069 e 072)." }
   ],
   "forbiddenFileExtensions": [
     { "extension": ".sys", "reason": "Driver in modalita' kernel (AG-11, D-05)." },

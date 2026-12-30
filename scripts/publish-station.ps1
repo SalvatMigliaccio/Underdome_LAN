@@ -6,15 +6,16 @@
   Passi, fermandosi al primo errore:
     1. controllo dei prerequisiti (dotnet, node, npm) senza installare nulla;
     2. svuotamento della cartella di uscita (predefinita: artifacts/station nella radice del repository);
-    3. dotnet publish di src/Underdome.Agent e src/Underdome.Shell (-c Release -r win-x64 --self-contained false);
+    3. dotnet publish di src/Underdome.Agent, src/Underdome.Shell e src/Underdome.SessionHost (segnaposto della shell di
+       Winlogon, piano 072) (-c Release -r win-x64 --self-contained false);
     4. npm run build di @underdome/client-ui e copia di web/client-ui/dist;
     5. rimozione dal pacchetto di appsettings.Local.json e appsettings.Development.json (configurazione
        locale e di sviluppo non si distribuiscono) e controllo che non ci siano file di segreti.
-  Il risultato ha la struttura attesa da scripts/station/Install-UnderdomeStation.ps1: Agent\, Shell\, ClientUi\.
+  Il risultato ha la struttura attesa da scripts/station/Install-UnderdomeStation.ps1: Agent\, Shell\, ClientUi\, SessionHost\.
   Nessun segreto e nessun indirizzo del server nei file prodotti: l'indirizzo lo scrive 'enroll' sul pilota.
   Non installa nulla e non tocca servizi, utenti o criteri di questa macchina (regola 6 di CLAUDE.md).
   DA VERIFICARE SUL PC DI SVILUPPO: 'dotnet publish -r win-x64' può aggiungere la sezione win-x64 ai
-  packages.lock.json di agente e shell; se succede, controlla il diff e versiona i lock file aggiornati.
+  packages.lock.json di agente, shell e segnaposto; se succede, controlla il diff e versiona i lock file aggiornati.
 .PARAMETER OutputPath
   Cartella di uscita. Predefinita: artifacts/station nella radice del repository. Se esiste e non è vuota
   deve stare dentro il repository (viene svuotata).
@@ -103,6 +104,7 @@ $output = Resolve-StationOutputPath -RepoRoot $root -Path $OutputPath
 $agentOut = Join-Path -Path $output -ChildPath 'Agent'
 $shellOut = Join-Path -Path $output -ChildPath 'Shell'
 $clientUiOut = Join-Path -Path $output -ChildPath 'ClientUi'
+$sessionHostOut = Join-Path -Path $output -ChildPath 'SessionHost'
 $clientUiDist = Join-Path -Path $root -ChildPath 'web/client-ui/dist'
 
 Write-Host '==> Controllo dei prerequisiti' -ForegroundColor Cyan
@@ -126,6 +128,7 @@ try {
     foreach ($project in @(
             @{ Path = 'src/Underdome.Agent'; Output = $agentOut }
             @{ Path = 'src/Underdome.Shell'; Output = $shellOut }
+            @{ Path = 'src/Underdome.SessionHost'; Output = $sessionHostOut }
         )) {
         if ($PSCmdlet.ShouldProcess($project.Path, "dotnet publish Release win-x64 framework-dependent in '$($project.Output)'")) {
             $projectPath = $project.Path
@@ -154,7 +157,7 @@ finally {
 }
 
 if ($PSCmdlet.ShouldProcess($output, 'Rimozione di appsettings.Local.json e appsettings.Development.json e controllo dei segreti')) {
-    foreach ($folder in @($agentOut, $shellOut)) {
+    foreach ($folder in @($agentOut, $shellOut, $sessionHostOut)) {
         foreach ($name in @('appsettings.Local.json', 'appsettings.Development.json')) {
             $path = Join-Path -Path $folder -ChildPath $name
             if (Test-Path -LiteralPath $path) {
@@ -167,6 +170,6 @@ if ($PSCmdlet.ShouldProcess($output, 'Rimozione di appsettings.Local.json e apps
     if ($secrets.Count -gt 0) {
         throw "Il pacchetto contiene file che non devono essere distribuiti: $(@($secrets | ForEach-Object { $_.Name }) -join ', ')."
     }
-    Write-Host "Pacchetto della postazione pronto in $output (Agent, Shell, ClientUi)." -ForegroundColor Green
+    Write-Host "Pacchetto della postazione pronto in $output (Agent, Shell, ClientUi, SessionHost)." -ForegroundColor Green
     Write-Host '  Copialo sul PC pilota e segui docs/guides/pilot-m4-agent-shell.md.' -ForegroundColor Cyan
 }

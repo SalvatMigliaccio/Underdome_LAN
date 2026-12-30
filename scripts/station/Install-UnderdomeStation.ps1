@@ -13,10 +13,12 @@
        pacchetto (Agent:CacheDirectory diversa, non annidata e nella stessa radice; piano 055), radice dei dati e
        sottocartelle già esistenti (Agent, Cache, media) né collegamenti né create da altri utenti (piano 053);
     2. arresto del servizio dell'agente, se esiste già;
-    3. copia di Agent, Shell e ClientUi in -InstallRoot (sostituzione completa; gli appsettings.Local.json
-       già presenti si conservano, quelli eventualmente presenti nel pacchetto si scartano);
+    3. copia di Agent, Shell, ClientUi e SessionHost (segnaposto della shell del cliente, piani 069 e 072) in -InstallRoot
+       (sostituzione completa; gli appsettings.Local.json già presenti si conservano, quelli eventualmente presenti
+       nel pacchetto si scartano);
     4. ACL di -InstallRoot: SYSTEM e Administrators controllo completo, Users lettura ed esecuzione,
-       ereditarietà disattivata (il cliente non può sostituire i binari, SC-01);
+       ereditarietà disattivata, ereditata da tutte le sottocartelle, SessionHost compresa (il cliente non può
+       sostituire i binari, SC-01);
     5. Agent\appsettings.Local.json con Agent:ClientUserName e Agent:Shell:ExecutablePath, scritto solo se
        assente; mai segreti e mai Agent:Cleanup:PartialCleanupAcknowledged (Q69); percorsi della shell
        allineati a -InstallRoot se diversi da quelli del pacchetto;
@@ -31,7 +33,7 @@
   Non esegue 'enroll' (serve il codice monouso, Q71: passo manuale della guida) e non tocca utenti,
   shell di Windows, accesso automatico o criteri (M6). Nessun segreto negli argomenti o nei log.
 .PARAMETER PackagePath
-  Cartella prodotta da scripts/publish-station.ps1, con le sottocartelle Agent, Shell e ClientUi.
+  Cartella prodotta da scripts/publish-station.ps1, con le sottocartelle Agent, Shell, ClientUi e SessionHost.
 .PARAMETER ClientUserName
   Utente Windows standard del cliente, già creato a mano (Fase 0). Se è amministratore lo script si ferma.
 .PARAMETER InstallRoot
@@ -173,6 +175,8 @@ function Assert-StationPackage {
         (Join-Path -Path (Join-Path -Path $Path -ChildPath $Settings.Components.Shell) -ChildPath $Settings.ShellExecutable)
         (Join-Path -Path (Join-Path -Path $Path -ChildPath $Settings.Components.Shell) -ChildPath 'appsettings.json')
         (Join-Path -Path (Join-Path -Path $Path -ChildPath $Settings.Components.ClientUi) -ChildPath $Settings.ClientUiEntry)
+        # Segnaposto della shell del cliente (piano 072, par. 5.5): richiesto da Set-UnderdomeLockdown.ps1.
+        (Join-Path -Path (Join-Path -Path $Path -ChildPath $Settings.Components.SessionHost) -ChildPath $Settings.SessionHostExecutable)
     )
     foreach ($file in $required) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
@@ -861,7 +865,7 @@ if ($PSCmdlet.ShouldProcess($root, 'Creazione della cartella d''installazione e 
     $null = New-Item -ItemType Directory -Path $root -Force
     Set-Content -LiteralPath (Join-Path -Path $root -ChildPath $settings.MarkerFile) -Value 'Cartella d''installazione Underdome (piano 046). Non cancellare: la usa Uninstall-UnderdomeStation.ps1.' -Encoding utf8NoBOM
 }
-foreach ($component in @('Agent', 'Shell', 'ClientUi')) {
+foreach ($component in @('Agent', 'Shell', 'ClientUi', 'SessionHost')) {
     $folder = $settings.Components[$component]
     Copy-StationComponent -Source (Join-Path -Path $package -ChildPath $folder) -Destination (Join-Path -Path $root -ChildPath $folder) `
         -LocalSettingsFile $settings.LocalSettingsFile

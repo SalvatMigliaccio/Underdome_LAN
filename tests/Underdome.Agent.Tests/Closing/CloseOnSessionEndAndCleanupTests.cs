@@ -82,7 +82,7 @@ public sealed class CloseOnSessionEndAndCleanupTests
             o.Cleanup.PartialCleanupAcknowledged = acknowledged;
         });
         return new CleanupRunner(
-            kit.Unit.Journal, kit.Unit.State, kit.Unit.Clock, kit.Unit.Alerts, kit.Unit.Time, [new CloseClientApplicationsStep(kit.Closer)], options,
+            kit.Unit.Journal, kit.Unit.State, kit.Unit.Clock, kit.Unit.Time, [new CloseClientApplicationsStep(kit.Closer)], options,
             NullLogger<CleanupRunner>.Instance);
     }
 }

@@ -129,6 +129,31 @@ public sealed class RetryCleanupReconciliationTests
             return issued.CommandId!.Value;
         }
 
+        /// <summary>Piano 076: "Riprova pulizia" con salto del controllo dei reindirizzamenti, dopo un avviso
+        /// <c>CleanupFailed</c> con <c>errorCode = profile-redirected</c>.</summary>
+        public async Task<Guid> IssueRetryCleanupSkippingRedirectionCheckAsync()
+        {
+            await Factory.WithDbAsync(async db =>
+            {
+                var now = Time.GetUtcNow();
+                db.Alerts.Add(new Alert
+                {
+                    Id = Guid.CreateVersion7(now),
+                    StationId = StationId,
+                    Type = AlertType.CleanupFailed,
+                    CreatedAt = now,
+                    DetailsJson = JsonDefaults.Serialize(new { stationId = StationId, stationNumber = 1, errorCode = "profile-redirected" }),
+                });
+                return await db.SaveChangesAsync(Ct);
+            });
+
+            using var scope = Factory.Services.CreateScope();
+            var commands = scope.ServiceProvider.GetRequiredService<ICommandService>();
+            var issued = await commands.IssueAsync(StationId, CommandType.RetryCleanup, new RetryCleanupPayload(true), Actor.Operator(OperatorId), Ct);
+            Assert.True(issued.IsIssued);
+            return issued.CommandId!.Value;
+        }
+
         public async Task<CompleteOutcome> CompleteAsync(Guid commandId, CommandOutcome outcome)
         {
             using var scope = Factory.Services.CreateScope();
@@ -233,6 +258,29 @@ public sealed class RetryCleanupReconciliationTests
         Assert.Equal(StationState.Ready, await s.StateAsync());
         Assert.Equal(stateEvents.Count, (await s.StateEventsAsync()).Count);
         Assert.Single(await s.AuditAsync(AuditActions.CommandCompleted), a => a.TargetId == commandId.ToString());
+    }
+
+    // Req: D-22, CV-02 - piano 076, criterio 6: il payload RetryCleanupPayload(true) non cambia la correlazione
+    // RetryCleanup <-> CleanupStarted.
+    [Fact]
+    [Trait("Req", "D-22")]
+    [Trait("Req", "CV-02")]
+    [Trait("Req", "SC-06")]
+    public async Task SkipRedirectionCheckPayload_EventsBeforeResult_CorrelatedAsBefore_ReadyAndSucceeded()
+    {
+        await using var s = await Scenario.BlockedAsync();
+        var commandId = await s.IssueRetryCleanupSkippingRedirectionCheckAsync();
+        Assert.NotNull((await s.CommandAsync(commandId)).PayloadJson);
+        s.Time.Advance(TimeSpan.FromSeconds(2));
+
+        var ack = await s.Agent.ReportEventsAsync(s.NextEvent(AgentEventType.CleanupStarted), s.NextEvent(AgentEventType.CleanupSucceeded));
+
+        Assert.Empty(ack.Rejected);
+        Assert.Equal(StationState.Ready, await s.StateAsync());
+        Assert.Equal(CommandStatus.Succeeded, (await s.CommandAsync(commandId)).Status);
+        var retry = Assert.Single(await s.StateEventsAsync(), e => e.Trigger == StationTrigger.RetryCleanup);
+        Assert.Equal(CorrelatedReason, retry.Reason);
+        Assert.Equal(s.OperatorId, retry.ActorId);
     }
 
     [Fact]

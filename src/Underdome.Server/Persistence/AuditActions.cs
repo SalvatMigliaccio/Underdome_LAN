@@ -114,6 +114,10 @@ public static class AuditActions
     /// (piano 050, par. 5.3, Q86 = A): il comando resta <c>Expired</c>, la transizione si applica comunque.</summary>
     public const string RetryCleanupReconciled = "RetryCleanupReconciled";
 
+    /// <summary>"Riprova pulizia" emesso dal gestore saltando il controllo dei reindirizzamenti del profilo
+    /// (piano 076, I-3, SC-06, SC-10): dettagli solo id della postazione, del comando e dell'ultimo avviso CleanupFailed.</summary>
+    public const string RetryCleanupRedirectionCheckSkipped = "RetryCleanupRedirectionCheckSkipped";
+
     /// <summary>Buco temporale di sessione segnalato dall'agente (piano 013, TR-06).</summary>
     public const string SessionGapDetected = "SessionGapDetected";
 

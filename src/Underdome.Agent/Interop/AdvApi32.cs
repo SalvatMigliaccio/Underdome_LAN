@@ -5,7 +5,7 @@ namespace Underdome.Agent.Interop;
 
 /// <summary>
 /// Import di <c>advapi32.dll</c>: token primario dell'utente e avvio di un processo con quel token (piano 040); privilegio di
-/// spegnimento del token del servizio e spegnimento di Windows (piano 045).
+/// spegnimento del token del servizio e spegnimento di Windows (piano 045); DACL predefinita del token della shell (piano 077).
 /// </summary>
 // Req: SC-01, AG-12
 internal static partial class AdvApi32
@@ -18,6 +18,12 @@ internal static partial class AdvApi32
     internal const int SecurityImpersonation = 2;
     internal const int TokenPrimary = 1;
     internal const int TokenUserClass = 1;
+
+    /// <summary><c>TokenGroups</c> (piano 077, par. 5.2): gruppi del token della sessione del cliente.</summary>
+    internal const int TokenGroupsClass = 2;
+
+    /// <summary><c>TokenDefaultDacl</c> (piano 077, par. 5.1): DACL predefinita del token duplicato per la shell.</summary>
+    internal const int TokenDefaultDaclClass = 6;
     internal const uint CreateUnicodeEnvironment = 0x0000_0400;
     internal const uint TokenAdjustPrivileges = 0x0020;
     internal const uint SePrivilegeEnabled = 0x0000_0002;
@@ -69,6 +75,14 @@ internal static partial class AdvApi32
     [LibraryImport("advapi32.dll", EntryPoint = "GetTokenInformation", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool GetTokenInformation(SafeKernelHandle token, int informationClass, IntPtr information, uint length, out uint returnLength);
+
+    /// <summary>
+    /// Piano 077, par. 5.1 (I-1): solo <c>TokenDefaultDacl</c> sul token primario duplicato per la shell, prima di
+    /// <c>CreateProcessAsUserW</c>. Unico chiamante <c>NativeSessions.StartProcessAsSessionUser</c>; mai token di altri processi.
+    /// </summary>
+    [LibraryImport("advapi32.dll", EntryPoint = "SetTokenInformation", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool SetTokenInformation(SafeKernelHandle token, int informationClass, IntPtr information, uint length);
 
     [LibraryImport("advapi32.dll", EntryPoint = "CreateProcessAsUserW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -129,6 +143,13 @@ internal static partial class AdvApi32
         public int Length;
         public IntPtr SecurityDescriptor;
         public int InheritHandle;
+    }
+
+    /// <summary><c>TOKEN_DEFAULT_DACL</c> (piano 077): puntatore all'ACL, fissata in memoria dal chiamante.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TokenDefaultDacl
+    {
+        public IntPtr DefaultDacl;
     }
 
     /// <summary><c>LUID</c>.</summary>

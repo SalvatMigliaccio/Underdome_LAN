@@ -9,11 +9,13 @@
   Passi, ognuno confermato con ShouldProcess (con -WhatIf non cambia nulla):
     1. arresto e rimozione del servizio dell'agente;
     2. rimozione della cartella d'installazione (intera solo se contiene il marcatore scritto
-       dall'installazione; altrimenti solo le sottocartelle Agent, Shell e ClientUi);
+       dall'installazione; altrimenti solo le sottocartelle Agent, Shell, ClientUi e SessionHost);
     3. rimozione delle sorgenti del registro eventi di agente e shell (gli eventi già scritti restano);
     4. con -RemoveData anche la cartella dei dati (journal, token cifrato, cache): senza, restano e una
        reinstallazione riparte senza nuova registrazione (NF-08).
-  Non tocca utenti, shell di Windows o criteri (M6).
+  Non tocca utenti, shell di Windows o criteri (M6): prima di disinstallare, annulla il lockdown con
+  scripts/lockdown/Remove-UnderdomeLockdown.ps1 (piano 072), altrimenti il cliente resterebbe con il segnaposto
+  come shell e senza agente. Con -RemoveData si perde anche il backup del lockdown (ProgramData\Underdome\Lockdown).
 .PARAMETER InstallRoot
   Cartella d'installazione (predefinita: %ProgramFiles%\Underdome).
 .PARAMETER ServiceName
@@ -191,7 +193,7 @@ if (Test-Path -LiteralPath $root -PathType Container) {
     }
     else {
         Write-Warning "'$root' non contiene '$($settings.MarkerFile)': si rimuovono solo le sottocartelle dei componenti."
-        foreach ($component in @('Agent', 'Shell', 'ClientUi')) {
+        foreach ($component in @('Agent', 'Shell', 'ClientUi', 'SessionHost')) {
             $folder = Join-Path -Path $root -ChildPath $settings.Components[$component]
             if ((Test-Path -LiteralPath $folder -PathType Container) -and $PSCmdlet.ShouldProcess($folder, 'Rimozione del componente')) {
                 Remove-Item -LiteralPath $folder -Recurse -Force

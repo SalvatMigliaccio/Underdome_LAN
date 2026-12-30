@@ -202,6 +202,12 @@ public sealed class ProtectedDirectoriesTests : IDisposable
         { "agent", "reparse" },
         { "agent", "acl" },
         { "agent", "file" },
+        { "root", "vanish-owner" },
+        { "root", "vanish-acl" },
+        { "agent", "vanish-owner" },
+        { "agent", "vanish-acl" },
+        { "root", "vanish" },
+        { "agent", "vanish" },
     };
 
     [Theory]
@@ -235,10 +241,16 @@ public sealed class ProtectedDirectoriesTests : IDisposable
     [Theory]
     [Trait("Req", "SC-01")]
     [Trait("Req", "FE-11")]
+    [Trait("Req", "D-31")]
     [InlineData("cache", "client-owner")]
     [InlineData("cache", "reparse")]
     [InlineData("cache", "acl")]
     [InlineData("cache", "file")]
+    [InlineData("cache", "vanish-owner")]
+    [InlineData("media", "vanish-owner")]
+    [InlineData("cache", "vanish-acl")]
+    [InlineData("media", "vanish-acl")]
+    [InlineData("media", "vanish")]
     [InlineData("media", "client-owner")]
     [InlineData("media", "reparse")]
     [InlineData("media", "acl")]
@@ -314,6 +326,18 @@ public sealed class ProtectedDirectoriesTests : IDisposable
             case "reparse":
                 Directory.CreateDirectory(path);
                 _fs.ReparsePoints.Add(path);
+                break;
+            case "vanish-owner":
+                // Piano 070 (N-7): cartella sparita tra la creazione e la verifica (Inspect).
+                _fs.Throws["owner:" + path] = new DirectoryNotFoundException("sparita");
+                break;
+            case "vanish-acl":
+                // Piano 070 (N-7): cartella sparita durante la lettura dell'ACL (MatchesExpected).
+                _fs.Throws["acl:" + path] = new FileNotFoundException("sparita");
+                break;
+            case "vanish":
+                // Piano 070 (N-7): creata e subito rimossa da altri prima della verifica.
+                _fs.AfterCreate[path] = p => Directory.Delete(p);
                 break;
             case "acl":
                 Directory.CreateDirectory(path);

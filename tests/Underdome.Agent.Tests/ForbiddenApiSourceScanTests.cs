@@ -164,6 +164,8 @@ public sealed class ForbiddenApiSourceScanTests
         var files = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
         Assert.Contains(files, f => Path.GetFileName(f) == "Underdome.Agent.dll");
         Assert.Contains(files, f => Path.GetFileName(f) == "Underdome.Shell.dll");
+        // Piano 069 par. 5.1 e 072 par. 5.5 (qa M6): il pacchetto comprende il segnaposto della shell di Winlogon.
+        Assert.Contains(files, f => Path.GetFileName(f) == "Underdome.SessionHost.dll");
 
         var forbiddenExtensions = Constraints.ForbiddenFileExtensions.Select(e => e.Extension).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var drivers = files.Where(f => forbiddenExtensions.Contains(Path.GetExtension(f))).Select(f => Path.GetRelativePath(root, f)).ToList();

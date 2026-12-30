@@ -16,10 +16,12 @@ namespace Underdome.Agent.Cleanup;
 /// Percorso di pulizia a passi (piano 038, par. 5.4; CV-02, SC-10, Q69):
 /// <list type="number">
 /// <item><c>CleanupPending = 1</c> nel journal ed evento <c>CleanupStarted</c>;</item>
-/// <item>passi di <c>Agent:Cleanup:Steps</c> in ordine, ciascuno con <c>StepTimeoutSeconds</c>;</item>
-/// <item>passo fallito o oltre il tempo → <c>CleanupFailed(codice)</c>, avviso, Bloccata;</item>
-/// <item>tutti riusciti ma senza <c>PartialCleanupAcknowledged</c> → <c>CleanupFailed("cleanup-incomplete")</c>: in M4
-///   nessuna postazione torna Pronta senza i passi di M6 se non c'e' il consenso esplicito;</item>
+/// <item>passi di <c>Agent:Cleanup:Steps</c> in ordine, ciascuno con il suo tempo massimo (<c>StepTimeouts</c> o
+///   <c>StepTimeoutSeconds</c>, piano 071); in <c>CurrentUser</c> i passi del 071 si saltano (Q70);</item>
+/// <item>passo fallito o oltre il tempo → <c>CleanupFailed(codice)</c>, Bloccata; l'avviso sul pannello lo crea il server
+///   dall'evento (piano 071, Q119 = A: nessun <c>ReportAlert</c> in piu');</item>
+/// <item>tutti riusciti: con l'insieme completo dei passi del 071 in <c>Wts</c> la pulizia e' completa e porta a Pronta senza
+///   consenso; altrimenti senza <c>PartialCleanupAcknowledged</c> → <c>CleanupFailed("cleanup-incomplete")</c> (Q69);</item>
 /// <item>riuscita → <c>CleanupSucceeded</c>, Pronta, sessione, pausa e richiesta di accesso azzerate.</item>
 /// </list>
 /// Un solo percorso alla volta; parte solo da Pulizia. Un riavvio a meta' lo ripete (<c>BootCompletedNoSession</c>).
@@ -30,11 +32,13 @@ internal sealed class CleanupRunner : ICleanupRunner, IDisposable
     private readonly IAgentJournal _journal;
     private readonly ILocalStateStore _state;
     private readonly IAgentClock _clock;
-    private readonly IAlertReporter _alerts;
     private readonly TimeProvider _time;
     private readonly IReadOnlyList<ICleanupStep> _steps;
-    private readonly TimeSpan _stepTimeout;
+    private readonly AgentCleanupOptions _cleanupOptions;
     private readonly bool _partialAcknowledged;
+    private readonly bool _complete;
+    private readonly bool _devMode;
+    private readonly CleanupRunState _runState;
     private readonly ILogger<CleanupRunner> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -42,23 +46,27 @@ internal sealed class CleanupRunner : ICleanupRunner, IDisposable
         IAgentJournal journal,
         ILocalStateStore state,
         IAgentClock clock,
-        IAlertReporter alerts,
         TimeProvider time,
         IEnumerable<ICleanupStep> availableSteps,
         IOptions<AgentOptions> options,
-        ILogger<CleanupRunner> logger)
+        ILogger<CleanupRunner> logger,
+        CleanupRunState? runState = null)
     {
         ArgumentNullException.ThrowIfNull(availableSteps);
         ArgumentNullException.ThrowIfNull(options);
         _journal = journal;
         _state = state;
         _clock = clock;
-        _alerts = alerts;
         _time = time;
         _logger = logger;
+        _runState = runState ?? new CleanupRunState();
         var cleanup = options.Value.Cleanup;
-        _stepTimeout = TimeSpan.FromSeconds(cleanup.StepTimeoutSeconds);
+        _cleanupOptions = cleanup;
         _partialAcknowledged = cleanup.PartialCleanupAcknowledged;
+        _devMode = options.Value.SessionMode != AgentSessionMode.Wts;
+
+        // Piano 071, par. 5.3: completa solo con tutti i passi del 071, in Wts (in CurrentUser i passi si saltano).
+        _complete = !_devMode && CleanupStepNames.CompleteSet.All(name => cleanup.Steps.Contains(name, StringComparer.Ordinal));
 
         // Ordine da configurazione; un nome senza passo registrato e' un errore di configurazione (gia' fermato dal validatore).
         var byName = availableSteps.ToDictionary(s => s.Name, StringComparer.Ordinal);
@@ -66,7 +74,11 @@ internal sealed class CleanupRunner : ICleanupRunner, IDisposable
             ? step
             : throw new InvalidOperationException($"Passo di pulizia non disponibile: {name}."))];
 
-        if (_partialAcknowledged)
+        if (_partialAcknowledged && _complete)
+        {
+            AgentLog.PartialCleanupAcknowledgedIgnored(_logger);
+        }
+        else if (_partialAcknowledged)
         {
             AgentLog.PartialCleanupAcknowledged(_logger);
         }
@@ -87,10 +99,18 @@ internal sealed class CleanupRunner : ICleanupRunner, IDisposable
 
             await _state.UpdateAsync(s => s with { CleanupPending = true }, cancellationToken).ConfigureAwait(false);
             await _journal.AppendEventAsync(AgentEventType.CleanupStarted, null, _clock.UtcNow, cancellationToken).ConfigureAwait(false);
+            _runState.BeginCleanup(_time.GetUtcNow());
             AgentLog.CleanupStarted(_logger, _steps.Count, _partialAcknowledged);
 
             foreach (var step in _steps)
             {
+                if (_devMode && CleanupStepNames.WtsOnly.Contains(step.Name))
+                {
+                    // Q70: in sviluppo nessun passo tocca sessione, profilo o file dello sviluppatore.
+                    AgentLog.CleanupStepSkippedDevMode(_logger, step.Name);
+                    continue;
+                }
+
                 var result = await RunStepAsync(step, cancellationToken).ConfigureAwait(false);
                 if (!result.Succeeded)
                 {
@@ -103,7 +123,7 @@ internal sealed class CleanupRunner : ICleanupRunner, IDisposable
                 AgentLog.CleanupStepSucceeded(_logger, step.Name);
             }
 
-            if (!_partialAcknowledged)
+            if (!_complete && !_partialAcknowledged)
             {
                 // Q69: senza i passi di M6 la pulizia non e' completa; senza consenso esplicito mai Pronta (SC-06, SC-10).
                 await FailAsync(CommandErrorCodes.CleanupIncomplete, cancellationToken).ConfigureAwait(false);
@@ -135,7 +155,7 @@ internal sealed class CleanupRunner : ICleanupRunner, IDisposable
     {
         using var stepCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var running = step.RunAsync(stepCts.Token);
-        var timeout = Task.Delay(_stepTimeout, _time, stepCts.Token);
+        var timeout = Task.Delay(_cleanupOptions.TimeoutFor(step.Name), _time, stepCts.Token);
         var finished = await Task.WhenAny(running, timeout).ConfigureAwait(false);
         if (finished != running)
         {
@@ -176,12 +196,13 @@ internal sealed class CleanupRunner : ICleanupRunner, IDisposable
             .ConfigureAwait(false);
         await _state.ApplyAsync(StationTrigger.CleanupFailed, ActorType.Agent, s => s with { CleanupPending = false }, cancellationToken)
             .ConfigureAwait(false);
-        AgentLog.CleanupFailed(_logger, code);
-        _alerts.Report(AgentAlertType.CleanupFailed, code, CleanupMessages.For(code));
+        // Piano 071, Q119 = A: l'avviso sul pannello lo crea il server dall'evento CleanupFailed (con il codice); il testo resta
+        // solo nel log.
+        AgentLog.CleanupFailed(_logger, code, CleanupMessages.For(code));
     }
 }
 
-/// <summary>Testi degli avvisi di pulizia per il pannello (mai dati del cliente).</summary>
+/// <summary>Descrizioni dei codici di pulizia fallita, solo per il log (piano 071, Q119 = A; mai dati del cliente).</summary>
 internal static class CleanupMessages
 {
     public static string For(string code) => code switch
@@ -190,6 +211,15 @@ internal static class CleanupMessages
             "Pulizia incompleta: mancano i passi di pulizia del profilo e dei launcher. Postazione bloccata (consenso PartialCleanupAcknowledged assente).",
         CommandErrorCodes.StepTimeout => "Un passo della pulizia non e' terminato in tempo. Postazione bloccata.",
         CommandErrorCodes.AppsStillRunning => "Alcune applicazioni del cliente non si sono chiuse. Postazione bloccata.",
+        CommandErrorCodes.ProfileRedirected => "Cartelle o variabili del cliente spostate fuori dal profilo. Postazione bloccata.",
+        CommandErrorCodes.LogoffFailed => "Disconnessione del cliente non riuscita. Postazione bloccata.",
+        CommandErrorCodes.ProfileDeleteFailed => "Profilo del cliente non eliminato. Postazione bloccata.",
+        CommandErrorCodes.ProfileRemnants => "Restano chiavi o file del profilo del cliente. Postazione bloccata.",
+        CommandErrorCodes.LauncherCleanFailed => "Pulizia dei file di un launcher non riuscita. Postazione bloccata.",
+        CommandErrorCodes.FreshSessionTimeout => "Nuovo accesso automatico del cliente non avvenuto in tempo. Postazione bloccata.",
+        CommandErrorCodes.TemporaryProfile => "Windows ha caricato un profilo temporaneo per il cliente. Postazione bloccata.",
+        CommandErrorCodes.ClientAccountRejected =>
+            "Account del cliente non ammesso (amministratore, gruppo vietato o fuori dal gruppo dei clienti): nessun logout ne' eliminazione del profilo. Postazione bloccata.",
         _ => "Pulizia della postazione non riuscita. Postazione bloccata.",
     };
 }

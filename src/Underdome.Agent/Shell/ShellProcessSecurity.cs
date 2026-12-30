@@ -15,7 +15,9 @@ namespace Underdome.Agent.Shell;
 ///   impliciti e non puo' riscrivere la DACL.</description></item>
 /// </list>
 /// Cosi' il codice del cliente non puo' terminare la shell, leggerne o scriverne la memoria, sospenderne i thread o
-/// iniettarvi codice. Solo per la shell: le voci del catalogo (giochi, anticheat) nascono senza descrittore.
+/// iniettarvi codice. Piano 077 (I-1): la stessa protezione vale per i thread e gli oggetti creati dopo l'avvio, tramite la DACL
+/// predefinita del token duplicato per la shell. Solo per la shell: le voci del catalogo (giochi, anticheat) nascono senza
+/// descrittore e con il token invariato.
 /// </summary>
 // Req: SC-01, AG-06, AG-11
 internal static class ShellProcessSecurity
@@ -37,14 +39,42 @@ internal static class ShellProcessSecurity
     /// <summary><c>S-1-3-4</c>.</summary>
     internal static readonly SecurityIdentifier OwnerRights = new("S-1-3-4");
 
-    /// <summary>Descrittori in forma binaria auto-relativa per il cliente <paramref name="clientSid"/>.</summary>
-    public static ProcessSecurity Create(string clientSid)
+    /// <summary>Piano 077: <c>GENERIC_ALL</c>, solo per SYSTEM nella DACL predefinita del token.</summary>
+    internal const int SystemDefaultRights = 0x1000_0000;
+
+    /// <summary>
+    /// Piano 077: <c>SYNCHRONIZE</c>, l'unico diritto con lo stesso significato per ogni tipo di oggetto (processo, thread, mutex,
+    /// evento...): nella DACL predefinita del token il cliente e OWNER RIGHTS non ricevono altro.
+    /// </summary>
+    internal const int ClientDefaultRights = 0x0010_0000;
+
+    /// <summary>
+    /// Descrittori in forma binaria auto-relativa per il cliente <paramref name="clientSid"/>. Piano 077, par. 5.1 (I-1): con
+    /// <paramref name="restrictDefaultDacl"/> anche la DACL predefinita del token (<see cref="DefaultDacl"/>), che vale per i
+    /// thread e gli oggetti creati dalla shell dopo l'avvio.
+    /// </summary>
+    public static ProcessSecurity Create(string clientSid, bool restrictDefaultDacl)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientSid);
         var client = new SecurityIdentifier(clientSid);
         return new ProcessSecurity(
             ToBinary(ProcessDescriptor(client)),
-            ToBinary(ThreadDescriptor(client)));
+            ToBinary(ThreadDescriptor(client)),
+            restrictDefaultDacl ? ToBinary(DefaultDacl(client)) : null);
+    }
+
+    /// <summary>
+    /// Piano 077, par. 5.1: DACL predefinita del token della shell. SYSTEM <c>GENERIC_ALL</c>; cliente e OWNER RIGHTS solo
+    /// <c>SYNCHRONIZE</c> (nessun bit specifico: cambiano significato da un tipo di oggetto all'altro).
+    /// </summary>
+    internal static RawAcl DefaultDacl(SecurityIdentifier client)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        var dacl = new RawAcl(GenericAcl.AclRevision, 3);
+        dacl.InsertAce(0, Allow(SystemDefaultRights, LocalSystem));
+        dacl.InsertAce(1, Allow(ClientDefaultRights, client));
+        dacl.InsertAce(2, Allow(ClientDefaultRights, OwnerRights));
+        return dacl;
     }
 
     internal static RawSecurityDescriptor ProcessDescriptor(SecurityIdentifier client) =>
@@ -77,6 +107,13 @@ internal static class ShellProcessSecurity
         descriptor.GetBinaryForm(binary, 0);
         return binary;
     }
+
+    private static byte[] ToBinary(RawAcl acl)
+    {
+        var binary = new byte[acl.BinaryLength];
+        acl.GetBinaryForm(binary, 0);
+        return binary;
+    }
 }
 
 /// <summary>Testi italiani degli avvisi della shell al pannello (piano 069, par. 5.2 e 5.5).</summary>
@@ -88,6 +125,10 @@ internal static class ShellAlertTexts
 
     public const string Adopted =
         "Dopo il riavvio dell'agente e' stata adottata la shell gia' in esecuzione: restera' attiva fino al termine della sessione del cliente.";
+
+    /// <summary>Piano 077, par. 5.1: DACL predefinita del token della shell non ristretta (ripiego per WebView2).</summary>
+    public const string DefaultDaclUnrestricted =
+        "Shell avviata senza DACL predefinita ristretta (Agent:Shell:RestrictDefaultDacl disattivato): i thread creati dopo l'avvio non sono protetti, da riattivare appena possibile.";
 
     /// <summary>Piano 070, par. 5.2: profilo del cliente mancante, non sicuro o temporaneo.</summary>
     public const string ProfileUnavailable =

@@ -161,3 +161,29 @@ Describe 'Sicurezza della disinstallazione' {
         $script:uninstallContent | Should -Not -Match '(?i)Winlogon|AutoAdminLogon|\\Policies\\|AppLocker|Set-ItemProperty'
     }
 }
+
+Describe 'NF-08: rimozione del segnaposto SessionHost (piano 072, criterio 12)' -Tag 'NF-08' {
+    BeforeEach {
+        $script:data = Initialize-TestDataRoot -Path (Join-Path $TestDrive "data-$([guid]::NewGuid().ToString('N'))")
+        Initialize-UninstallMock
+    }
+
+    It 'con il marcatore la cartella d installazione sparisce, SessionHost compresa' {
+        $root = Initialize-TestInstallation -Root (Join-Path $TestDrive "install-$([guid]::NewGuid().ToString('N'))")
+        Join-Path $root 'SessionHost/Underdome.SessionHost.exe' | Should -Exist
+
+        & $script:uninstallScript -InstallRoot $root -DataRoot $script:data -ServiceName 'Underdome.Agent' -Confirm:$false
+
+        Join-Path $root 'SessionHost' | Should -Not -Exist
+    }
+
+    It 'senza marcatore rimuove anche SessionHost e lascia gli altri file' {
+        $root = Initialize-TestInstallation -Root (Join-Path $TestDrive "install-sh-$([guid]::NewGuid().ToString('N'))") -WithoutMarker
+        Set-Content -LiteralPath (Join-Path $root 'altro.txt') -Value 'non nostro' -Encoding utf8NoBOM
+
+        & $script:uninstallScript -InstallRoot $root -DataRoot $script:data -ServiceName 'Underdome.Agent' -Confirm:$false
+
+        Join-Path $root 'SessionHost' | Should -Not -Exist
+        Join-Path $root 'altro.txt' | Should -Exist
+    }
+}

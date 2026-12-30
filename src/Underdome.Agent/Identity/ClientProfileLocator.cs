@@ -40,9 +40,12 @@ internal interface IProfileListReader
 
     /// <summary><c>ProfileList\Public</c>, o <see langword="null"/>.</summary>
     string? ReadPublic();
+
+    /// <summary>Piano 071: vero se esiste la sottochiave <c>ProfileList\&lt;nome&gt;</c> (SID o <c>&lt;SID&gt;.bak</c>).</summary>
+    bool HasProfileKey(string keyName);
 }
 
-/// <summary>Lettura con <see cref="Registry"/> (vista a 64 bit, sola lettura, nessun P/Invoke). Mai eccezioni.</summary>
+/// <summary>Lettura con <see cref="Registry"/> (vista a 64 bit, sola lettura, nessun P/Invoke). Mai eccezioni, tranne <see cref="HasProfileKey"/> (piano 071).</summary>
 internal sealed class RegistryProfileListReader : IProfileListReader
 {
     private const string ProfileListKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
@@ -54,6 +57,19 @@ internal sealed class RegistryProfileListReader : IProfileListReader
     public string? ReadProfilesDirectory() => ReadValue(null, "ProfilesDirectory") as string;
 
     public string? ReadPublic() => ReadValue(null, "Public") as string;
+
+    public bool HasProfileKey(string keyName)
+    {
+        if (string.IsNullOrWhiteSpace(keyName) || keyName.Contains('\\', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // Errori di lettura propagati: chi verifica l'eliminazione non deve scambiarli per "chiave assente".
+        using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var key = root.OpenSubKey(ProfileListKey + "\\" + keyName, writable: false);
+        return key is not null;
+    }
 
     private static object? ReadValue(string? sid, string name)
     {

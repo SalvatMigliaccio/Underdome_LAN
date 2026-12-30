@@ -58,7 +58,7 @@ function Get-StationFunctionDefinition {
 function New-TestStationPackage {
     <#
     .SYNOPSIS
-      Pacchetto finto (Agent, Shell, ClientUi) in una cartella di TestDrive.
+      Pacchetto finto (Agent, Shell, ClientUi, SessionHost) in una cartella di TestDrive.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     [OutputType([string])]
@@ -74,7 +74,7 @@ function New-TestStationPackage {
     if (-not $PSCmdlet.ShouldProcess($Path, 'Creazione del pacchetto di prova')) {
         return $Path
     }
-    foreach ($folder in @('Agent', 'Shell', 'ClientUi')) {
+    foreach ($folder in @('Agent', 'Shell', 'ClientUi', 'SessionHost')) {
         $null = New-Item -ItemType Directory -Path (Join-Path -Path $Path -ChildPath $folder) -Force
     }
     Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath 'Agent/Underdome.Agent.exe') -Value 'agente finto' -Encoding utf8NoBOM
@@ -84,6 +84,8 @@ function New-TestStationPackage {
     Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath 'Shell/appsettings.json') -Encoding utf8NoBOM `
         -Value (@{ Shell = @{ AgentExecutablePath = '%ProgramFiles%\Underdome\Agent\Underdome.Agent.exe'; ClientUiDirectory = '%ProgramFiles%\Underdome\ClientUi'; AppHost = 'app.underdome.example' } } | ConvertTo-Json -Depth 5)
     Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath 'ClientUi/index.html') -Value '<!doctype html>' -Encoding utf8NoBOM
+    # Segnaposto della shell del cliente (piano 072, par. 5.5).
+    Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath 'SessionHost/Underdome.SessionHost.exe') -Value 'segnaposto finto' -Encoding utf8NoBOM
     if ($WithLocalSettings) {
         Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath 'Agent/appsettings.Local.json') -Encoding utf8NoBOM `
             -Value '{ "Agent": { "Cleanup": { "PartialCleanupAcknowledged": true } } }'

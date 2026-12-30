@@ -232,6 +232,33 @@ internal static class AgentHostBuilder
         services.AddSingleton<AppCloser>();
         services.AddSingleton<ICleanupStep, CloseClientApplicationsStep>();
         services.AddSingleton<ICommandHandler, CloseAppCommandHandler>();
+        // Piano 071: profilo usa-e-getta e pulizia mirata dei launcher. Logout ed eliminazione del profilo reali solo con
+        // SessionMode = Wts (CLAUDE.md regola 6); in CurrentUser i passi si saltano e le API sono disattivate.
+        services.AddSingleton<CleanupRunState>();
+        services.AddSingleton<IWtsSessions>(sp =>
+            sp.GetRequiredService<IOptions<AgentOptions>>().Value.SessionMode == AgentSessionMode.Wts ? new WindowsWtsSessions() : new DisabledWtsSessions());
+        services.AddSingleton<IProfileApi>(sp =>
+            sp.GetRequiredService<IOptions<AgentOptions>>().Value.SessionMode == AgentSessionMode.Wts ? new WindowsProfileApi() : new DisabledProfileApi());
+        services.AddSingleton<IUserHiveReader, RegistryUserHiveReader>();
+        services.AddSingleton<IMachineAccountDomain, LocalMachineAccountDomain>();
+        // Piano 077, par. 5.2: gruppi dell'utente cliente (NetUserGetLocalGroups e token della sessione) solo con Wts; in CurrentUser
+        // sempre ammesso (Q70). Usati dalla guardia della pulizia e dal controllo di avvio.
+        services.AddSingleton<IClientGroupMembership>(sp =>
+            sp.GetRequiredService<IOptions<AgentOptions>>().Value.SessionMode == AgentSessionMode.Wts
+                ? new ClientGroupMembership(
+                    sp.GetRequiredService<IOptions<AgentOptions>>(),
+                    new NativeLocalGroupReader(),
+                    new NativeTokenGroupReader(),
+                    new NtAccountGroupNameTranslator())
+                : new AllowAllClientGroupMembership());
+        services.AddSingleton<ClientAccountStartupCheck>();
+        services.AddSingleton<ClientSidGuard>();
+        services.AddSingleton<LauncherDataCleaner>();
+        services.AddSingleton<ICleanupStep, InspectProfileRedirectionsStep>();
+        services.AddSingleton<ICleanupStep, LogoffClientSessionStep>();
+        services.AddSingleton<ICleanupStep, DeleteClientProfileStep>();
+        services.AddSingleton<ICleanupStep, CleanLauncherDataStep>();
+        services.AddSingleton<ICleanupStep, AwaitFreshClientSessionStep>();
         services.AddSingleton<IPowerApi>(sp =>
             sp.GetRequiredService<IOptions<AgentOptions>>().Value.SessionMode == AgentSessionMode.Wts
                 ? new WindowsPowerApi()
