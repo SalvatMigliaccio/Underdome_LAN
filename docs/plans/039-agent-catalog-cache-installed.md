@@ -131,3 +131,15 @@ File toccati:
 - Nessun rilevamento automatico dei giochi (D-33): l'agente valuta solo le voci del catalogo. Scostamenti (avviso `invalid-catalog`, regola 3 anche per voci con URI senza matcher) coerenti.
 - Suite: `./scripts/ci.ps1` verde (build Release 0 avvisi; xUnit 2 450 passati, 0 falliti, 1 saltato [`PublishedStation_HasOnlyAllowedNativeBinaries_AndNoDrivers`, senza `artifacts/station`]: Domain 740, Agent 303, Agent.IntegrationTests 19, Shell 126, Server 1 262; Vitest 400 [design-system 90, client-ui 65, panel 245]; Pester 202, 0 falliti; PSScriptAnalyzer pulito); `dotnet test Underdome.sln` ripetuto 5 volte di fila: 5 su 5 verdi, ognuna con 2 450 passati, 0 falliti, 1 saltato.
 - Da collaudare sul PC pilota: guida `docs/guides/pilot-m4-agent-shell.md` §12 (esiti in `docs/06-collaudo-pilota.md`): voce 4 e il passo 3 del piano (percorsi reali di eseguibili e launcher).
+
+**Stato finale: `chiuso` (2026-12-29).** M4 chiusa: QA verificato, revisione di sicurezza approvata con riserve (rilievi rimandati a M6 in `docs/02-piano-di-lavoro.md`), prova generale tablet + PC di Max riuscita (`docs/06-collaudo-pilota.md`).
+
+## Rilavoro dopo revisione M5
+
+2026-12-29, `windows-agent-engineer`. Test instabile segnalato dal QA: `CatalogSyncTests.InstalledChangeAndNewHello_ServerUpdated_ReportedTwice` falliva circa 1 volta su 7 su `Assert.Equal(before + 1, scanner.ReportCount)`, perché una scansione di avvio o di `Hello` ancora in coda poteva mandare un `ReportInstalled` dopo la lettura di `before`.
+- `src/Underdome.Agent/Catalog/InstalledScanner.cs`: le richieste al ciclo del servizio passano da `Request(reason)`, che conta quelle accodate e non finite; il ciclo chiama `RequestDone()` dopo ogni scansione. `internal Task WaitForIdleAsync(CancellationToken)` completa quando il conto è zero. Il comportamento del servizio non cambia: stesse richieste, stesso ordine, stessi invii.
+- `tests/Underdome.Agent.IntegrationTests/CatalogSyncTests.cs`: `await scanner.WaitForIdleAsync(...)` prima di leggere `before`.
+
+`testato` (2026-12-29, `qa-engineer`, ricontrollo del rilavoro). `CatalogSyncTests` eseguito 20 volte di fila (Debug, `--no-build`): 20 su 20 verdi, 2 passati e 0 falliti a ogni giro. `WaitForIdleAsync` conta solo le richieste accettate dal canale e si azzera dopo ogni scansione, anche fallita (`finally`). `./scripts/ci.ps1` verde: build Release 0 avvisi; xUnit 2 755 (2 754 passati, 0 falliti, 1 saltato `PublishedStation_HasOnlyAllowedNativeBinaries_AndNoDrivers`); Vitest 662 (design-system 101, client-ui 316, panel 245); Pester 259; PSScriptAnalyzer pulito.
+
+**Rilavoro M5 chiuso (2026-12-29):** QA verificato, revisione di sicurezza approvata. Il piano resta `chiuso`.

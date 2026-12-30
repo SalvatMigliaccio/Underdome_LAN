@@ -12,7 +12,7 @@
   --ud-yellow:         #f4dd16;   /* logo, tempo e importo, richieste */
   --ud-hazard:         #e49b22;   /* strisce di pericolo, avvisi, azioni distruttive */
   --ud-text:           #d1d5db;   /* testo principale su nero */
-  --ud-text-muted:     #94a3b8;   /* testo secondario */
+  --ud-text-muted:     #a3b1c4;   /* testo secondario */
   --ud-slate:          #475569;   /* spento, offline */
 
   /* Font */
@@ -33,6 +33,8 @@
   --ud-ring-yellow-fade: rgba(244, 221, 22, 0);
   --ud-scanlines: repeating-linear-gradient(0deg, rgba(0,0,0,.12) 0 1px, transparent 1px 3px);
   --ud-hazard-stripes: repeating-linear-gradient(-45deg, #e49b22 0 28px, #000 28px 56px);
+  --ud-sweep: linear-gradient(180deg, transparent, rgba(74, 222, 128, .12), transparent); /* linea "scanner" della card selezionata */
+  --ud-glow-runner: 0 0 18px #4ade80; /* bagliore della barra di avvio */
 
   /* Movimento */
   --ud-ease: cubic-bezier(.2, .8, .2, 1);

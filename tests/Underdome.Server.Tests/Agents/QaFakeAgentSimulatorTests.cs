@@ -305,6 +305,13 @@ public sealed class QaFakeAgentSimulatorTests
         await WaitForCommandSucceededAsync(factory, closeCmdId, ct);
         await WaitUntilAsync(() => harness.Station.ForegroundApp is null && harness.Station.RunningCatalogItemId is null, ct);
 
+        // Il simulatore manda CommandResult e solo dopo l'evento GameStopped: si aspetta che l'evento sia salvato
+        // prima di leggere la sequenza (corsa del test, non del server; QA M5).
+        await WaitUntilAsync(
+            () => factory.WithDbAsync(db => db.SessionEvents.AsNoTracking()
+                .AnyAsync(e => e.SessionId == sessionId && e.Type == SessionEventType.GameStopped, ct)),
+            ct);
+
         // Verifica sul DB: sequenza eventi FirstGameStarted -> GameStarted -> GameStopped
         var sessionEvents = await factory.WithDbAsync(db => db.SessionEvents.AsNoTracking()
             .Where(e => e.SessionId == sessionId)

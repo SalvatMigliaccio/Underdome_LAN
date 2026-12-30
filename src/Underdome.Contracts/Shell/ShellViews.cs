@@ -41,7 +41,10 @@ public enum AccessRequestStatus
 }
 
 /// <summary>Fotografia completa della postazione per il frontend (risposta a <see cref="GetSnapshot"/>).</summary>
-// Req: FE-09, TR-07, CV-03
+/// <remarks><c>ExcludedInputDevices</c>: dispositivi di input da ignorare nella navigazione (profilo della postazione,
+/// <c>StationConfig.ExcludedInputDevices</c>, piano 058): vuoto senza configurazione; <see langword="null"/> solo da un agente
+/// precedente al piano 058. In coda: <see cref="ShellProtocol.Version"/> invariato.</remarks>
+// Req: FE-09, TR-07, CV-03, FE-07
 public sealed record StationSnapshot(
     int StationNumber,
     string DisplayName,
@@ -53,10 +56,14 @@ public sealed record StationSnapshot(
     AccessRequestStatus AccessRequest,
     long CatalogVersion,
     IReadOnlyList<ShellCatalogItem> Catalog,
-    ShowMessage? PendingMessage);
+    ShowMessage? PendingMessage,
+    IReadOnlyList<string>? ExcludedInputDevices = null);
 
 /// <summary>Tempo e importo della sessione per il cliente: solo visualizzazione, il conto lo fa il server (TR-07).</summary>
-// Req: TR-07, TR-02
+/// <remarks><c>IsFinal</c>: vero solo con la sessione chiusa dal server (stato <c>Closing</c>, piano 058): secondi e importo sono
+/// esattamente quelli del conto del server, senza stima (<c>IsEstimate</c> falso). In coda:
+/// <see cref="ShellProtocol.Version"/> invariato.</remarks>
+// Req: TR-07, TR-02, PN-06
 public sealed record SessionTick(
     Guid SessionId,
     bool TimeStarted,
@@ -64,7 +71,8 @@ public sealed record SessionTick(
     long EffectiveSeconds,
     long EstimatedAmountCents,
     bool IsEstimate,
-    DateTimeOffset AsOf);
+    DateTimeOffset AsOf,
+    bool IsFinal = false);
 
 /// <summary>
 /// Voce del catalogo per la shell: mai comando di avvio, argomenti o matcher (AG-07). Le immagini sono nomi di file

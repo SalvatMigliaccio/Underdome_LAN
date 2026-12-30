@@ -26,6 +26,14 @@ internal sealed class ServerDataStore : IDisposable
 
     public event EventHandler<SessionView>? SessionUpdated;
 
+    /// <summary>
+    /// Una configurazione salvata cambia un dato della fotografia della shell (numero, nome, tariffa, minimo, dispositivi di input
+    /// esclusi): il frontend deve rileggere la fotografia (piano 058, par. 5.3). Non scatta se la configurazione è identica
+    /// (per esempio a ogni <c>Hello</c> dopo una riconnessione).
+    /// </summary>
+    // Req: FE-07, NF-09
+    public event EventHandler<StationConfig>? ShellConfigChanged;
+
     /// <summary>Il server ha una versione del catalogo diversa da quella locale (consumato dal piano 039).</summary>
     public event EventHandler<long>? CatalogOutdated;
 
@@ -65,8 +73,28 @@ internal sealed class ServerDataStore : IDisposable
         ArgumentNullException.ThrowIfNull(config);
         await _journal.SetMetaAsync(JournalMetaKeys.StationConfigJson, JsonSerializer.Serialize(config, AgentJson.Options), cancellationToken)
             .ConfigureAwait(false);
-        Volatile.Write(ref _config, config);
+        var previous = Interlocked.Exchange(ref _config, config);
         ConfigChanged?.Invoke(this, config);
+        if (AffectsShellSnapshot(previous, config))
+        {
+            ShellConfigChanged?.Invoke(this, config);
+        }
+    }
+
+    /// <summary>Vero se tra le due configurazioni cambia un campo mostrato nella fotografia della shell.</summary>
+    internal static bool AffectsShellSnapshot(StationConfig? previous, StationConfig next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        if (previous is null)
+        {
+            return true;
+        }
+
+        return previous.StationNumber != next.StationNumber
+            || !string.Equals(previous.DisplayName, next.DisplayName, StringComparison.Ordinal)
+            || previous.RateCentsPerHour != next.RateCentsPerHour
+            || previous.MinimumMinutes != next.MinimumMinutes
+            || !(previous.ExcludedInputDevices ?? []).SequenceEqual(next.ExcludedInputDevices ?? [], StringComparer.Ordinal);
     }
 
     public async Task SaveSessionAsync(SessionView session, CancellationToken cancellationToken)

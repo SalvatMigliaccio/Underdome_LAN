@@ -92,6 +92,11 @@ export interface SessionTick {
   estimatedAmountCents: number;
   isEstimate: boolean;
   asOf: string;
+  /**
+   * Piano 058: in `Closing` con `true` tempo e importo sono quelli definitivi del server; con `false` e
+   * `isEstimate` sono una stima congelata. Assente da un agente M4: normalizzato a `false` dal validatore.
+   */
+  isFinal: boolean;
 }
 
 /** Voce del catalogo per la shell: nessun comando o percorso (AG-07); immagini come nomi di file (FE-11). */
@@ -124,6 +129,11 @@ export interface StationSnapshot {
   catalogVersion: number;
   catalog: ShellCatalogItem[];
   pendingMessage: PendingMessage | null;
+  /**
+   * Piano 058: parti del nome dei controller da ignorare (confronto senza maiuscole con l'`id` della Gamepad API).
+   * Assente o `null` da un agente M4: normalizzato a `[]` dal validatore.
+   */
+  excludedInputDevices: readonly string[];
 }
 
 // ---- frontend -> agente (tramite la shell) ----
@@ -270,5 +280,11 @@ export interface ShellInfoMessage {
   protocolVersion: number;
 }
 
+/** Stato della pipe shell↔agente, generato dalla shell (piano 066; piano 067, par. 5.1). */
+export interface AgentLinkChangedMessage {
+  type: 'agentLinkChanged';
+  connected: boolean;
+}
+
 /** Tutto ciò che il frontend accetta dalla shell. */
-export type IncomingMessage = AgentToFrontendMessage | ShellInfoMessage;
+export type IncomingMessage = AgentToFrontendMessage | ShellInfoMessage | AgentLinkChangedMessage;

@@ -7,10 +7,9 @@ import type { RequestOutcome } from '../bridge/shellBridge';
 import type { ShellBridge } from '../bridge/shellBridge';
 import { useShellState } from '../bridge/useShellState';
 import { formatCents, formatDuration } from '../format';
+import { diagnostics as t } from '../i18n/diagnostics';
 import { it } from '../i18n/it';
 import './DiagnosticsScreen.css';
-
-const t = it.diagnostics;
 
 interface LastOutcome {
   action: string;

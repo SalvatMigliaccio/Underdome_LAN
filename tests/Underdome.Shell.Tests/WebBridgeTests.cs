@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Underdome.Contracts.Shell;
+using Underdome.Contracts.Stations;
 using Underdome.Shell.Bridge;
 using Underdome.Shell.Configuration;
 using Underdome.Shell.Foreground;
@@ -9,7 +10,7 @@ using Underdome.Shell.Tests.Support;
 
 namespace Underdome.Shell.Tests;
 
-// Req: AG-07, SC-01, AG-10, FE-04, FE-11 - piano 042, par. 5.5, criterio 5.
+// Req: AG-07, SC-01, AG-10, FE-04, FE-11, NF-04 - piano 042, par. 5.5, criterio 5; piano 066, criteri 2, 4, 5, 7.
 public sealed class WebBridgeTests
 {
     private const string AppSource = "https://app.underdome.example/index.html";
@@ -174,22 +175,161 @@ public sealed class WebBridgeTests
         Assert.Empty(_frontend.Posted);
     }
 
-    [Fact]
+    [Theory]
+    [Trait("Req", "NF-04")]
     [Trait("Req", "FE-11")]
-    public void SendShellInfo_MediaBaseAndProtocol()
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnPageReady_ShellInfoThenCurrentLinkState(bool connected)
     {
-        _bridge.SendShellInfo();
-        using var doc = JsonDocument.Parse(Assert.Single(_frontend.Posted));
-        Assert.Equal("shellInfo", doc.RootElement.GetProperty("type").GetString());
-        Assert.Equal(MediaBase, doc.RootElement.GetProperty("mediaBaseUrl").GetString());
-        Assert.Equal(ShellProtocol.Version, doc.RootElement.GetProperty("protocolVersion").GetInt32());
+        _bridge.OnAgentLinkChanged(connected);
+        _frontend.Posted.Clear();
+
+        _bridge.OnPageReady();
+
+        Assert.Equal(2, _frontend.Posted.Count);
+        using (var info = JsonDocument.Parse(_frontend.Posted[0]))
+        {
+            Assert.Equal("shellInfo", info.RootElement.GetProperty("type").GetString());
+            Assert.Equal(MediaBase, info.RootElement.GetProperty("mediaBaseUrl").GetString());
+            Assert.Equal(ShellProtocol.Version, info.RootElement.GetProperty("protocolVersion").GetInt32());
+        }
+
+        AssertLink(_frontend.Posted[1], connected);
+        Assert.Empty(_agent.Sent);
     }
 
+    // Rilavoro dopo la revisione M5: lo stato di OnPageReady viene dall'ultimo ConnectionChanged, non da IsConnected.
+    // Sequenza della corsa: IsConnected già vero ma evento non ancora gestito -> pagina pronta (false) -> evento (true);
+    // poi IsConnected già falso ma evento non ancora gestito -> pagina pronta (true, ultimo registrato) -> evento (false).
     [Fact]
-    [Trait("Req", "AG-07")]
-    public async Task OnAgentConnected_RequestsSnapshot()
+    [Trait("Req", "NF-04")]
+    public void OnPageReady_UsesLastRegisteredState_EventAfterwardsIsLast()
     {
-        Assert.True(await _bridge.OnAgentConnectedAsync());
-        Assert.IsType<GetSnapshot>(Assert.Single(_agent.Sent));
+        WireLikeMainWindow();
+
+        _agent.IsConnected = true;
+        _bridge.OnPageReady();
+        _agent.RaiseConnection(true);
+
+        _agent.IsConnected = false;
+        _bridge.OnPageReady();
+        _agent.RaiseConnection(false);
+
+        var links = _frontend.Posted.Where(static p => p.Contains("agentLinkChanged", StringComparison.Ordinal)).ToList();
+        Assert.Equal(4, links.Count);
+        AssertLink(links[0], connected: false);
+        AssertLink(links[1], connected: true);
+        AssertLink(links[2], connected: true);
+        AssertLink(links[3], connected: false);
+    }
+
+    // Rilavoro dopo la revisione M5: pagina pronta sul thread della finestra in parallelo ai cambi della pipe; l'ultimo
+    // agentLinkChanged mandato è sempre l'ultimo stato registrato.
+    [Fact]
+    [Trait("Req", "NF-04")]
+    public async Task OnPageReady_ConcurrentWithLinkChanges_LastNoticeIsLastState()
+    {
+        var frontend = new ConcurrentFrontendPort();
+        var agent = new FakeAgentLink();
+        var options = new ShellOptions { AppHost = "app.underdome.example", MediaHost = "media.underdome.example" };
+        var bridge = new WebBridge(agent, frontend, new NavigationPolicy(options, false), new WindowCloser(_windows, 999, 2), MediaBase, NullLogger.Instance);
+        agent.ConnectionChanged += (_, connected) => bridge.OnAgentLinkChanged(connected);
+
+        for (var round = 0; round < 50; round++)
+        {
+            var finalState = round % 2 == 0;
+            using var start = new Barrier(2);
+            var pipe = Task.Run(() =>
+            {
+                start.SignalAndWait();
+                for (var i = 0; i < 200; i++)
+                {
+                    agent.RaiseConnection(i % 2 == 0);
+                }
+
+                agent.RaiseConnection(finalState);
+            }, TestContext.Current.CancellationToken);
+            var ui = Task.Run(() =>
+            {
+                start.SignalAndWait();
+                for (var i = 0; i < 200; i++)
+                {
+                    bridge.OnPageReady();
+                }
+            }, TestContext.Current.CancellationToken);
+            await Task.WhenAll(pipe, ui);
+
+            Assert.Equal(new AgentLinkChanged(finalState), frontend.LastLink());
+        }
+    }
+
+    [Theory]
+    [Trait("Req", "NF-04")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnAgentLinkChanged_PostsAgentLinkChanged(bool connected)
+    {
+        _bridge.OnAgentLinkChanged(connected);
+        AssertLink(Assert.Single(_frontend.Posted), connected);
+    }
+
+    // Piano 066, criterio 4: gestore collegato come in MainWindow; ordine caduta -> riconnessione -> messaggio.
+    [Fact]
+    [Trait("Req", "NF-04")]
+    public void LinkDownThenUpThenAgentMessage_FrontendReceivesInOrder()
+    {
+        WireLikeMainWindow();
+
+        _agent.IsConnected = false;
+        _agent.RaiseConnection(false);
+        _agent.IsConnected = true;
+        _agent.RaiseConnection(true);
+        _agent.Raise(new StateChanged(StationState.Ready, null));
+
+        Assert.Equal(3, _frontend.Posted.Count);
+        AssertLink(_frontend.Posted[0], connected: false);
+        AssertLink(_frontend.Posted[1], connected: true);
+        using var doc = JsonDocument.Parse(_frontend.Posted[2]);
+        Assert.Equal("stateChanged", doc.RootElement.GetProperty("type").GetString());
+    }
+
+    // Piano 066, criterio 7 (Q107 = A): al collegamento la shell non chiede piu' la fotografia per conto del frontend.
+    [Fact]
+    [Trait("Req", "NF-03")]
+    public void OnConnected_NoSnapshotRequested_OnlyLinkNotice()
+    {
+        WireLikeMainWindow();
+
+        _agent.RaiseConnection(true);
+
+        Assert.Empty(_agent.Sent);
+        AssertLink(Assert.Single(_frontend.Posted), connected: true);
+    }
+
+    // Piano 066, criterio 2: agentLinkChanged non arriva dal frontend e non si inoltra se arriva dall'agente.
+    [Fact]
+    [Trait("Req", "SC-01")]
+    public async Task AgentLinkChanged_FromFrontendOrAgent_Discarded()
+    {
+        Assert.False(await _bridge.OnWebMessageAsync(AppSource, """{"type":"agentLinkChanged","connected":true}"""));
+        Assert.Empty(_agent.Sent);
+        Assert.Empty(_frontend.Posted);
+
+        Assert.False(await _bridge.OnAgentMessageAsync(new AgentLinkChanged(true)));
+        Assert.Empty(_frontend.Posted);
+    }
+
+    private void WireLikeMainWindow()
+    {
+        _agent.ConnectionChanged += (_, connected) => _bridge.OnAgentLinkChanged(connected);
+        _agent.MessageReceived += (_, message) => _ = _bridge.OnAgentMessageAsync(message);
+    }
+
+    private static void AssertLink(string json, bool connected)
+    {
+        using var doc = JsonDocument.Parse(json);
+        Assert.Equal("agentLinkChanged", doc.RootElement.GetProperty("type").GetString());
+        Assert.Equal(connected, doc.RootElement.GetProperty("connected").GetBoolean());
     }
 }

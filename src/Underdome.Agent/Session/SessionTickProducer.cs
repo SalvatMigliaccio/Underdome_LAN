@@ -13,9 +13,10 @@ namespace Underdome.Agent.Session;
 /// Stima di tempo e importo per lo schermo del cliente (piano 041, par. 5.6; TR-07), ogni secondo solo con sessione aperta
 /// <b>e</b> shell collegata (NF-03). Con la vista del server: suoi secondi effettivi, tariffa e minimo congelati (D-23).
 /// Senza: secondi dagli eventi locali (primo gioco, pause) e tariffa dell'ultima vista nota o di <c>StationConfig</c>.
-/// La stima non va mai al server né nel journal (TR-02, TR-04); nessun <c>double</c>.
+/// In <c>Closing</c> (piano 058): tick finale con i valori del conto chiuso dal server, oppure stima ferma; inviato solo
+/// quando cambia. La stima non va mai al server né nel journal (TR-02, TR-04); nessun <c>double</c>.
 /// </summary>
-// Req: TR-07, TR-01, D-23, AG-02, NF-03
+// Req: TR-07, TR-01, TR-02, PN-06, D-23, AG-02, NF-03
 internal sealed class SessionTickProducer : BackgroundService
 {
     private readonly ILocalStateStore _state;
@@ -26,6 +27,7 @@ internal sealed class SessionTickProducer : BackgroundService
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _wake = new(0, 1);
     private int _computeCount;
+    private SessionTick? _lastClosingTick;
 
     public SessionTickProducer(
         ILocalStateStore state,
@@ -49,12 +51,14 @@ internal sealed class SessionTickProducer : BackgroundService
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         _notifier.TickRequested += OnTickRequested;
+        _serverData.SessionUpdated += OnSessionUpdated;
         return base.StartAsync(cancellationToken);
     }
 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _notifier.TickRequested -= OnTickRequested;
+        _serverData.SessionUpdated -= OnSessionUpdated;
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -64,31 +68,52 @@ internal sealed class SessionTickProducer : BackgroundService
         base.Dispose();
     }
 
-    /// <summary>Stima corrente, o <see langword="null"/> senza sessione aperta.</summary>
-    public async Task<SessionTick?> ComputeAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Stima corrente, o <see langword="null"/> senza sessione aperta. In <c>Closing</c> (piano 058, par. 5.2): con la vista
+    /// chiusa del server il tick è finale e copia secondi e importo del server; altrimenti è la stima ferma all'ingresso in
+    /// <c>Closing</c>, indicata come stima.
+    /// </summary>
+    public async Task<SessionTick?> ComputeAsync(CancellationToken cancellationToken) =>
+        (await ComputeCoreAsync(cancellationToken).ConfigureAwait(false)).Tick;
+
+    private async Task<(SessionTick? Tick, bool Closing)> ComputeCoreAsync(CancellationToken cancellationToken)
     {
         var local = await _state.GetAsync(cancellationToken).ConfigureAwait(false);
-        if (local.OpenSessionId is not { } sessionId || local.State is not (StationState.SessionOpen or StationState.InGame))
+        if (local.OpenSessionId is not { } sessionId
+            || local.State is not (StationState.SessionOpen or StationState.InGame or StationState.Closing))
         {
-            return null;
+            return (null, false);
         }
 
         Interlocked.Increment(ref _computeCount);
         var now = _clock.UtcNow;
+        var closing = local.State == StationState.Closing;
         var view = _serverData.LastSession is { } last && last.SessionId == sessionId ? last : null;
+        if (closing && view is { Status: SessionStatusView.Closed })
+        {
+            // TR-02, PN-06: conto chiuso dal server, copiato senza nessun calcolo.
+            return (new SessionTick(
+                sessionId, view.TimeStartedAt is not null, view.IsPaused, view.EffectiveSeconds, view.AmountCents,
+                IsEstimate: false, now, IsFinal: true), true);
+        }
+
+        // In Closing la stima si ferma all'ingresso nello stato (UpdatedAt), così non cresce mentre si attende il conto.
+        var at = closing && local.UpdatedAt < now ? local.UpdatedAt : now;
         if (view is not null)
         {
             var running = view.Status == SessionStatusView.Open && view.TimeStartedAt is not null && !view.IsPaused;
             var estimate = SessionEstimator.Estimate(
-                view.EffectiveSeconds, view.ServerTime, running, view.RateCentsPerHourSnapshot, view.MinimumMinutesSnapshot, now);
-            return new SessionTick(sessionId, view.TimeStartedAt is not null, view.IsPaused, estimate.EffectiveSeconds, estimate.AmountCents, IsEstimate: false, now);
+                view.EffectiveSeconds, view.ServerTime, running, view.RateCentsPerHourSnapshot, view.MinimumMinutesSnapshot, at);
+            return (new SessionTick(
+                sessionId, view.TimeStartedAt is not null, view.IsPaused, estimate.EffectiveSeconds, estimate.AmountCents,
+                IsEstimate: closing, now), closing);
         }
 
         var events = await _journal.GetLocalSessionEventsAsync(sessionId, cancellationToken).ConfigureAwait(false);
-        var (seconds, started, paused) = LocalEffectiveSeconds(events, local.TimeStartedAt, now);
+        var (seconds, started, paused) = LocalEffectiveSeconds(events, local.TimeStartedAt, at);
         var (rate, minimum) = Rates(sessionId);
-        var offline = SessionEstimator.Estimate(seconds, now, running: false, rate, minimum, now);
-        return new SessionTick(sessionId, started, paused, offline.EffectiveSeconds, offline.AmountCents, IsEstimate: true, now);
+        var offline = SessionEstimator.Estimate(seconds, at, running: false, rate, minimum, at);
+        return (new SessionTick(sessionId, started, paused, offline.EffectiveSeconds, offline.AmountCents, IsEstimate: true, now), closing);
     }
 
     /// <summary>Tariffa e minimo per la sessione: quelli congelati della vista se nota, altrimenti la configurazione corrente.</summary>
@@ -110,8 +135,30 @@ internal sealed class SessionTickProducer : BackgroundService
             return false;
         }
 
-        var tick = await ComputeAsync(cancellationToken).ConfigureAwait(false);
-        return tick is not null && _notifier.Send(new SessionTickNotification(tick));
+        var (tick, closing) = await ComputeCoreAsync(cancellationToken).ConfigureAwait(false);
+        if (tick is null)
+        {
+            _lastClosingTick = null;
+            return false;
+        }
+
+        if (!closing)
+        {
+            _lastClosingTick = null;
+        }
+        else if (_lastClosingTick is { } previous && previous with { AsOf = tick.AsOf } == tick)
+        {
+            // NF-03: in Closing il tick si manda solo quando cambia (piano 058, par. 5.2).
+            return false;
+        }
+
+        var sent = _notifier.Send(new SessionTickNotification(tick));
+        if (closing && sent)
+        {
+            _lastClosingTick = tick;
+        }
+
+        return sent;
     }
 
     /// <summary>
@@ -191,6 +238,15 @@ internal sealed class SessionTickProducer : BackgroundService
 
     private static bool IsPauseEvent(LocalSessionEventRecord e) =>
         e.Type is (int)LocalSessionEventKind.Paused or (int)LocalSessionEventKind.Resumed;
+
+    /// <summary>Conto chiuso dal server: tick finale subito, senza aspettare il secondo successivo (piano 058).</summary>
+    private void OnSessionUpdated(object? sender, SessionView session)
+    {
+        if (session.Status == SessionStatusView.Closed)
+        {
+            OnTickRequested(sender, EventArgs.Empty);
+        }
+    }
 
     private void OnTickRequested(object? sender, EventArgs e)
     {

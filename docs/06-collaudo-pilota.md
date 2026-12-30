@@ -43,4 +43,4 @@ PC pilota: postazione n. ___, MAC ___, Windows ___ (build ___), WebView2 Runtime
 | 22 | | | Installazione con l'account Administrator integrato (055; SC-01, NF-08), se attivo sul pilota: radice rimossa prima, installazione, proprietario della radice `BUILTIN\Administrators`, l'agente parte senza 1013 `untrusted-owner`. Se l'account non è attivo: `non eseguito` con nota "non provato" | | |
 | 23 | | | Radice fuori da ProgramData rifiutata (054, 055; NF-09, Q94): `Install-UnderdomeStation.ps1 -WhatIf -DataRoot D:\Dati\Underdome` (o un'altra unità) si ferma con "-DataRoot deve stare direttamente in ProgramData"; nessuna modifica | | |
 
-**Esito complessivo M4**: ___ (data ___). Problemi aperti: ___.
+**Esito complessivo M4**: prova generale riuscita (data: entro il 2026-12-29, riferita dall'utente). Server installato sul tablet e agente con shell su un PC di Max: dopo un'installazione lunga, il sistema ha funzionato. Le singole voci della tabella non sono state riportate e restano da compilare. Problemi aperti: nessuno segnalato; restano i requisiti rimandati a M6 (vedi `docs/02-piano-di-lavoro.md`, M6).

@@ -17,7 +17,7 @@ Mood: "terminale da bunker". Verde militare e nero, verde fosforo con leggero ba
 | `--ud-yellow` | #F4DD16 | Logo, tempo e importo, richieste di accesso |
 | `--ud-hazard` | #E49B22 | Strisce, avvisi, aggiornamenti in corso, "Termina sessione" |
 | `--ud-text` | #D1D5DB | Testo principale |
-| `--ud-text-muted` | #94A3B8 | Testo secondario, legende |
+| `--ud-text-muted` | #A3B1C4 | Testo secondario, legende (≥ 4,5:1 anche su `--ud-green-military`) |
 | `--ud-slate` | #475569 | Postazione spenta/offline, pulsanti secondari |
 
 Stati postazione nel pannello: in gioco = phosphor, aperta in attesa = muted, pronta = accent, richiesta = yellow (con anello pulsante), aggiornamento = hazard, spenta = slate.
@@ -44,6 +44,9 @@ Scale:
 ## Movimento
 
 - Transizioni 150–220 ms con `--ud-ease`. Bagliore pulsante 1,6 s. Niente animazioni mentre un gioco è in primo piano (FE-04).
+- Linea "scanner" della card selezionata (mockup Main): sfondo `--ud-sweep` (trasparente → fosforo al 12% → trasparente), animata solo con `transform`.
+- Barra di avvio indeterminata (mockup Avvio): runner fosforo con `--ud-glow-runner`, animato solo con `transform`. Il bagliore pulsante della card usa `--ud-glow-box` animando solo l'opacità (Q106).
+- Passaggio tra schermate della postazione: dissolvenza in `--ud-dur-fast`, solo `opacity`.
 - Rispettare `prefers-reduced-motion`.
 
 ## Accessibilità

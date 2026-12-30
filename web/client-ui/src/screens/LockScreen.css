@@ -1,0 +1,265 @@
+/* Schermata Blocco (piano 061): misure del mockup Blocco a 1920×1080, solo token. */
+.lock {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.lock__hazard.ud-hazard-stripe {
+  height: 24px;
+}
+
+.lock__main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+}
+
+.lock__logo.ud-logo {
+  width: 640px;
+  height: auto;
+}
+
+.lock__station {
+  font-family: var(--ud-font-mono);
+  font-size: 44px;
+  letter-spacing: 6px;
+  color: var(--ud-green-phosphor);
+  text-shadow: var(--ud-glow-text);
+}
+
+/* ---- Pulsante "Richiedi accesso" ---- */
+@keyframes lock-glow {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.lock__request {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 28px 64px;
+  background: var(--ud-black);
+  border: 3px solid var(--ud-green-phosphor);
+  border-radius: var(--ud-radius);
+  font: inherit;
+  cursor: pointer;
+  transition: transform var(--ud-dur) var(--ud-ease);
+}
+
+/* Bagliore pulsante: solo opacità di uno pseudo-elemento (FE-12). */
+.lock__request::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: var(--ud-radius);
+  box-shadow: var(--ud-glow-box);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.lock__request[data-focused='true'] {
+  transform: scale(1.03);
+}
+
+.lock__request[data-focused='true']::after {
+  animation: lock-glow 1.6s ease-in-out infinite;
+}
+
+.lock__request:focus,
+.lock__request:focus-visible,
+.lock__retry:focus,
+.lock__retry:focus-visible,
+.lock__cancel:focus,
+.lock__cancel:focus-visible {
+  outline: none;
+}
+
+.lock__request[aria-disabled='true'] {
+  border-color: var(--ud-slate);
+  cursor: not-allowed;
+}
+
+.lock__request[aria-disabled='true']::after {
+  display: none;
+}
+
+.lock__request[aria-disabled='true'] .lock__request-label {
+  color: var(--ud-text-muted);
+  text-shadow: none;
+}
+
+.lock__request[aria-disabled='true'] .lock__glyph {
+  background: var(--ud-slate);
+}
+
+.lock__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--ud-green-accent);
+  color: var(--ud-black);
+  font-family: var(--ud-font-mono);
+  font-size: 30px;
+}
+
+.lock__request-label {
+  font-family: var(--ud-font-mono);
+  font-size: 44px;
+  letter-spacing: 3px;
+  color: var(--ud-green-phosphor);
+  text-shadow: var(--ud-glow-text);
+}
+
+.lock__request-label::before {
+  content: '❯ ';
+}
+
+.lock__request-label::after {
+  content: ' ❮';
+}
+
+/* ---- Riquadri "Richiesta inviata" e esito ---- */
+.lock__box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 64px;
+  background: var(--ud-black);
+  border: 3px solid var(--ud-yellow);
+  border-radius: var(--ud-radius);
+}
+
+.lock__box--outcome {
+  border-color: var(--ud-hazard);
+}
+
+.lock__box-title {
+  font-family: var(--ud-font-mono);
+  font-size: 40px;
+  letter-spacing: 3px;
+}
+
+.lock__box-title--pending {
+  color: var(--ud-yellow);
+}
+
+.lock__box-title--outcome {
+  color: var(--ud-hazard);
+}
+
+.lock__box-text {
+  font-size: 24px;
+  color: var(--ud-text);
+}
+
+@keyframes lock-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.lock__cursor {
+  animation: lock-blink 1s steps(1) infinite;
+}
+
+.lock__cancel {
+  margin-top: 8px;
+  padding: 8px 16px;
+  background: none;
+  border: 2px solid transparent;
+  border-radius: var(--ud-radius-sm);
+  font-family: var(--ud-font-mono);
+  font-size: 20px;
+  color: var(--ud-text-muted);
+  cursor: pointer;
+  transition: transform var(--ud-dur-fast) var(--ud-ease);
+}
+
+.lock__cancel[data-focused='true'] {
+  border-color: var(--ud-text-muted);
+  color: var(--ud-text);
+}
+
+.lock__retry {
+  margin-top: 12px;
+  padding: 16px 40px;
+  background: var(--ud-black-raised);
+  border: 3px solid var(--ud-green-dim);
+  border-radius: var(--ud-radius);
+  font-family: var(--ud-font-mono);
+  font-size: 28px;
+  letter-spacing: 2px;
+  color: var(--ud-green-phosphor);
+  cursor: pointer;
+  transition: transform var(--ud-dur-fast) var(--ud-ease);
+}
+
+.lock__retry[data-focused='true'] {
+  border-color: var(--ud-green-phosphor);
+  box-shadow: var(--ud-glow-box);
+  transform: translateY(-4px);
+}
+
+.lock__retry[aria-disabled='true'] {
+  color: var(--ud-text-muted);
+  cursor: not-allowed;
+}
+
+/* ---- Avviso server, riga informativa, barra in basso ---- */
+.lock__offline {
+  margin: 0;
+  font-family: var(--ud-font-mono);
+  font-size: 24px;
+  color: var(--ud-hazard);
+}
+
+.lock__info {
+  display: flex;
+  gap: 48px;
+  font-family: var(--ud-font-mono);
+  font-size: 24px;
+  color: var(--ud-text-muted);
+}
+
+.lock__sep {
+  color: var(--ud-green-dim);
+}
+
+.lock__hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+  background: var(--ud-black);
+  font-family: var(--ud-font-mono);
+  font-size: 20px;
+  letter-spacing: 2px;
+  color: var(--ud-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lock__request[data-focused='true']::after,
+  .lock__cursor {
+    animation: none;
+  }
+
+  .lock__request[data-focused='true']::after {
+    opacity: 1;
+  }
+}

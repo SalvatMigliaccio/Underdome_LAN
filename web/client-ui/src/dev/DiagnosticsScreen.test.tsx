@@ -3,12 +3,13 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createShellBridge, type ShellBridge } from '../bridge/shellBridge';
+import { diagnostics } from '../i18n/diagnostics';
 import { it as text } from '../i18n/it';
 import { createFakeWebView, type FakeWebView } from '../test/fakeWebView';
 import { ITEM_ID, sampleSnapshot, sampleTick } from '../test/sampleSnapshot';
 import { DiagnosticsScreen } from './DiagnosticsScreen';
 
-const t = text.diagnostics;
+const t = diagnostics;
 let bridge: ShellBridge | undefined;
 
 afterEach(() => {

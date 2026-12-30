@@ -314,7 +314,11 @@ public sealed class ShellSupervisorTests
         Assert.Equal(1, rig.Processes.StartCount);
 
         rig.Time.Advance(TimeSpan.FromMilliseconds(1));
-        await Rig.WaitAsync(() => rig.Processes.StartCount == 2 && rig.Supervised.ProcessId is not null, "avvio dopo l'attesa");
+        // Il supervisore pubblica il PID e solo dopo scrive ShellRestarted: si aspetta anche il log (corsa del test, QA M5).
+        await Rig.WaitAsync(
+            () => rig.Processes.StartCount == 2 && rig.Supervised.ProcessId is not null
+                && rig.Logger.Collector.GetSnapshot().Any(r => r.Id.Name == "ShellRestarted"),
+            "avvio dopo l'attesa");
         var restarted = Assert.Single(rig.Logger.Collector.GetSnapshot(), r => r.Id.Name == "ShellRestarted");
         Assert.Contains("2500", restarted.Message, StringComparison.Ordinal);
     }

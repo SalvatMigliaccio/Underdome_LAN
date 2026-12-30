@@ -33,18 +33,18 @@ a{color:#4ADE80}a:hover{color:#22C55E}
       <div class="glow" style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #4ADE80; letter-spacing: 2px">POSTAZIONE 04</div>
     </div>
     <nav style="display: flex; align-items: center; gap: 20px; font-family: 'Share Tech Mono', monospace; font-size: 26px">
-      <span style="color: #94A3B8; border: 2px solid #0D5F2D; border-radius: 6px; padding: 2px 10px; font-size: 20px">LB</span>
+      <span style="color: #a3b1c4; border: 2px solid #0D5F2D; border-radius: 6px; padding: 2px 10px; font-size: 20px">LB</span>
       <span class="glow" style="color: #4ADE80; border-bottom: 4px solid #22C55E; padding: 8px 12px">GIOCHI</span>
       <span style="color: #D1D5DB; padding: 8px 12px">LAUNCHER E APP</span>
-      <span style="color: #94A3B8; border: 2px solid #0D5F2D; border-radius: 6px; padding: 2px 10px; font-size: 20px">RB</span>
+      <span style="color: #a3b1c4; border: 2px solid #0D5F2D; border-radius: 6px; padding: 2px 10px; font-size: 20px">RB</span>
     </nav>
     <div style="display: flex; align-items: center; gap: 40px; font-family: 'Share Tech Mono', monospace">
       <div style="display: flex; flex-direction: column; align-items: flex-end">
-        <span style="font-size: 18px; color: #94A3B8">TEMPO</span>
+        <span style="font-size: 18px; color: #a3b1c4">TEMPO</span>
         <span style="font-size: 34px; color: #D1D5DB">1 h 12 min</span>
       </div>
       <div style="display: flex; flex-direction: column; align-items: flex-end">
-        <span style="font-size: 18px; color: #94A3B8">IMPORTO · 3,00 €/h</span>
+        <span style="font-size: 18px; color: #a3b1c4">IMPORTO · 3,00 €/h</span>
         <span style="font-size: 34px; color: #F4DD16">3,60 €</span>
       </div>
     </div>
@@ -58,17 +58,17 @@ a{color:#4ADE80}a:hover{color:#22C55E}
       <sc-for list="{{games}}" as="g" hint-placeholder-count="4">
         <button onClick="{{g.pick}}" onMouseEnter="{{g.pick}}" onFocus="{{g.pick}}" style="{{g.cardStyle}}">
           <div style="height: 6px; background: {{g.bar}}; transition: background .22s"></div>
-          <div style="position: relative; overflow: hidden; height: 190px; margin: 20px 20px 0; background: #0F0F0F; border: 1px dashed #0D5F2D; display: flex; align-items: center; justify-content: center; font-family: 'Share Tech Mono', monospace; font-size: 18px; color: #94A3B8">
+          <div style="position: relative; overflow: hidden; height: 190px; margin: 20px 20px 0; background: #0F0F0F; border: 1px dashed #0D5F2D; display: flex; align-items: center; justify-content: center; font-family: 'Share Tech Mono', monospace; font-size: 18px; color: #a3b1c4">
             <sc-if value="{{g.selected}}" hint-placeholder-val="{{false}}"><div class="sweep"></div></sc-if>
             [ COPERTINA DAL PANNELLO ]
           </div>
           <div style="padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 8px; text-align: left">
             <div style="display: flex; align-items: baseline; justify-content: space-between">
               <span style="font-family: 'Share Tech Mono', monospace; font-size: 56px; color: {{g.numColor}}">{{g.num}}</span>
-              <span style="font-family: 'Share Tech Mono', monospace; font-size: 18px; color: #94A3B8">{{g.launcher}}</span>
+              <span style="font-family: 'Share Tech Mono', monospace; font-size: 18px; color: #a3b1c4">{{g.launcher}}</span>
             </div>
             <span style="font-family: 'Share Tech Mono', monospace; font-size: 34px; color: #D1D5DB; line-height: 1.1">{{g.name}}</span>
-            <span style="font-size: 20px; color: #94A3B8">{{g.tag}}</span>
+            <span style="font-size: 20px; color: #a3b1c4">{{g.tag}}</span>
             <sc-if value="{{g.selected}}" hint-placeholder-val="{{false}}">
               <span class="glow enter" style="margin-top: 10px; font-family: 'Share Tech Mono', monospace; font-size: 28px; color: #4ADE80">ENTRA →</span>
             </sc-if>
@@ -91,11 +91,11 @@ a{color:#4ADE80}a:hover{color:#22C55E}
   <footer style="height: 80px; background: #000; display: flex; align-items: center; justify-content: space-between; padding: 0 64px; font-family: 'Share Tech Mono', monospace; font-size: 22px; color: #D1D5DB">
     <div style="display: flex; gap: 40px; align-items: center">
       <a href="Avvio.dc.html" style="display: flex; gap: 12px; align-items: center; color: #D1D5DB; text-decoration: none"><span style="width: 36px; height: 36px; border-radius: 50%; background: #22C55E; color: #000; display: inline-flex; align-items: center; justify-content: center">A</span>Gioca</a>
-      <span style="display: flex; gap: 12px; align-items: center"><span style="width: 36px; height: 36px; border-radius: 50%; border: 2px solid #94A3B8; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center">B</span>Indietro</span>
-      <span style="display: flex; gap: 12px; align-items: center"><span style="border: 2px solid #94A3B8; border-radius: 6px; padding: 0 8px">LB RB</span>Cambia sezione</span>
-      <span style="display: flex; gap: 12px; align-items: center"><span style="border: 2px solid #94A3B8; border-radius: 6px; padding: 0 8px">SELECT + START</span>Menu sessione</span>
+      <span style="display: flex; gap: 12px; align-items: center"><span style="width: 36px; height: 36px; border-radius: 50%; border: 2px solid #a3b1c4; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center">B</span>Indietro</span>
+      <span style="display: flex; gap: 12px; align-items: center"><span style="border: 2px solid #a3b1c4; border-radius: 6px; padding: 0 8px">LB RB</span>Cambia sezione</span>
+      <span style="display: flex; gap: 12px; align-items: center"><span style="border: 2px solid #a3b1c4; border-radius: 6px; padding: 0 8px">SELECT + START</span>Menu sessione</span>
     </div>
-    <span style="color: #94A3B8">Chiama lo staff dal menu sessione</span>
+    <span style="color: #a3b1c4">Chiama lo staff dal menu sessione</span>
   </footer>
 </div>
 </x-dc>

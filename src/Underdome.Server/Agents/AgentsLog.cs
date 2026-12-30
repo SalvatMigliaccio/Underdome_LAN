@@ -168,4 +168,8 @@ internal static partial class AgentsLog
     [LoggerMessage(EventId = 1364, EventName = "CleanupStartedWhileBlocked", Level = LogLevel.Warning,
         Message = "Postazione {StationNumber}: CleanupStarted (evento {EventId}, seq {Sequence}) ricevuto con la postazione Bloccata senza un \"Riprova pulizia\" del gestore da collegare (motivo {Reason}); nessuna transizione (SC-10, D-22).")]
     public static partial void CleanupStartedWhileBlocked(ILogger logger, int stationNumber, Guid eventId, long sequence, string reason);
+
+    [LoggerMessage(EventId = 1365, EventName = "StationProfileExcludedDevicesInvalid", Level = LogLevel.Warning,
+        Message = "Profilo {ProfileId}: elenco dei dispositivi esclusi non valido o oltre i limiti ({Reason}); voci non valide scartate (FE-07, NF-04).")]
+    public static partial void StationProfileExcludedDevicesInvalid(ILogger logger, Guid profileId, string reason);
 }

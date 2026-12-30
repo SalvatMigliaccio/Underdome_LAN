@@ -1,0 +1,256 @@
+/* Home (piano 062): misure del mockup Main a 1920×1080, solo token. */
+.home {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- Barra superiore ---- */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  height: 96px;
+  padding: 0 64px;
+  background: var(--ud-black);
+  flex-shrink: 0;
+}
+
+.topbar__left {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+
+.topbar__logo.ud-logo {
+  height: 64px;
+}
+
+.topbar__station {
+  font-family: var(--ud-font-mono);
+  font-size: 30px;
+  letter-spacing: 2px;
+  color: var(--ud-green-phosphor);
+  text-shadow: var(--ud-glow-text);
+  white-space: nowrap;
+}
+
+.topbar__nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-family: var(--ud-font-mono);
+  font-size: 26px;
+}
+
+.topbar__key {
+  padding: 2px 10px;
+  border: 2px solid var(--ud-green-dim);
+  border-radius: var(--ud-radius-sm);
+  font-size: 20px;
+  color: var(--ud-text-muted);
+}
+
+.topbar__tab {
+  padding: 8px 12px;
+  background: none;
+  border: none;
+  border-bottom: 4px solid transparent;
+  font: inherit;
+  color: var(--ud-text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.topbar__tab--active {
+  border-bottom-color: var(--ud-green-accent);
+  color: var(--ud-green-phosphor);
+  text-shadow: var(--ud-glow-text);
+}
+
+.topbar__right {
+  display: flex;
+  align-items: center;
+  gap: 40px;
+  font-family: var(--ud-font-mono);
+}
+
+.topbar__figure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.topbar__label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  color: var(--ud-text-muted);
+}
+
+.topbar__tag {
+  padding: 0 8px;
+  border-radius: var(--ud-radius-sm);
+  background: var(--ud-yellow);
+  color: var(--ud-black);
+}
+
+.topbar__tag--muted {
+  background: none;
+  border: 1px solid var(--ud-text-muted);
+  color: var(--ud-text-muted);
+}
+
+.topbar__value {
+  font-size: 34px;
+  color: var(--ud-text);
+}
+
+.topbar__value--amount {
+  color: var(--ud-yellow);
+}
+
+.topbar__waiting {
+  max-width: 300px;
+  font-size: 20px;
+  line-height: 1.2;
+  text-align: right;
+  color: var(--ud-yellow);
+}
+
+.topbar__offline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 20px;
+  color: var(--ud-hazard);
+}
+
+/* ---- Contenuto ---- */
+.home__main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-height: 0;
+  padding: 52px 96px 40px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.home__section {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.home__title,
+.home__subtitle {
+  margin: 0;
+  font-family: var(--ud-font-mono);
+  font-weight: 400;
+  letter-spacing: 2px;
+}
+
+.home__title {
+  font-size: 48px;
+  color: var(--ud-green-phosphor);
+  text-shadow: var(--ud-glow-text);
+}
+
+.home__subtitle {
+  margin-top: 24px;
+  font-size: 32px;
+  color: var(--ud-text);
+}
+
+.home__title::before,
+.home__subtitle::before {
+  content: '❯ ❯ ';
+}
+
+.home__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px;
+  align-items: start;
+  /* spazio per la card che si alza e si ingrandisce */
+  padding-top: 12px;
+}
+
+.home__tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  padding-top: 4px;
+}
+
+.home__empty {
+  align-self: center;
+  margin-top: 120px;
+  padding: 28px 64px;
+  background: var(--ud-black);
+  border: 3px solid var(--ud-hazard);
+  border-radius: var(--ud-radius);
+  font-family: var(--ud-font-mono);
+  font-size: 30px;
+  color: var(--ud-text);
+}
+
+/* ---- Riquadri launcher e app ---- */
+.app-tile {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 260px;
+  height: 96px;
+  padding: 0 24px;
+  background: var(--ud-black);
+  border: 2px solid var(--ud-green-dim);
+  border-radius: 8px;
+  color: var(--ud-green-phosphor);
+  cursor: pointer;
+  transition: transform var(--ud-dur) var(--ud-ease);
+}
+
+.app-tile:focus,
+.app-tile:focus-visible {
+  outline: none;
+}
+
+.app-tile[data-focused='true'] {
+  border-color: var(--ud-green-phosphor);
+  background: var(--ud-green-night);
+  transform: translateY(-4px);
+}
+
+.app-tile__logo {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.app-tile__icon {
+  flex-shrink: 0;
+}
+
+.app-tile__name {
+  overflow: hidden;
+  font-family: var(--ud-font-mono);
+  font-size: 24px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ud-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-tile {
+    transition: none;
+  }
+}

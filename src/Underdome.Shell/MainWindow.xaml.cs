@@ -32,10 +32,10 @@ public sealed partial class MainWindow : Window, IFrontendPort, IDisposable
     private readonly WebBridge _bridge;
     private readonly ForegroundWatcher _foreground;
     private readonly DispatcherTimer _foregroundTimer;
-    /// <summary>Messaggi per il frontend tenuti da parte mentre WebView2 è sospeso (al massimo <see cref="MaxPendingWhileSuspended"/>).</summary>
+    /// <summary>Capacità della coda dei messaggi tenuti da parte mentre WebView2 è sospeso (costante interna, piano 066).</summary>
     private const int MaxPendingWhileSuspended = 256;
 
-    private readonly LinkedList<ShellMessage> _pendingWhileSuspended = new();
+    private readonly FrontendQueue _pendingWhileSuspended = new(MaxPendingWhileSuspended);
     private CoreWebView2? _core;
     private bool _pageReady;
     private bool _renderReloaded;
@@ -76,7 +76,13 @@ public sealed partial class MainWindow : Window, IFrontendPort, IDisposable
         _bridge = new WebBridge(_agent, this, _policy, closer, options.MediaBaseUrl, _logger);
         _bridge.ForegroundChanged += (_, message) => Dispatcher.BeginInvoke(() => OnForegroundChanged(message));
         _agent.MessageReceived += (_, message) => _ = _bridge.OnAgentMessageAsync(message);
-        _agent.ConnectionChanged += (_, connected) => Dispatcher.BeginInvoke(() => OnAgentConnectionChanged(connected));
+        _agent.ConnectionChanged += (_, connected) =>
+        {
+            // Piano 066: avviso accodato subito, sul thread della pipe, così l'ordine rispetto ai messaggi dell'agente
+            // resta quello di AgentPipeClient. Non spostarlo dentro BeginInvoke.
+            _bridge.OnAgentLinkChanged(connected);
+            Dispatcher.BeginInvoke(() => OnAgentConnectionChanged(connected));
+        };
 
         _foreground = new ForegroundWatcher(windows, message => _agent.SendAsync(message, CancellationToken.None));
         _foregroundTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -94,31 +100,14 @@ public sealed partial class MainWindow : Window, IFrontendPort, IDisposable
 
     /// <summary>
     /// Inoltro al frontend sul thread della finestra. Con WebView2 sospeso i messaggi si tengono da parte e si consegnano
-    /// alla ripresa, così un <c>sessionTick</c> al secondo non risveglia il browser durante il gioco (FE-04, NF-03): dei
-    /// tick si tiene solo l'ultimo.
+    /// alla ripresa, così un <c>sessionTick</c> al secondo non risveglia il browser durante il gioco (FE-04, NF-03): regole
+    /// della coda in <see cref="FrontendQueue"/>.
     /// </summary>
     void IFrontendPort.Post(ShellMessage message) => Dispatcher.BeginInvoke(() =>
     {
         if (_suspended)
         {
-            if (message is SessionTickNotification)
-            {
-                for (var node = _pendingWhileSuspended.First; node is not null; node = node.Next)
-                {
-                    if (node.Value is SessionTickNotification)
-                    {
-                        _pendingWhileSuspended.Remove(node);
-                        break;
-                    }
-                }
-            }
-
-            _pendingWhileSuspended.AddLast(message);
-            if (_pendingWhileSuspended.Count > MaxPendingWhileSuspended)
-            {
-                _pendingWhileSuspended.RemoveFirst();
-            }
-
+            _pendingWhileSuspended.Enqueue(message);
             return;
         }
 
@@ -195,7 +184,7 @@ public sealed partial class MainWindow : Window, IFrontendPort, IDisposable
         _pageReady = true;
         StatusText.Visibility = Visibility.Collapsed;
         WebView.Visibility = Visibility.Visible;
-        _bridge.SendShellInfo();
+        _bridge.OnPageReady();
     }
 
     private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
@@ -229,9 +218,9 @@ public sealed partial class MainWindow : Window, IFrontendPort, IDisposable
             return;
         }
 
-        // Nuova connessione: il primo piano si rimanda e si chiede una fotografia per conto del frontend (par. 5.4).
+        // Nuova connessione: il primo piano si rimanda all'agente. La fotografia la chiede il frontend quando riceve
+        // agentLinkChanged connected:true (piano 066, Q107 = A).
         _foreground.Reset();
-        _ = _bridge.OnAgentConnectedAsync();
     }
 
     /// <summary>Gioco in primo piano e shell dietro: WebView2 nascosto e sospeso (FE-04, NF-03).</summary>
@@ -272,10 +261,9 @@ public sealed partial class MainWindow : Window, IFrontendPort, IDisposable
             ShellLog.SuspendFailed(_logger, ex);
         }
 
-        while (_pendingWhileSuspended.First is { } first)
+        foreach (var pending in _pendingWhileSuspended.Drain())
         {
-            _pendingWhileSuspended.RemoveFirst();
-            PostNow(first.Value);
+            PostNow(pending);
         }
     }
 

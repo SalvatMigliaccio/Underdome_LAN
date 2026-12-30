@@ -187,3 +187,5 @@ File toccati:
 - Da collaudare sul PC pilota: guida `docs/guides/pilot-m4-agent-shell.md` §12 (esiti in `docs/06-collaudo-pilota.md`): voce 2 (enroll con codice dal pannello, MAC giusto) e i passi 1–3 del piano (icacls della cartella dati, codice scaduto → codice 1).
 
 **Decisione dell'utente (2026-12-18):** senza `Agent:Server:Url` l'agente parte con un avviso nel registro e resta senza collegamento, invece di uscire con codice 3. Così il servizio non entra in un ciclo di riavvii e la shell continua a coprire la postazione. Scostamento accettato; `security-reviewer` lo considera accettabile perché le sessioni le apre solo il server.
+
+**Stato finale: `chiuso` (2026-12-29).** M4 chiusa: QA verificato, revisione di sicurezza approvata con riserve (rilievi rimandati a M6 in `docs/02-piano-di-lavoro.md`), prova generale tablet + PC di Max riuscita (`docs/06-collaudo-pilota.md`).

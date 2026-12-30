@@ -1,0 +1,288 @@
+/* Componenti comuni della postazione (piano 060, par. 5.5): misure dei mockup a 1920×1080, solo token. */
+
+/* ---- Barra indeterminata (mockup Avvio) ---- */
+@keyframes ud-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(320%);
+  }
+}
+
+.ud-runbar {
+  position: relative;
+  height: 12px;
+  background: var(--ud-black);
+  border: 2px solid var(--ud-green-dim);
+  border-radius: var(--ud-radius-sm);
+  overflow: hidden;
+}
+
+.ud-runbar__runner {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 30%;
+  background: var(--ud-green-phosphor);
+  box-shadow: var(--ud-glow-runner);
+  animation: ud-run 1.4s cubic-bezier(0.6, 0, 0.4, 1) infinite;
+}
+
+/* ---- Barra a strisce della manutenzione (piano 064, Q98): indeterminata, nessuna percentuale ---- */
+/* Le strisce a -45° con passo 56 px si ripetono in orizzontale ogni 56·√2 ≈ 79.2 px: lo scorrimento di un passo
+   orizzontale è continuo. Solo transform. */
+@keyframes ud-hazard-run {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-79.2px);
+  }
+}
+
+.ud-hazard-bar {
+  position: relative;
+  height: 24px;
+  border: 2px solid var(--ud-hazard);
+  border-radius: var(--ud-radius-sm);
+  overflow: hidden;
+}
+
+.ud-hazard-bar__stripes {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(100% + 79.2px);
+  background: var(--ud-hazard-stripes);
+  animation: ud-hazard-run 1.2s linear infinite;
+}
+
+/* ---- Legenda del controller (mockup Main) ---- */
+.ud-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 80px;
+  padding: 0 64px;
+  background: var(--ud-black);
+  font-family: var(--ud-font-mono);
+  font-size: 22px;
+  color: var(--ud-text);
+}
+
+.ud-legend__items {
+  display: flex;
+  align-items: center;
+  gap: 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ud-legend__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ud-legend__button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ud-legend__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ud-legend__glyph--A,
+.ud-legend__glyph--B {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+.ud-legend__glyph--A {
+  background: var(--ud-green-accent);
+  color: var(--ud-black);
+}
+
+.ud-legend__glyph--B {
+  border: 2px solid var(--ud-text-muted);
+}
+
+.ud-legend__glyph--box {
+  padding: 0 8px;
+  border: 2px solid var(--ud-text-muted);
+  border-radius: var(--ud-radius-sm);
+}
+
+.ud-legend__aside {
+  color: var(--ud-text-muted);
+}
+
+/* ---- Finestre modali (conferma, messaggio del gestore) ---- */
+.ud-dialog-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ud-backdrop);
+}
+
+.ud-dialog {
+  width: 960px;
+  max-width: calc(100% - 128px);
+  background: var(--ud-black);
+  border: 3px solid var(--ud-green-accent);
+  border-radius: var(--ud-radius);
+  overflow: hidden;
+  animation: ud-pop var(--ud-dur) var(--ud-ease) both;
+}
+
+.ud-dialog__bar {
+  height: var(--ud-section-bar);
+  background: var(--ud-green-accent);
+}
+
+.ud-dialog--danger {
+  border-color: var(--ud-hazard);
+}
+
+.ud-dialog--danger .ud-dialog__bar {
+  background: var(--ud-hazard);
+}
+
+.ud-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 40px 56px 48px;
+}
+
+.ud-dialog__title {
+  margin: 0;
+  font-family: var(--ud-font-mono);
+  font-weight: 400;
+  font-size: 40px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--ud-green-phosphor);
+  text-shadow: var(--ud-glow-text);
+}
+
+.ud-dialog__title::before {
+  content: '❯ ❯ ';
+}
+
+.ud-dialog__text {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.4;
+  color: var(--ud-text);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.ud-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 24px;
+  margin-top: 12px;
+}
+
+.ud-dialog__button {
+  min-width: 240px;
+  padding: 20px 48px;
+  background: var(--ud-black-raised);
+  border: 3px solid var(--ud-green-dim);
+  border-radius: var(--ud-radius);
+  font-family: var(--ud-font-mono);
+  font-size: 28px;
+  letter-spacing: 2px;
+  color: var(--ud-text);
+  cursor: pointer;
+  transition: transform var(--ud-dur-fast) var(--ud-ease);
+}
+
+.ud-dialog__button:focus,
+.ud-dialog__button:focus-visible {
+  outline: none;
+}
+
+.ud-dialog__button--primary {
+  color: var(--ud-green-phosphor);
+}
+
+.ud-dialog__button--danger {
+  color: var(--ud-hazard);
+}
+
+.ud-dialog__button[data-focused='true'] {
+  border-color: var(--ud-green-phosphor);
+  box-shadow: var(--ud-glow-box);
+  transform: translateY(-4px);
+}
+
+.ud-dialog__button--danger[data-focused='true'] {
+  border-color: var(--ud-hazard);
+}
+
+/* ---- Avviso temporaneo ---- */
+@keyframes ud-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ud-notice {
+  position: absolute;
+  left: 50%;
+  bottom: 112px;
+  z-index: 5;
+  max-width: 1400px;
+  padding: 18px 36px;
+  background: var(--ud-black);
+  border: 3px solid currentcolor;
+  border-radius: var(--ud-radius);
+  font-family: var(--ud-font-mono);
+  font-size: 26px;
+  transform: translateX(-50%);
+  animation: ud-fade-in var(--ud-dur-fast) var(--ud-ease) both;
+}
+
+.ud-notice--error {
+  color: var(--ud-hazard);
+}
+
+.ud-notice--ok {
+  color: var(--ud-green-phosphor);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ud-runbar__runner {
+    left: 35%;
+    animation: none;
+  }
+
+  .ud-dialog,
+  .ud-notice,
+  .ud-hazard-bar__stripes {
+    animation: none;
+  }
+}

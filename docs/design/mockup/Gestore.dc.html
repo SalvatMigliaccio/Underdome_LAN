@@ -33,7 +33,7 @@ a{color:#D1D5DB}a:hover{color:#4ADE80}
       <a href="#" style="padding: 12px 14px; text-decoration: none">CASSA</a>
       <a href="#" style="padding: 12px 14px; text-decoration: none">IMPOSTAZIONI</a>
     </nav>
-    <span style="font-family: 'Share Tech Mono', monospace; font-size: 15px; color: #94A3B8">Operatore: Max · 18:42</span>
+    <span style="font-family: 'Share Tech Mono', monospace; font-size: 15px; color: #a3b1c4">Operatore: Max · 18:42</span>
   </header>
   <div class="hazard" style="height: 8px"></div>
 
@@ -66,7 +66,7 @@ a{color:#D1D5DB}a:hover{color:#4ADE80}
               <span style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #D1D5DB">{{p.num}}</span>
               <span style="font-size: 13px; font-weight: 600; color: #000; background: {{p.color}}; border-radius: 4px; padding: 3px 8px">{{p.state}}</span>
             </div>
-            <span style="font-size: 14px; color: #94A3B8; min-height: 18px">{{p.detail}}</span>
+            <span style="font-size: 14px; color: #a3b1c4; min-height: 18px">{{p.detail}}</span>
             <div style="display: flex; justify-content: space-between; font-family: 'Share Tech Mono', monospace; font-size: 20px">
               <span>{{p.time}}</span>
               <span style="color: #F4DD16">{{p.amount}}</span>
@@ -83,10 +83,10 @@ a{color:#D1D5DB}a:hover{color:#4ADE80}
     </div>
 
     <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px">
-      <div style="background: #000; border-radius: 10px; padding: 16px 20px"><div style="font-size: 13px; color: #94A3B8">INCASSO OGGI</div><div style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #F4DD16">[€ OGGI]</div></div>
-      <div style="background: #000; border-radius: 10px; padding: 16px 20px"><div style="font-size: 13px; color: #94A3B8">SESSIONI CHIUSE</div><div style="font-family: 'Share Tech Mono', monospace; font-size: 30px">[N]</div></div>
-      <div style="background: #000; border-radius: 10px; padding: 16px 20px"><div style="font-size: 13px; color: #94A3B8">DA INCASSARE</div><div style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #E49B22">[N CONTI]</div></div>
-      <div style="background: #000; border-radius: 10px; padding: 16px 20px"><div style="font-size: 13px; color: #94A3B8">GIOCHI DA AGGIORNARE</div><a href="GestoreAggiornamenti.dc.html" style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #4ADE80; text-decoration: none">2 →</a></div>
+      <div style="background: #000; border-radius: 10px; padding: 16px 20px"><div style="font-size: 13px; color: #a3b1c4">INCASSO OGGI</div><div style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #F4DD16">[€ OGGI]</div></div>
+      <div style="background: #000; border-radius: 10px; padding: 16px 20px"><div style="font-size: 13px; color: #a3b1c4">SESSIONI CHIUSE</div><div style="font-family: 'Share Tech Mono', monospace; font-size: 30px">[N]</div></div>
+      <div style="background: #000; border-radius: 10px; padding: 16px 20px"><div style="font-size: 13px; color: #a3b1c4">DA INCASSARE</div><div style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #E49B22">[N CONTI]</div></div>
+      <div style="background: #000; border-radius: 10px; padding: 16px 20px"><div style="font-size: 13px; color: #a3b1c4">GIOCHI DA AGGIORNARE</div><a href="GestoreAggiornamenti.dc.html" style="font-family: 'Share Tech Mono', monospace; font-size: 30px; color: #4ADE80; text-decoration: none">2 →</a></div>
     </div>
   </main>
 </div>
@@ -95,7 +95,7 @@ a{color:#D1D5DB}a:hover{color:#4ADE80}
 class Component extends DCLogic {
   constructor(props) { super(props); this.state = { pending: true, accepted: false }; }
   renderVals() {
-    const G = '#4ADE80', Y = '#F4DD16', O = '#E49B22', S = '#475569', B = '#94A3B8';
+    const G = '#4ADE80', Y = '#F4DD16', O = '#E49B22', S = '#475569', B = '#a3b1c4';
     const seven = this.state.accepted
       ? { state: 'APERTA', color: B, detail: 'In attesa del primo gioco', time: '0:00', amount: 'min. 1,50 €', action: 'Termina' }
       : this.state.pending

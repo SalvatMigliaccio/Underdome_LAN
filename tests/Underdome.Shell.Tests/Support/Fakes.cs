@@ -89,3 +89,29 @@ internal sealed class FakeFrontendPort : IFrontendPort
 
     public void Post(ShellMessage message) => Posted.Add(ShellMessageCodec.EncodeToString(message));
 }
+
+/// <summary>Frontend finto sicuro fra thread: tiene l'ultimo agentLinkChanged ricevuto.</summary>
+internal sealed class ConcurrentFrontendPort : IFrontendPort
+{
+    private readonly Lock _gate = new();
+    private AgentLinkChanged? _lastLink;
+
+    public void Post(ShellMessage message)
+    {
+        if (message is AgentLinkChanged link)
+        {
+            lock (_gate)
+            {
+                _lastLink = link;
+            }
+        }
+    }
+
+    public AgentLinkChanged? LastLink()
+    {
+        lock (_gate)
+        {
+            return _lastLink;
+        }
+    }
+}

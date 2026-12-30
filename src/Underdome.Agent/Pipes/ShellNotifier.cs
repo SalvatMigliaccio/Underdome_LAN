@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Underdome.Agent.Catalog;
 using Underdome.Agent.Connection;
 using Underdome.Agent.Hosting;
+using Underdome.Agent.Lifecycle;
 using Underdome.Agent.Shell;
 using Underdome.Contracts.Shell;
 using Underdome.Contracts.Stations;
@@ -89,20 +90,24 @@ internal sealed class ShellOutbox : IDisposable
 /// <summary>
 /// Notifiche dall'agente alla shell collegata alla pipe (piano 041, par. 5.7; sostituisce il provvisorio del 038). Con la
 /// shell scollegata le notifiche si scartano, tranne il messaggio del gestore che resta in attesa (<see cref="PendingMessageStore"/>).
-/// Inoltra anche connettività (<see cref="IServerLink.ConnectivityChanged"/>) e catalogo (<see cref="ICatalogStore.CatalogUpdated"/>).
+/// Inoltra anche connettività (<see cref="IServerLink.ConnectivityChanged"/>) e catalogo (<see cref="ICatalogStore.CatalogUpdated"/>);
+/// una configurazione che cambia la fotografia (<see cref="ServerDataStore.ShellConfigChanged"/>, per esempio i dispositivi di
+/// input esclusi) diventa un <c>catalogChanged</c> con la versione corrente, così il frontend rilegge la fotografia (piano 058).
 /// </summary>
-// Req: CV-03, AG-03, FE-09, TR-07
+// Req: CV-03, AG-03, FE-09, TR-07, FE-07
 internal sealed class ShellNotifier : IShellNotifier, IHostedService
 {
     private readonly IServerLink _link;
     private readonly ICatalogStore _catalog;
+    private readonly ServerDataStore _serverData;
     private readonly ILogger<ShellNotifier> _logger;
     private ShellOutbox? _outbox;
 
-    public ShellNotifier(IServerLink link, ICatalogStore catalog, ILogger<ShellNotifier> logger)
+    public ShellNotifier(IServerLink link, ICatalogStore catalog, ServerDataStore serverData, ILogger<ShellNotifier> logger)
     {
         _link = link;
         _catalog = catalog;
+        _serverData = serverData;
         _logger = logger;
     }
 
@@ -115,6 +120,7 @@ internal sealed class ShellNotifier : IShellNotifier, IHostedService
     {
         _link.ConnectivityChanged += OnConnectivityChanged;
         _catalog.CatalogUpdated += OnCatalogUpdated;
+        _serverData.ShellConfigChanged += OnShellConfigChanged;
         return Task.CompletedTask;
     }
 
@@ -122,6 +128,7 @@ internal sealed class ShellNotifier : IShellNotifier, IHostedService
     {
         _link.ConnectivityChanged -= OnConnectivityChanged;
         _catalog.CatalogUpdated -= OnCatalogUpdated;
+        _serverData.ShellConfigChanged -= OnShellConfigChanged;
         return Task.CompletedTask;
     }
 
@@ -171,4 +178,6 @@ internal sealed class ShellNotifier : IShellNotifier, IHostedService
     private void OnConnectivityChanged(object? sender, EventArgs e) => Send(new ConnectivityChanged(_link.IsOnline));
 
     private void OnCatalogUpdated(object? sender, CatalogChangeKind kind) => Send(new CatalogChangedNotification(_catalog.Version));
+
+    private void OnShellConfigChanged(object? sender, Contracts.Agents.StationConfig config) => Send(new CatalogChangedNotification(_catalog.Version));
 }

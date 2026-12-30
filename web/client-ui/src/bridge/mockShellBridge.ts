@@ -64,6 +64,7 @@ export function createMockWebView(): WebViewPort {
       },
     ],
     pendingMessage: null,
+    excludedInputDevices: [],
   });
 
   const startTicking = (): void => {
@@ -117,6 +118,7 @@ export function createMockWebView(): WebViewPort {
             estimatedAmountCents: MOCK_AMOUNT_CENTS,
             isEstimate: true,
             asOf: new Date().toISOString(),
+            isFinal: false,
           };
           setAccess('Accepted');
           setState('SessionOpen');
@@ -182,6 +184,7 @@ export function createMockWebView(): WebViewPort {
     addEventListener: (_type, listener) => {
       listeners.add(listener);
       emit({ type: 'shellInfo', mediaBaseUrl: '/', protocolVersion: 1 });
+      emit({ type: 'agentLinkChanged', connected: true });
     },
     removeEventListener: (_type, listener) => {
       listeners.delete(listener);

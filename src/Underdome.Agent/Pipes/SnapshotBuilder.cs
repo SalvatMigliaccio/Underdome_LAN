@@ -11,10 +11,11 @@ namespace Underdome.Agent.Pipes;
 
 /// <summary>
 /// Fotografia completa per la shell (piano 041, par. 5.5): postazione, stato, connettività, stima della sessione, tariffa e
-/// minimo (congelati se la sessione è aperta), richiesta di accesso, catalogo per la shell (039) e messaggio in attesa.
+/// minimo (congelati se la sessione è aperta), richiesta di accesso, catalogo per la shell (039), messaggio in attesa e
+/// dispositivi di input esclusi del profilo (piano 058, FE-07; dalla configurazione salvata nel journal, quindi anche offline).
 /// Mai comandi, argomenti o matcher (AG-07).
 /// </summary>
-// Req: AG-07, FE-09, FE-10, TR-07, CV-03
+// Req: AG-07, FE-09, FE-10, TR-07, CV-03, FE-07
 internal sealed class SnapshotBuilder
 {
     private readonly ILocalStateStore _state;
@@ -64,6 +65,7 @@ internal sealed class SnapshotBuilder
             ShellStateBridge.ToShell(state.AccessRequestStatus),
             _catalog.Version,
             _shellCatalog.Build(),
-            _pending.Peek());
+            _pending.Peek(),
+            config?.ExcludedInputDevices ?? []);
     }
 }

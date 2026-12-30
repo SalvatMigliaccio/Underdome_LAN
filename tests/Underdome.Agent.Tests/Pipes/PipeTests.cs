@@ -392,7 +392,7 @@ public sealed class PipeProtocolTests
     private static readonly string[] NotInbound =
     [
         "result", "snapshot", "stateChanged", "sessionTick", "catalogChanged", "launchProgress", "foregroundChanged", "showMessage",
-        "accessRequestChanged", "connectivityChanged", "closeWindows", "shellInfo",
+        "accessRequestChanged", "connectivityChanged", "closeWindows", "shellInfo", "agentLinkChanged",
     ];
 
     [Fact]

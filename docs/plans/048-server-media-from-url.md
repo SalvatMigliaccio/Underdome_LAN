@@ -400,3 +400,5 @@ Da portare all'utente prima di approvare il piano. Le risposte vanno scritte qui
 - Da collaudare sul PC pilota: guida `docs/guides/pilot-m4-agent-shell.md` §12 (esiti in `docs/06-collaudo-pilota.md`): sezione "Copertine da internet" di `pilot-pc-checklist` (sul tablet: importazione reale, Wi-Fi spento, indirizzi LAN rifiutati, uscita su 443).
 
 **Decisione dell'utente (2026-12-18):** anche il rifiuto `rate-limited` (429) deve scrivere `MediaFetchFailed` (criterio 10 alla lettera). Lo scostamento non è accettato: torna a `server-engineer` per la correzione, che deve evitare di riempire il registro (per esempio una sola voce per operatore e finestra del limitatore), e poi a `qa-engineer`.
+
+**Stato finale: `chiuso` (2026-12-29).** M4 chiusa: QA verificato, revisione di sicurezza approvata con riserve (rilievi rimandati a M6 in `docs/02-piano-di-lavoro.md`), prova generale tablet + PC di Max riuscita (`docs/06-collaudo-pilota.md`).

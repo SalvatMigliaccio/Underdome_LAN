@@ -29,6 +29,7 @@ public static class ShellMessageTypes
     public const string ConnectivityChanged = "connectivityChanged";
     public const string CloseWindows = "closeWindows";
     public const string ShellInfo = "shellInfo";
+    public const string AgentLinkChanged = "agentLinkChanged";
 }
 
 /// <summary>
@@ -60,6 +61,7 @@ public static class ShellMessageTypes
 [JsonDerivedType(typeof(ConnectivityChanged), ShellMessageTypes.ConnectivityChanged)]
 [JsonDerivedType(typeof(CloseWindows), ShellMessageTypes.CloseWindows)]
 [JsonDerivedType(typeof(ShellInfo), ShellMessageTypes.ShellInfo)]
+[JsonDerivedType(typeof(AgentLinkChanged), ShellMessageTypes.AgentLinkChanged)]
 public abstract record ShellMessage;
 
 // ---- shell → agente ----
@@ -144,3 +146,10 @@ public sealed record CloseWindows(Guid OperationId, IReadOnlyList<int> ProcessId
 /// <summary>Informazioni della shell per il frontend: base delle immagini locali e versione (FE-11).</summary>
 // Req: FE-11
 public sealed record ShellInfo(string MediaBaseUrl, int ProtocolVersion) : ShellMessage;
+
+/// <summary>
+/// Stato della pipe shell↔agente, generato dalla shell per il frontend (piano 066). Mai accettato dalla pipe, mai
+/// inoltrato all'agente.
+/// </summary>
+// Req: NF-04, AG-07
+public sealed record AgentLinkChanged(bool Connected) : ShellMessage;

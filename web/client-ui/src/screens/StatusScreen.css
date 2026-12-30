@@ -1,0 +1,59 @@
+/* Schermata di stato (piano 060, par. 5.4): misure del mockup Blocco a 1920×1080, solo token. */
+.status-screen {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.status-screen__hazard.ud-hazard-stripe {
+  height: 24px;
+}
+
+.status-screen__main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+}
+
+.status-screen__logo.ud-logo {
+  width: 640px;
+  height: auto;
+}
+
+.status-screen__station {
+  font-family: var(--ud-font-mono);
+  font-size: 44px;
+  letter-spacing: 6px;
+  color: var(--ud-green-phosphor);
+  text-shadow: var(--ud-glow-text);
+}
+
+.status-screen__title {
+  margin: 0;
+  font-family: var(--ud-font-mono);
+  font-weight: 400;
+  font-size: 40px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--ud-text);
+}
+
+.status-screen__text {
+  margin: 0;
+  font-size: 24px;
+  color: var(--ud-text);
+}
+
+.status-screen__bar {
+  width: 900px;
+}
+
+/* Variante manutenzione (piano 064, par. 5.3). */
+.status-screen--hazard .status-screen__title {
+  font-size: 44px;
+  color: var(--ud-hazard);
+}

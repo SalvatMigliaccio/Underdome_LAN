@@ -1,0 +1,22 @@
+/* Palco della postazione (piano 060, par. 5.2; FE-03): solo token del design system. */
+.stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--ud-green-military);
+  background-image: var(--ud-scanlines);
+}
+
+.stage__canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  transform-origin: 0 0;
+  background-color: var(--ud-green-military);
+  background-image: var(--ud-scanlines);
+  color: var(--ud-text);
+  font-family: var(--ud-font-sans);
+}

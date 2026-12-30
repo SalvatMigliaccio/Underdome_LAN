@@ -39,6 +39,16 @@ Il PC pilota è **una sola postazione** su cui si prova tutto prima di estenderl
 - [ ] DA COLLAUDARE (AG-08, piano 040): nelle 3 uccisioni di `Underdome.Shell.exe` annotare l'`ElapsedMs` dell'evento 1754 `ShellRestarted` (≤ 3000) e controllare che non ci sia nessun evento 1753 `ShellStartFailed`. Sul PC di sviluppo Windows ha negato a volte `CreateProcess` (Win32 5) a un eseguibile di prova non firmato: se succede anche alla shell, il riavvio passa da 500 ms + 2000 ms di nuovo tentativo e AG-08 è a rischio. Annotare l'eventuale codice Win32 e l'antivirus attivo.
 - [ ] DA COLLAUDARE (guida, paragrafo 12; esiti in `docs/06-collaudo-pilota.md`): tutte le voci 1–9 del collaudo M4, piani 036–047.
 
+## M5 – frontend della postazione (piani 057–064, 066–068, guida `docs/guides/pilot-m5-client-ui.md`)
+- [ ] DA COLLAUDARE (piano 059, guida sezione 059): Xbox USB e Bluetooth, DualSense e DualShock 4 USB con mappatura `standard` (croce, stick, A, B, LB/RB, ripetizione); volante Fanatec con la voce `fanatec` nel profilo (piani 057, 058) che non muove il focus; A premuto durante il gioco senza azioni al ritorno; suoni udibili col solo controller (se muti: piano 065) (FE-04, FE-05, FE-06, FE-07, NF-03).
+- [ ] DA COLLAUDARE (piano 060): scala a 1920×1080 e 2560×1440 senza tagli e con testo nitido; messaggio del gestore che non compare sopra il gioco (FE-03, AG-03, AG-11).
+- [ ] DA COLLAUDARE (piano 061): richiesta col controller, una sola richiesta sul tablet, accettazione entro circa 2 s, rifiuto, scadenza, annullamento con B, cavo staccato (CV-03, D-08, NF-02, AG-02).
+- [ ] DA COLLAUDARE (piano 062): copertine dal virtual host senza traffico verso internet; animazioni fluide sul PC meno potente; tempo e importo uguali al pannello (tolleranza 1 s); menu sessione, "Chiama lo staff" e "Termina sessione" (FE-11, FE-12, TR-07, PN-05).
+- [ ] DA COLLAUDARE (piano 063): passaggi dell'avvio con Fortnite, League of Legends, Warzone, Rocket League; tempo partito solo all'apertura del gioco; launcher che chiede l'accesso; B torna alla Home senza chiudere il launcher (TR-03, D-07, Q101).
+- [ ] DA COLLAUDARE (piani 058 e 064): "SESSIONE TERMINATA" con tempo e importo uguali al conto del pannello; con il cavo staccato "Importo indicativo"; pulizia, poi blocco; "POSTAZIONE IN AGGIORNAMENTO" in manutenzione (TR-02, PN-06, D-19, SC-06, MN-01).
+- [ ] DA COLLAUDARE (piani 066 e 067): `Stop-Service Underdome.Agent` a shell ferma → "COLLEGAMENTO IN CORSO" con il numero della postazione dopo circa 1 s; `Start-Service` → schermata giusta senza toccare nulla; con un gioco in primo piano nessun risveglio di `msedgewebview2`; shell chiusa con l'agente fermo; `Restart-Service` breve senza cambio di schermata (NF-04, AG-08, FE-04).
+- [ ] DA COLLAUDARE (piano 068): bordi delle righe fermi, "giù" da 03/04 e "su" dalle ultime app verso 06, ritorno con il movimento inverso (Q110), catalogo lungo che scorre, ripetizione senza salti (FE-05, FE-12).
+
 ## Copertine da internet (piani 048, 049, D-35) – sul tablet
 - [ ] Copertina da un indirizzo `https` pubblico (es. `header.jpg` di uno store): importata, visibile nel pannello e, dopo il salvataggio della voce, sulla postazione pilota (FE-11).
 - [ ] Wi-Fi del tablet spento: messaggio `no-internet` o `dns-failed` entro pochi secondi, con l'invito a caricare da file; il pannello non si blocca (NF-10).

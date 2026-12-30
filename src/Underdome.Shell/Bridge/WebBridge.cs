@@ -11,7 +11,12 @@ namespace Underdome.Shell.Bridge;
 // Req: AG-07
 internal interface IFrontendPort
 {
-    /// <summary>Manda un messaggio al frontend (JSON con <see cref="ShellMessageCodec"/>); sicuro da qualunque thread.</summary>
+    /// <summary>
+    /// Manda un messaggio al frontend (JSON con <see cref="ShellMessageCodec"/>); sicuro da qualunque thread.
+    /// Contratto: non blocca mai e non esegue codice esterno sul posto (mette in coda, es. <c>Dispatcher.BeginInvoke</c>).
+    /// <see cref="WebBridge"/> lo chiama tenendo un lock (piano 066 §12): un'implementazione bloccante
+    /// (es. <c>Dispatcher.Invoke</c>) causerebbe un deadlock tra thread della pipe e thread della finestra.
+    /// </summary>
     void Post(ShellMessage message);
 }
 
@@ -22,7 +27,7 @@ internal interface IFrontendPort
 /// <see cref="ShellMessageRouting.AgentToFrontendTypes"/>; <c>closeWindows</c> resta nella shell. La shell non
 /// aggiunge mai comandi o percorsi: inoltra solo id (AG-07, SC-01).
 /// </summary>
-// Req: AG-07, SC-01, AG-10, FE-04, FE-11
+// Req: AG-07, SC-01, AG-10, FE-04, FE-11, NF-04
 internal sealed class WebBridge
 {
     private static readonly HashSet<string> FrontendToAgent = new(ShellMessageRouting.FrontendToAgentTypes, StringComparer.Ordinal);
@@ -34,6 +39,12 @@ internal sealed class WebBridge
     private readonly WindowCloser _closer;
     private readonly string _mediaBaseUrl;
     private readonly ILogger _logger;
+
+    // Ultimo stato della pipe ricevuto da ConnectionChanged: unica fonte per agentLinkChanged (rilavoro dopo la revisione
+    // M5). Lettura e Post avvengono sotto lo stesso lock, così l'ordine dei Post rispetta quello delle registrazioni e
+    // l'ultimo agentLinkChanged mandato è sempre l'ultimo stato registrato. Falso finché la pipe non si collega.
+    private readonly Lock _linkGate = new();
+    private bool _linkConnected;
 
     public WebBridge(IAgentLink agent, IFrontendPort frontend, NavigationPolicy policy, WindowCloser closer, string mediaBaseUrl, ILogger logger)
     {
@@ -117,12 +128,37 @@ internal sealed class WebBridge
         return true;
     }
 
-    /// <summary>Collegamento con l'agente ripristinato: nuova fotografia chiesta per conto del frontend (piano 042, par. 5.4).</summary>
-    public Task<bool> OnAgentConnectedAsync() => _agent.SendAsync(new GetSnapshot(Guid.NewGuid()), CancellationToken.None);
+    /// <summary>
+    /// Cambio di stato della pipe: avviso <c>agentLinkChanged</c> al frontend (piano 066). Va chiamato in modo sincrono dal
+    /// gestore di <see cref="IAgentLink.ConnectionChanged"/>, sul thread del ciclo della pipe, prima di passare al
+    /// dispatcher: così l'avviso precede i messaggi della nuova connessione e segue quelli della vecchia (NF-04).
+    /// La shell non chiede più la fotografia per conto del frontend (Q107 = A): la chiede il frontend stesso.
+    /// </summary>
+    public void OnAgentLinkChanged(bool connected)
+    {
+        lock (_linkGate)
+        {
+            _linkConnected = connected;
+            Post(new AgentLinkChanged(connected));
+        }
+    }
 
-    /// <summary>Dopo il caricamento della pagina: base delle immagini locali e versione del protocollo (FE-11).</summary>
-    public void SendShellInfo() => Post(new ShellInfo(_mediaBaseUrl, ShellProtocol.Version));
+    /// <summary>
+    /// Pagina caricata (anche dopo il ricaricamento del render): base delle immagini locali e versione del protocollo
+    /// (FE-11), poi lo stato attuale della pipe, perché un avviso mandato prima del caricamento si perde (piano 066).
+    /// Lo stato è l'ultimo registrato da <see cref="OnAgentLinkChanged"/>, non <see cref="IAgentLink.IsConnected"/>: letto
+    /// e mandato sotto lo stesso lock, non può arrivare dopo un cambio più recente (rilavoro dopo la revisione M5).
+    /// </summary>
+    public void OnPageReady()
+    {
+        Post(new ShellInfo(_mediaBaseUrl, ShellProtocol.Version));
+        lock (_linkGate)
+        {
+            Post(new AgentLinkChanged(_linkConnected));
+        }
+    }
 
+    // IFrontendPort.Post non blocca (in MainWindow è un Dispatcher.BeginInvoke): si può chiamare sotto _linkGate.
     private void Post(ShellMessage message) => _frontend.Post(message);
 
     private static Guid? RequestIdOf(ShellMessage message) => message switch

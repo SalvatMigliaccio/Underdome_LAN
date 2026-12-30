@@ -52,20 +52,24 @@ Riferimento visivo: mockup G1–G3 in `docs/design/mockup/`. Piani `016`–`033`
 
 ## M4 – Agente e shell (PC di sviluppo, poi PC pilota)
 
-- [ ] Servizio agente: avvio automatico, riconnessione, comandi, segnalazioni (AG-01..05).
-- [ ] Shell WebView2 come shell dell'utente cliente, riavvio entro 3 s (AG-06, AG-08).
-- [ ] Avvio voci del catalogo e riconoscimento del processo di gioco, inizio del tempo al primo gioco (AG-07, AG-09, TR-03).
-- [ ] Chiusura applicazioni (AG-10), spegnimento/riavvio ordinato (WL-05).
-- [ ] Verifica vincoli anticheat: nessun hook, nessuna iniezione (AG-11..13).
+- [x] Servizio agente: avvio automatico, riconnessione, comandi, segnalazioni (AG-01..05). Piani 036–038, 050–056.
+- [ ] Shell WebView2 come shell dell'utente cliente, riavvio entro 3 s (AG-06, AG-08). Shell e riavvio fatti (piani 040, 042, 051, 054); AG-06 si spunta solo a fine M6, quando la shell diventa la shell dell'utente (Q68).
+- [x] Avvio voci del catalogo e riconoscimento del processo di gioco, inizio del tempo al primo gioco (AG-07, AG-09, TR-03). Piani 034, 035, 039, 044.
+- [x] Chiusura applicazioni (AG-10), spegnimento/riavvio ordinato (WL-05). Piano 045.
+- [x] Verifica vincoli anticheat: nessun hook, nessuna iniezione (AG-11..13). Piano 047 e test di architettura; partite reali con anticheat da annotare voce per voce in `docs/06-collaudo-pilota.md`.
+
+**M4 chiusa il 2026-12-29.** Piani 034–056 `chiuso`. CI: 2712 xUnit (1 saltato), 400 Vitest, 259 Pester. Prova generale riuscita su tablet e PC di Max.
 
 ## M5 – Frontend postazione MVP
 
 Riferimento visivo: mockup 1–4 in `docs/design/mockup/`.
 
-- [ ] Schermate Blocco, Home, Avvio, Fine sessione, Manutenzione (tabella schermate).
-- [ ] Navigazione con controller, focus visibile e animazioni di selezione (FE-05..08, FE-12), pausa con gioco in corso (FE-04).
-- [ ] Catalogo dal server con cache locale (FE-09..11).
-- [ ] Barra tempo/importo e messaggio prima del primo gioco (TR-07).
+- [x] Schermate Blocco, Home, Avvio, Fine sessione, Manutenzione (tabella schermate). Piani 060–064; "Collegamento in corso" dopo una caduta dell'agente con 066–067.
+- [x] Navigazione con controller, focus visibile e animazioni di selezione (FE-05..08, FE-12), pausa con gioco in corso (FE-04). Piani 059, 068; esclusione del volante con 057–058. Suoni: il piano 065 (audio senza clic) si applica solo se il collaudo lo richiede.
+- [x] Catalogo dal server con cache locale (FE-09..11). Piani 039 (cache dell'agente) e 062.
+- [x] Barra tempo/importo e messaggio prima del primo gioco (TR-07). Piani 058 (conto finale dal server), 062–064.
+
+**M5 chiusa il 2026-12-29.** Piani 057–064 e 066–068 `chiuso`, 065 condizionale. CI: 2755 xUnit (1 saltato), 662 Vitest, 259 Pester. `--ud-text-muted` schiarito a `#a3b1c4` (contrasto AA), anche nel canvas. Collaudo sul PC pilota da fare con `docs/guides/pilot-m5-client-ui.md` e annotare in `docs/06-collaudo-pilota.md`.
 
 ## M6 – Lockdown e pulizia (PC pilota)
 
@@ -73,6 +77,19 @@ Riferimento visivo: mockup 1–4 in `docs/design/mockup/`.
 - [ ] AppLocker/WDAC con elenco consentiti (SC-03..05).
 - [ ] Profilo cliente usa-e-getta e pulizia mirata dei launcher (SC-06, SC-07, AG-05) con test scritti per Steam, Epic, Riot, Battle.net, Discord (SC-09).
 - [ ] Postazione non torna Pronta se la pulizia fallisce (SC-10, CV-02).
+- [ ] Rilievi di sicurezza rimandati da M4. Revisioni dei piani 050–056: vanno chiusi o coperti da controlli verificati prima di avere clienti veri.
+  - N-1: la shell sorvegliata nasce con la DACL predefinita del token del cliente. Serve un descrittore di processo e di thread ristretto (SYSTEM controllo completo; cliente e OWNER RIGHTS solo SYNCHRONIZE e QUERY_LIMITED), da provare con WebView2 (SC-01, AG-07).
+  - N-2: i valori delle variabili ammesse (APPDATA, LOCALAPPDATA, USERPROFILE, TEMP) li sceglie il cliente, anche verso UNC o cartelle condivise. Vanno ricavati dal profilo (HKLM ProfileList) o scartati se non locali. Vanno ripristinati HKCU\Environment e User Shell Folders a fine sessione, e la pulizia dei launcher va calcolata dalla cartella del profilo (SC-03..07, SC-12).
+  - N-3: tenere l'handle di creazione della shell e sorvegliare su quello, non riaprire il processo per PID; nell'adozione ricontrollare il percorso con l'handle.
+  - N-4: tentare di terminare una shell estranea anche quando non si riesce a sorvegliarla.
+  - N-5: una shell adottata dopo un riavvio dell'agente manda l'avviso `shell-adopted`, oppure si adotta solo se il processo padre non è del cliente.
+  - N-6: scartare le voci `=…` del blocco d'ambiente dell'utente.
+  - N-7: una cartella sparita tra creazione e verifica si tratta come `changed-during-create` (oggi `DirectoryNotFoundException`).
+  - N-8 (server): i comandi Pending o Delivered oltre `ExpiresAt` si classificano come scaduti con le regole del piano 056.
+  - AppLocker/WDAC anche sulle DLL: è il controllo principale contro l'iniezione nella shell e il furto della pipe e del mutex d'istanza singola (SC-04).
+  - Hijacking COM in HKCU\Software\Classes e livelli di compatibilità in AppCompatFlags\Layers.
+  - Shell di Winlogon dell'utente cliente: conflitto con Q93 (adozione solo al primo controllo).
+  - Servizio WebClient (WebDAV) disattivato sulle postazioni.
 
 ## M7 – Collaudo Fase 1
 

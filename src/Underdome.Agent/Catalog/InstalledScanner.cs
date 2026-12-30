@@ -38,6 +38,11 @@ internal sealed class InstalledScanner : BackgroundService
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _reportPending;
 
+    // Richieste accodate e non ancora finite, con il segnale di inattività: servono solo a WaitForIdleAsync (test).
+    private readonly Lock _idleGate = new();
+    private int _outstanding;
+    private TaskCompletionSource _idle = CompletedIdle();
+
     public InstalledScanner(
         ICatalogStore store,
         InstalledDetector detector,
@@ -80,6 +85,19 @@ internal sealed class InstalledScanner : BackgroundService
         base.Dispose();
     }
 
+    /// <summary>
+    /// Completa quando non ci sono controlli accodati o in corso dal ciclo del servizio (rilavoro dopo la revisione M5: un
+    /// test può leggere <see cref="ReportCount"/> senza correre con una scansione di avvio o di <c>Hello</c> già in coda).
+    /// Non cambia il comportamento del servizio.
+    /// </summary>
+    internal Task WaitForIdleAsync(CancellationToken cancellationToken)
+    {
+        lock (_idleGate)
+        {
+            return _idle.Task.WaitAsync(cancellationToken);
+        }
+    }
+
     /// <summary>Un controllo completo e, se serve, l'invio al server.</summary>
     public async Task ScanAsync(InstalledScanReason reason, CancellationToken cancellationToken)
     {
@@ -116,7 +134,7 @@ internal sealed class InstalledScanner : BackgroundService
     {
         try
         {
-            _requests.Writer.TryWrite(InstalledScanReason.Startup);
+            Request(InstalledScanReason.Startup);
             using var timer = new PeriodicTimer(TimeSpan.FromMinutes(_options.Installed.ScanIntervalMinutes), _time);
             var tick = TickAsync(timer, stoppingToken);
             await foreach (var reason in _requests.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
@@ -128,6 +146,10 @@ internal sealed class InstalledScanner : BackgroundService
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
                 {
                     AgentLog.InstalledScanFailed(_logger, ex.GetType().Name);
+                }
+                finally
+                {
+                    RequestDone();
                 }
             }
 
@@ -145,7 +167,7 @@ internal sealed class InstalledScanner : BackgroundService
         {
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
-                _requests.Writer.TryWrite(InstalledScanReason.Interval);
+                Request(InstalledScanReason.Interval);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -183,9 +205,43 @@ internal sealed class InstalledScanner : BackgroundService
     {
         if (kind == CatalogChangeKind.Synced)
         {
-            _requests.Writer.TryWrite(InstalledScanReason.CatalogSynced);
+            Request(InstalledScanReason.CatalogSynced);
         }
     }
 
-    private void OnHelloCompleted(object? sender, HelloResponse response) => _requests.Writer.TryWrite(InstalledScanReason.Hello);
+    private void OnHelloCompleted(object? sender, HelloResponse response) => Request(InstalledScanReason.Hello);
+
+    private void Request(InstalledScanReason reason)
+    {
+        lock (_idleGate)
+        {
+            if (!_requests.Writer.TryWrite(reason))
+            {
+                return;
+            }
+
+            if (_outstanding++ == 0)
+            {
+                _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+    }
+
+    private void RequestDone()
+    {
+        lock (_idleGate)
+        {
+            if (--_outstanding == 0)
+            {
+                _idle.TrySetResult();
+            }
+        }
+    }
+
+    private static TaskCompletionSource CompletedIdle()
+    {
+        var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        idle.TrySetResult();
+        return idle;
+    }
 }

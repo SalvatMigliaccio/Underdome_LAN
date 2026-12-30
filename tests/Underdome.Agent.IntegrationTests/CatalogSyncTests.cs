@@ -77,6 +77,8 @@ public sealed class CatalogSyncTests : IAsyncLifetime
         await WaitAsync(() => Task.FromResult(store.Items.Count == 1), "voce sincronizzata");
         await WaitAsync(async () => await InstalledOnServerAsync(stationId, itemId) == false, "non installata sul server");
 
+        // Una scansione di avvio o di Hello ancora in coda alzerebbe ReportCount dopo la lettura (rilavoro dopo la revisione M5).
+        await scanner.WaitForIdleAsync(TestContext.Current.CancellationToken);
         var before = scanner.ReportCount;
         Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
         await File.WriteAllBytesAsync(exe, [0x4D, 0x5A], TestContext.Current.CancellationToken);

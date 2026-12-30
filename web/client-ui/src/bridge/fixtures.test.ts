@@ -10,7 +10,13 @@ import {
   type FrontendToAgentType,
 } from './protocol';
 import { createShellBridge, type ShellBridge } from './shellBridge';
-import { isAgentToFrontendMessage, isIncomingMessage, isShellInfoMessage } from './validators';
+import {
+  isAgentLinkChangedMessage,
+  isAgentToFrontendMessage,
+  isIncomingMessage,
+  isShellInfoMessage,
+  parseIncomingMessage,
+} from './validators';
 
 // I test girano dalla cartella del workspace (web/client-ui): in jsdom import.meta.url non è un file://.
 const fixturesDir = resolve(process.cwd(), '../../tests/fixtures/shell-protocol');
@@ -47,6 +53,7 @@ describe('AG-07 tipi TypeScript allineati alle fixture d’oro del 034', () => {
       ...FRONTEND_TO_AGENT_TYPES,
       ...AGENT_TO_FRONTEND_TYPES,
       'shellInfo',
+      'agentLinkChanged',
       ...SHELL_ONLY_TYPES,
     ].sort();
     expect([...fixtures.keys()].sort()).toEqual(known);
@@ -118,5 +125,93 @@ describe('AG-07 tipi TypeScript allineati alle fixture d’oro del 034', () => {
       void calls[type](bridge);
       expect(webview.lastSent()).toEqual(fixture(type));
     });
+  });
+});
+
+const readSub = (folder: string, name: string): Record<string, unknown> =>
+  JSON.parse(readFileSync(join(fixturesDir, folder, name), 'utf8')) as Record<string, unknown>;
+
+describe('AG-07 campi del piano 058 normalizzati dal validatore (piano 060, criterio 8)', () => {
+  it('fixture principali: isFinal e excludedInputDevices letti così come sono', () => {
+    const tick = parseIncomingMessage(fixture('sessionTick'));
+    expect(tick).toMatchObject({ type: 'sessionTick', tick: { isFinal: false } });
+    const snap = parseIncomingMessage(fixture('snapshot'));
+    expect(snap).toMatchObject({
+      type: 'snapshot',
+      snapshot: { excludedInputDevices: ['Fanatec'], session: { isFinal: false } },
+    });
+  });
+
+  it('variante sessionTick-final: isFinal = true', () => {
+    const message = readSub('variants', 'sessionTick-final.json');
+    expect(isAgentToFrontendMessage(message)).toBe(true);
+    expect(parseIncomingMessage(message)).toMatchObject({
+      type: 'sessionTick',
+      tick: { isFinal: true, isEstimate: false, effectiveSeconds: 6000, estimatedAmountCents: 500 },
+    });
+  });
+
+  it('agente M4: tick senza isFinal -> false; fotografia senza excludedInputDevices -> []', () => {
+    const tick = parseIncomingMessage(readSub('compat', 'sessionTick-m4.json'));
+    expect(tick).toMatchObject({ type: 'sessionTick', tick: { isFinal: false } });
+    const snap = parseIncomingMessage(readSub('compat', 'snapshot-m4.json'));
+    expect(snap).toMatchObject({
+      type: 'snapshot',
+      snapshot: { excludedInputDevices: [], session: { isFinal: false } },
+    });
+  });
+
+  it('excludedInputDevices null -> []; tipi sbagliati scartati', () => {
+    const base = fixture('snapshot');
+    const inner = base.snapshot as Record<string, unknown>;
+    const withNull = { ...base, snapshot: { ...inner, excludedInputDevices: null } };
+    expect(parseIncomingMessage(withNull)).toMatchObject({
+      snapshot: { excludedInputDevices: [] },
+    });
+    expect(
+      isAgentToFrontendMessage({ ...base, snapshot: { ...inner, excludedInputDevices: [1] } }),
+    ).toBe(false);
+    expect(
+      isAgentToFrontendMessage({
+        ...base,
+        snapshot: { ...inner, excludedInputDevices: 'Fanatec' },
+      }),
+    ).toBe(false);
+    const tick = fixture('sessionTick');
+    expect(
+      isAgentToFrontendMessage({ ...tick, tick: { ...(tick.tick as object), isFinal: 'yes' } }),
+    ).toBe(false);
+  });
+
+  it('il ponte consegna i messaggi già normalizzati', () => {
+    const webview = createFakeWebView();
+    const bridge = createShellBridge(webview);
+    const received: unknown[] = [];
+    bridge.subscribe((m) => received.push(m));
+    webview.receive(readSub('compat', 'sessionTick-m4.json'));
+    expect(received).toHaveLength(1);
+    expect(received[0]).toMatchObject({ tick: { isFinal: false } });
+    bridge.dispose();
+  });
+});
+
+describe('AG-07 agentLinkChanged della shell (piano 067)', () => {
+  it('la fixture passa ed è normalizzata a { type, connected }', () => {
+    const value = fixture('agentLinkChanged');
+    expect(isAgentLinkChangedMessage(value)).toBe(true);
+    expect(isIncomingMessage(value)).toBe(true);
+    expect(parseIncomingMessage({ ...value, extra: 1 })).toEqual({
+      type: 'agentLinkChanged',
+      connected: value.connected,
+    });
+    // Non è un messaggio dell'agente.
+    expect(isAgentToFrontendMessage(value)).toBe(false);
+  });
+
+  it('senza connected, con null o con una stringa si scarta', () => {
+    expect(isIncomingMessage({ type: 'agentLinkChanged' })).toBe(false);
+    expect(isIncomingMessage({ type: 'agentLinkChanged', connected: null })).toBe(false);
+    expect(isIncomingMessage({ type: 'agentLinkChanged', connected: 'false' })).toBe(false);
+    expect(isIncomingMessage({ type: 'agentLinkChanged', connected: true })).toBe(true);
   });
 });

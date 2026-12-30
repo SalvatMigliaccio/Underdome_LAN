@@ -42,5 +42,6 @@ public static class ShellMessageRouting
         ShellMessageTypes.CloseWindows,
         ShellMessageTypes.CloseWindowsDone,
         ShellMessageTypes.ShellInfo,
+        ShellMessageTypes.AgentLinkChanged,
     ];
 }

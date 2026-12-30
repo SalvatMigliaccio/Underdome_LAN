@@ -126,7 +126,7 @@ Casi obbligatori di `billing-rules`: non applicabili (nessun calcolo di tempo o 
 
 ## 10. Stato
 
-`implementato` (2026-12-18, `server-engineer`). Approvato il 2026-12-18. Risposte dell'utente: Q95 = A, Q96 = A (opzioni consigliate, approvate in blocco).
+`testato` (2026-12-29, `qa-engineer`: esito verificato; suite del server 1327 verdi, aggiunto `RetryCleanupCorrelationTests.Qa056_GraceZero_LimitIsExpiresAtPlusSkewOnly`). Prima: `implementato` (2026-12-18, `server-engineer`). Approvato il 2026-12-18. Risposte dell'utente: Q95 = A, Q96 = A (opzioni consigliate, approvate in blocco).
 
 ### Note di implementazione
 
@@ -153,3 +153,5 @@ Scostamenti:
 | # | Domanda | Proposta consigliata | Alternative |
 | --- | --- | --- | --- |
 | Q95 | **Come capisce il server che un comando scaduto era stato consegnato all'agente?** | **(A) Una colonna nuova `DeliveredAt`** (migrazione del database), scritta alla prima consegna; il comando scaduto si collega solo se era stato consegnato prima della scadenza e se la pulizia parte entro 60 s (configurabili) più la tolleranza dell'orologio dopo la scadenza. | **(B) Solo l'intervallo massimo**, senza migrazione: più semplice, ma un comando mai consegnato si potrebbe ancora collegare se una pulizia parte poco dopo la scadenza. **(C) Mai i comandi scaduti**: niente migrazione, ma annulla la scelta Q86 = A già presa (il caso del cavo staccato dopo l'esecuzione richiederebbe di premere di nuovo "Riprova pulizia"). |
+
+**Stato finale: `chiuso` (2026-12-29).** M4 chiusa: QA verificato, revisione di sicurezza approvata con riserve (rilievi rimandati a M6 in `docs/02-piano-di-lavoro.md`), prova generale tablet + PC di Max riuscita (`docs/06-collaudo-pilota.md`).

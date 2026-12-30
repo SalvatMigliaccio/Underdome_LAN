@@ -7,7 +7,7 @@ using Underdome.Contracts.Stations;
 
 namespace Underdome.Server.Tests.Agents;
 
-// Req: AG-07, NF-09, AG-02 - protocollo della pipe shell↔agente (piano 034, par. 5.1; criteri 1-4).
+// Req: AG-07, NF-09, AG-02, NF-04 - protocollo della pipe shell↔agente (piano 034, par. 5.1; criteri 1-4; piano 066, criterio 1).
 // Le fixture d'oro in tests/fixtures/shell-protocol/ sono il formato di riferimento anche per agente (041),
 // shell (042) e frontend (043): se il JSON cambia il test fallisce. Per rigenerarle di proposito:
 // UNDERDOME_UPDATE_FIXTURES=1 dotnet test --filter ShellContractsSerializationTests
@@ -52,7 +52,8 @@ public sealed class ShellContractsSerializationTests
             AccessRequest: AccessRequestStatus.Accepted,
             CatalogVersion: 7,
             Catalog: [CatalogItem],
-            PendingMessage: new ShowMessage("Chiudiamo tra 10 minuti", At))),
+            PendingMessage: new ShowMessage("Chiudiamo tra 10 minuti", At),
+            ExcludedInputDevices: ["Fanatec"])),
         [ShellMessageTypes.StateChanged] = new StateChanged(StationState.SessionOpen, SessionId),
         [ShellMessageTypes.SessionTick] = new SessionTickNotification(Tick),
         [ShellMessageTypes.CatalogChanged] = new CatalogChangedNotification(8),
@@ -63,6 +64,7 @@ public sealed class ShellContractsSerializationTests
         [ShellMessageTypes.ConnectivityChanged] = new ConnectivityChanged(ServerOnline: false),
         [ShellMessageTypes.CloseWindows] = new CloseWindows(OperationId, [4242, 4343]),
         [ShellMessageTypes.ShellInfo] = new ShellInfo("https://underdome.local/media/", ShellProtocol.Version),
+        [ShellMessageTypes.AgentLinkChanged] = new AgentLinkChanged(Connected: false),
     };
 
     public static TheoryData<string> MessageTypes => [.. Samples.Keys.Order(StringComparer.Ordinal)];

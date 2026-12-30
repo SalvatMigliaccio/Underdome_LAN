@@ -22,5 +22,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test-setup.ts'],
+    // Margine contro i timeout da carico della macchina (ricontrollo QA M5): il test più lento dura ~1 s.
+    testTimeout: 15_000,
   },
 });

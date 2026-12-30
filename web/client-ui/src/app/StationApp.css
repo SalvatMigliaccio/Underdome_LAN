@@ -1,0 +1,12 @@
+/* Passaggio tra schermate: dissolvenza in --ud-dur-fast, solo opacity (piano 060, par. 5.3). */
+.station-app__screen {
+  position: absolute;
+  inset: 0;
+  animation: ud-fade-in var(--ud-dur-fast) var(--ud-ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .station-app__screen {
+    animation: none;
+  }
+}

@@ -118,3 +118,33 @@ describe('AG-07 ponte tipizzato verso la shell', () => {
     expect(createShellBridge(undefined)).toBeDefined();
   });
 });
+
+describe('NF-04 il ponte ripropone l’ultimo agentLinkChanged (piano 067)', () => {
+  it('chi si iscrive dopo riceve shellInfo e poi agentLinkChanged', () => {
+    const webview = createFakeWebView();
+    const bridge = createShellBridge(webview);
+    webview.receive({ type: 'agentLinkChanged', connected: true });
+    webview.receive({
+      type: 'shellInfo',
+      mediaBaseUrl: 'https://media.underdome.example/',
+      protocolVersion: 1,
+    });
+    webview.receive({ type: 'agentLinkChanged', connected: false });
+    const received: string[] = [];
+    bridge.subscribe((m) => {
+      received.push(m.type === 'agentLinkChanged' ? `link:${String(m.connected)}` : m.type);
+    });
+    expect(received).toEqual(['shellInfo', 'link:false']);
+    bridge.dispose();
+  });
+
+  it('senza avvisi non ripropone nulla; il ponte "non disponibile" non manda avvisi', () => {
+    const webview = createFakeWebView();
+    const bridge = createShellBridge(webview);
+    const received: unknown[] = [];
+    bridge.subscribe((m) => received.push(m));
+    createUnavailableBridge().subscribe((m) => received.push(m));
+    expect(received).toEqual([]);
+    bridge.dispose();
+  });
+});

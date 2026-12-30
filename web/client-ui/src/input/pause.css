@@ -1,0 +1,7 @@
+/* Pausa con un gioco in primo piano: nessuna animazione o transizione in corso (piano 059, par. 5.6; FE-04, NF-03). */
+.ud-paused *,
+.ud-paused *::before,
+.ud-paused *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}

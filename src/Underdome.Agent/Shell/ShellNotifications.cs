@@ -91,8 +91,8 @@ internal sealed class PendingMessageStore
 
 /// <summary>
 /// Ogni cambio dello stato locale arriva alla shell (piano 038, par. 5.5): stato e sessione con <c>StateChanged</c>, stato
-/// della richiesta di accesso con <c>AccessRequestChanged</c> (CV-03), sessione o pausa cambiate con una richiesta di
-/// <c>SessionTick</c>.
+/// della richiesta di accesso con <c>AccessRequestChanged</c> (CV-03), stato, sessione o pausa cambiati con una richiesta di
+/// <c>SessionTick</c>. In <c>Closing</c> la sessione resta nello stato locale fino a <c>BillSettled</c> (piano 058).
 /// </summary>
 // Req: CV-03, AG-03
 internal sealed class ShellStateBridge : IHostedService
@@ -142,7 +142,9 @@ internal sealed class ShellStateBridge : IHostedService
             _notifier.AccessRequestChanged(ToShell(current.AccessRequestStatus));
         }
 
-        if (previous.OpenSessionId != current.OpenSessionId
+        // Piano 058: anche un cambio di stato (per esempio l'ingresso in Closing) chiede una stima, che si ferma.
+        if (previous.State != current.State
+            || previous.OpenSessionId != current.OpenSessionId
             || previous.IsPaused != current.IsPaused
             || previous.TimeStartedAt != current.TimeStartedAt)
         {

@@ -1,0 +1,203 @@
+/* Schermata Avvio (piano 063): misure del mockup Avvio a 1920×1080, solo token; animazioni solo transform e opacity. */
+.launch-screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.launch-screen__main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 44px;
+  min-height: 0;
+}
+
+/* ---- Numero, launcher e nome, con ingresso "rise" ---- */
+@keyframes launch-rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.launch-screen__heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 1600px;
+  animation: launch-rise 500ms ease-out both;
+}
+
+.launch-screen__header {
+  font-family: var(--ud-font-mono);
+  font-size: 26px;
+  letter-spacing: 4px;
+  color: var(--ud-text-muted);
+}
+
+.launch-screen__name {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--ud-font-mono);
+  font-weight: 400;
+  font-size: 120px;
+  line-height: 1.1;
+  letter-spacing: 6px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--ud-green-phosphor);
+  text-shadow: var(--ud-glow-text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.launch-screen__name--long {
+  font-size: 80px;
+}
+
+/* ---- Barra ---- */
+@keyframes launch-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.launch-screen__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 900px;
+}
+
+.launch-screen__progress-head {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--ud-font-mono);
+  font-size: 26px;
+}
+
+.launch-screen__bar-title {
+  color: var(--ud-text);
+}
+
+.launch-screen__bar-title::before {
+  content: '❯ ';
+}
+
+.launch-screen__bar-title--failed {
+  color: var(--ud-hazard);
+}
+
+.launch-screen__cursor {
+  animation: launch-blink 1s steps(1) infinite;
+}
+
+.launch-screen__hint {
+  color: var(--ud-text-muted);
+}
+
+.launch-screen__bar--stopped .ud-runbar__runner {
+  left: 35%;
+  animation: none;
+}
+
+.launch-screen__bar--done .ud-runbar__runner {
+  width: 100%;
+  animation: none;
+}
+
+/* ---- Passaggi ---- */
+.launch-screen__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 900px;
+  padding: 28px 36px;
+  box-sizing: border-box;
+  background: var(--ud-black);
+  border-radius: var(--ud-radius);
+  font-family: var(--ud-font-mono);
+  font-size: 26px;
+  color: var(--ud-text);
+}
+
+.launch-screen__step {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.launch-screen__step--done .launch-screen__step-status {
+  color: var(--ud-green-phosphor);
+}
+
+.launch-screen__step--active .launch-screen__step-status {
+  color: var(--ud-yellow);
+}
+
+.launch-screen__step--waiting {
+  color: var(--ud-text-muted);
+}
+
+/* ---- Tempo scaduto ed errore ---- */
+.launch-screen__alert {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 900px;
+  padding: 24px 36px;
+  box-sizing: border-box;
+  background: var(--ud-black);
+  border: 3px solid var(--ud-hazard);
+  border-radius: var(--ud-radius);
+  font-size: 22px;
+  line-height: 1.4;
+  color: var(--ud-text);
+}
+
+.launch-screen__alert-title {
+  font-family: var(--ud-font-mono);
+  font-size: 26px;
+  color: var(--ud-hazard);
+}
+
+.launch-screen__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 24px;
+  margin-top: 8px;
+}
+
+/* ---- Testi sotto ---- */
+.launch-screen__notes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 900px;
+  font-size: 22px;
+  line-height: 1.4;
+  color: var(--ud-text-muted);
+}
+
+.launch-screen__time {
+  color: var(--ud-yellow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-screen__heading,
+  .launch-screen__cursor {
+    animation: none;
+  }
+}

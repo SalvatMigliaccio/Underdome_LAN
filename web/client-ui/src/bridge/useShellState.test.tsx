@@ -133,3 +133,100 @@ describe('TR-07 / FE-09 stato aggiornato dalle notifiche dell’agente', () => {
     expect(result.current.tick).toBeNull();
   });
 });
+
+describe('NF-03 / NF-04 avvisi agentLinkChanged (piano 067)', () => {
+  it('true come primo avviso chiede una fotografia; true ripetuto no', () => {
+    const webview = createFakeWebView();
+    const current = createShellBridge(webview);
+    bridge = current;
+    const { result } = renderHook(() => useShellState(current));
+    expect(countSnapshots(webview)).toBe(1);
+    act(() => {
+      webview.receive({ type: 'agentLinkChanged', connected: true });
+    });
+    expect(result.current.agentLink).toBe('up');
+    expect(countSnapshots(webview)).toBe(2);
+    act(() => {
+      webview.receive({ type: 'agentLinkChanged', connected: true });
+    });
+    expect(countSnapshots(webview)).toBe(2);
+  });
+
+  it('false toglie pausa e avvio e segna il riallineamento; true dopo false chiede una fotografia', async () => {
+    const webview = createFakeWebView();
+    const current = createShellBridge(webview);
+    bridge = current;
+    const { result } = renderHook(() => useShellState(current));
+    answerLastSnapshot(webview);
+    await waitFor(() => {
+      expect(result.current.snapshot).not.toBeNull();
+    });
+    act(() => {
+      webview.receive({
+        type: 'foregroundChanged',
+        shellInForeground: false,
+        gameInForeground: true,
+        catalogItemId: null,
+      });
+      webview.receive({
+        type: 'launchProgress',
+        catalogItemId: '22222222-2222-2222-2222-222222222222',
+        step: 'Requested',
+        errorCode: null,
+      });
+    });
+    expect(result.current.foreground).not.toBeNull();
+    act(() => {
+      webview.receive({ type: 'agentLinkChanged', connected: false });
+    });
+    expect(result.current).toMatchObject({
+      agentLink: 'down',
+      resyncPending: true,
+      foreground: null,
+      launch: null,
+    });
+    expect(result.current.snapshot).not.toBeNull();
+    const before = countSnapshots(webview);
+    act(() => {
+      webview.receive({ type: 'agentLinkChanged', connected: true });
+    });
+    expect(countSnapshots(webview)).toBe(before + 1);
+    expect(result.current.resyncPending).toBe(true);
+    answerLastSnapshot(webview, sampleSnapshot({ state: 'Ready' }));
+    await waitFor(() => {
+      expect(result.current.resyncPending).toBe(false);
+    });
+    expect(result.current.snapshot?.state).toBe('Ready');
+  });
+
+  it('una fotografia chiesta prima della caduta e arrivata dopo non si applica', async () => {
+    const webview = createFakeWebView();
+    const current = createShellBridge(webview);
+    bridge = current;
+    const { result } = renderHook(() => useShellState(current));
+    answerLastSnapshot(webview);
+    await waitFor(() => {
+      expect(result.current.snapshot).not.toBeNull();
+    });
+    act(() => {
+      webview.receive({ type: 'catalogChanged', catalogVersion: 9 });
+    });
+    const pending = webview.lastSent();
+    act(() => {
+      webview.receive({ type: 'agentLinkChanged', connected: false });
+    });
+    act(() => {
+      webview.receive({
+        type: 'snapshot',
+        requestId: pending.requestId,
+        snapshot: sampleSnapshot({ catalogVersion: 9 }),
+      });
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.resyncPending).toBe(true);
+    expect(result.current.snapshot?.catalogVersion).toBe(7);
+  });
+});

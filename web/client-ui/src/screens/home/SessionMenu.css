@@ -1,0 +1,131 @@
+/* Menu sessione (piano 062, par. 5.6): aspetto del mockup Overlay, solo token. */
+.session-menu {
+  width: 760px;
+  background: var(--ud-black);
+  border: 2px solid var(--ud-green-dim);
+  border-radius: 12px;
+  overflow: hidden;
+  animation: ud-pop var(--ud-dur) var(--ud-ease) both;
+}
+
+.session-menu__bar {
+  height: var(--ud-section-bar);
+  background: var(--ud-green-accent);
+}
+
+.session-menu__body {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 36px 44px 32px;
+}
+
+.session-menu__title {
+  margin: 0;
+  font-family: var(--ud-font-mono);
+  font-weight: 400;
+  font-size: 38px;
+  letter-spacing: 2px;
+  color: var(--ud-green-phosphor);
+  text-shadow: var(--ud-glow-text);
+}
+
+.session-menu__title::before {
+  content: '❯ ❯ ';
+}
+
+.session-menu__figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.session-menu__figure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 20px;
+  background: var(--ud-black-raised);
+  border-radius: 8px;
+  font-family: var(--ud-font-mono);
+}
+
+.session-menu__figure-label {
+  font-size: 16px;
+  color: var(--ud-text-muted);
+}
+
+.session-menu__figure-value {
+  font-size: 30px;
+  color: var(--ud-text);
+}
+
+.session-menu__figure-value--amount {
+  color: var(--ud-yellow);
+}
+
+.session-menu__items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.session-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  background: var(--ud-black-raised);
+  border: 2px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-menu__item:focus,
+.session-menu__item:focus-visible {
+  outline: none;
+}
+
+.session-menu__item[data-focused='true'] {
+  background: var(--ud-green-night);
+  border-color: var(--ud-green-phosphor);
+  box-shadow: var(--ud-glow-box);
+}
+
+.session-menu__label {
+  font-family: var(--ud-font-mono);
+  font-size: 26px;
+  color: var(--ud-text);
+}
+
+.session-menu__item--danger .session-menu__label {
+  color: var(--ud-hazard);
+}
+
+.session-menu__item[data-focused='true'] .session-menu__label {
+  color: var(--ud-green-phosphor);
+}
+
+.session-menu__hint {
+  font-size: 18px;
+  color: var(--ud-text-muted);
+}
+
+.session-menu__hazard.ud-hazard-stripe {
+  height: 10px;
+}
+
+.session-menu__footer {
+  padding: 16px 44px;
+  font-family: var(--ud-font-mono);
+  font-size: 18px;
+  color: var(--ud-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-menu {
+    animation: none;
+  }
+}

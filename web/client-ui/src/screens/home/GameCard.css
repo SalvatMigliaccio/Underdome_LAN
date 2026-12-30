@@ -1,0 +1,199 @@
+/* Card dei giochi (piano 062, par. 5.3; FE-12): animazioni solo transform e opacity, solo token. */
+@keyframes game-card-glow {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes game-card-sweep {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(250%);
+  }
+}
+
+@keyframes game-card-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.game-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background: var(--ud-black);
+  border: 3px solid var(--ud-green-dim);
+  border-radius: var(--ud-radius);
+  font: inherit;
+  text-align: left;
+  color: var(--ud-text);
+  cursor: pointer;
+  transition:
+    transform var(--ud-dur) var(--ud-ease),
+    opacity var(--ud-dur) var(--ud-ease);
+}
+
+.game-card:focus,
+.game-card:focus-visible {
+  outline: none;
+}
+
+/* Bagliore pulsante: opacità di uno pseudo-elemento con --ud-glow-box (niente animazione di box-shadow). */
+.game-card::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: var(--ud-radius);
+  box-shadow: var(--ud-glow-box);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.game-card--selected {
+  border-color: var(--ud-green-phosphor);
+  transform: translateY(-12px) scale(1.04);
+  z-index: 1;
+}
+
+.game-card--selected::after {
+  opacity: 0.4;
+  animation: game-card-glow 1.6s ease-in-out infinite;
+}
+
+.game-card--dimmed {
+  opacity: 0.75;
+}
+
+.game-card__bar {
+  display: block;
+  height: 6px;
+  background: var(--ud-green-dim);
+  border-radius: calc(var(--ud-radius) - 3px) calc(var(--ud-radius) - 3px) 0 0;
+}
+
+.game-card--selected .game-card__bar {
+  background: var(--ud-green-accent);
+}
+
+.game-card__cover-frame {
+  position: relative;
+  display: block;
+  margin: 20px 20px 0;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--ud-black-raised);
+  border: 1px dashed var(--ud-green-dim);
+}
+
+.game-card__cover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.game-card__cover--placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  font-family: var(--ud-font-mono);
+  font-size: 22px;
+  text-align: center;
+  color: var(--ud-text-muted);
+}
+
+.game-card__sweep {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: 40%;
+  background: var(--ud-sweep);
+  pointer-events: none;
+  animation: game-card-sweep 2.4s linear infinite;
+}
+
+.game-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px 24px 24px;
+}
+
+.game-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.game-card__number {
+  font-family: var(--ud-font-mono);
+  font-size: 56px;
+  color: var(--ud-green-dim);
+}
+
+.game-card--selected .game-card__number {
+  color: var(--ud-green-phosphor);
+}
+
+.game-card__launcher {
+  font-family: var(--ud-font-mono);
+  font-size: 18px;
+  color: var(--ud-text-muted);
+}
+
+.game-card__name {
+  font-family: var(--ud-font-mono);
+  font-size: 34px;
+  line-height: 1.1;
+  color: var(--ud-text);
+}
+
+.game-card__description {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 20px;
+  color: var(--ud-text-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.game-card__enter {
+  margin-top: 10px;
+  font-family: var(--ud-font-mono);
+  font-size: 28px;
+  color: var(--ud-green-phosphor);
+  text-shadow: var(--ud-glow-text);
+  animation: game-card-enter 250ms ease-out both;
+}
+
+/* Movimento ridotto: resta il bordo, niente movimento (la linea "scanner" non viene nemmeno montata). */
+@media (prefers-reduced-motion: reduce) {
+  .game-card {
+    transition: none;
+  }
+
+  .game-card--selected {
+    transform: none;
+  }
+
+  .game-card--selected::after,
+  .game-card__sweep,
+  .game-card__enter {
+    animation: none;
+  }
+}

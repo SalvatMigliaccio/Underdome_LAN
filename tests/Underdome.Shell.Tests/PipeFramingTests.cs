@@ -15,7 +15,7 @@ public sealed class PipeFramingTests
     private static readonly string[] AgentToShell =
         ["result", "snapshot", "stateChanged", "sessionTick", "catalogChanged", "launchProgress", "foregroundChanged", "showMessage", "accessRequestChanged", "connectivityChanged", "closeWindows"];
 
-    public static TheoryData<string> AllFixtures() => new(ShellToAgent.Concat(AgentToShell).Append("shellInfo"));
+    public static TheoryData<string> AllFixtures() => new(ShellToAgent.Concat(AgentToShell).Append("shellInfo").Append("agentLinkChanged"));
 
     [Theory]
     [Trait("Req", "SC-01")]
@@ -57,7 +57,7 @@ public sealed class PipeFramingTests
             Assert.NotNull(ShellMessageCodec.TryDecodeFromAgent(File.ReadAllBytes(Path.Combine(RepoPaths.ShellFixtures, name + ".json"))));
         }
 
-        foreach (var name in ShellToAgent.Append("shellInfo"))
+        foreach (var name in ShellToAgent.Append("shellInfo").Append("agentLinkChanged"))
         {
             Assert.Null(ShellMessageCodec.TryDecodeFromAgent(File.ReadAllBytes(Path.Combine(RepoPaths.ShellFixtures, name + ".json"))));
         }

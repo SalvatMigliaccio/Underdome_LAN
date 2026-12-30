@@ -115,7 +115,7 @@ internal sealed class PipeKit : IAsyncDisposable
             configure?.Invoke(o);
         });
         Pending = new PendingMessageStore(Unit.Time, Options);
-        Notifier = new ShellNotifier(Unit.Link, Catalog.Store, NullLogger<ShellNotifier>.Instance);
+        Notifier = new ShellNotifier(Unit.Link, Catalog.Store, Unit.ServerData, NullLogger<ShellNotifier>.Instance);
         Ticks = new SessionTickProducer(Unit.State, Unit.ServerData, Unit.Journal, Unit.Clock, Notifier, Unit.Time);
         Snapshots = new SnapshotBuilder(
             Unit.State, Unit.ServerData, Unit.Link, Catalog.Store, new ShellCatalogBuilder(Catalog.Store, Catalog.Media), Ticks, Pending, Options);

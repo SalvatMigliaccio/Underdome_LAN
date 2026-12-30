@@ -4,6 +4,7 @@
 import { REQUEST_TIMEOUT_MS } from '../config';
 import {
   ERROR_CODES,
+  type AgentLinkChangedMessage,
   type FrontendToAgentMessage,
   type Guid,
   type IncomingMessage,
@@ -11,7 +12,7 @@ import {
   type ShellRequestOutcome,
   type StationSnapshot,
 } from './protocol';
-import { isIncomingMessage } from './validators';
+import { parseIncomingMessage } from './validators';
 
 /** Interfaccia minima di `window.chrome.webview` usata dal ponte. */
 export interface WebViewPort {
@@ -45,7 +46,10 @@ export interface ShellBridge {
   closeItem: (catalogItemId: Guid) => Promise<RequestOutcome>;
   endSession: () => Promise<RequestOutcome>;
   callStaff: () => Promise<RequestOutcome>;
-  /** Notifiche valide in arrivo; l'ultimo `shellInfo` ricevuto viene riproposto subito al nuovo ascoltatore. */
+  /**
+   * Notifiche valide in arrivo; l'ultimo `shellInfo` e poi l'ultimo `agentLinkChanged` ricevuti vengono riproposti
+   * subito al nuovo ascoltatore.
+   */
   subscribe: (listener: ShellListener) => () => void;
   dispose: () => void;
 }
@@ -88,15 +92,19 @@ export function createShellBridge(
   const pending = new Map<Guid, Pending>();
   const listeners = new Set<ShellListener>();
   let shellInfo: ShellInfoMessage | null = null;
+  let agentLink: AgentLinkChangedMessage | null = null;
 
   const onMessage = (event: { data: unknown }): void => {
-    const data = event.data;
-    if (!isIncomingMessage(data)) {
-      warnInvalid(data);
+    const data = parseIncomingMessage(event.data);
+    if (data === null) {
+      warnInvalid(event.data);
       return;
     }
     if (data.type === 'shellInfo') {
       shellInfo = data;
+    }
+    if (data.type === 'agentLinkChanged') {
+      agentLink = data;
     }
     if (data.type === 'result' || data.type === 'snapshot') {
       pending.get(data.requestId)?.(data);
@@ -162,6 +170,10 @@ export function createShellBridge(
       listeners.add(listener);
       if (shellInfo !== null) {
         listener(shellInfo);
+      }
+      // Ultimo stato della pipe secondo la shell, mandato appena la pagina è pronta (piano 067, par. 5.3).
+      if (agentLink !== null) {
+        listener(agentLink);
       }
       return () => {
         listeners.delete(listener);

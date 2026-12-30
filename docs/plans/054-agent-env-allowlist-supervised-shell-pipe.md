@@ -227,7 +227,7 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 10. Stato
 
-`implementato` (2026-12-18, `windows-agent-engineer`; note in §12). Approvato il 2026-12-18. Risposte dell'utente: Q91 = A, Q92 = A, Q93 = A, Q94 = A, Q96 = A (opzioni consigliate, approvate in blocco).
+`testato` (2026-12-29, `qa-engineer`: esito verificato; ci.ps1 verde e 3 ripetizioni di `dotnet test -c Release` verdi; test QA aggiunti in `QaOwnerAndRootRulesCoherenceTests` e `QaDataRootCoherence.Tests.ps1`). Prima: `implementato` (2026-12-18, `windows-agent-engineer`; note in §12). Approvato il 2026-12-18. Risposte dell'utente: Q91 = A, Q92 = A, Q93 = A, Q94 = A, Q96 = A (opzioni consigliate, approvate in blocco).
 
 ## 11. Domande decise
 
@@ -278,3 +278,5 @@ Build `Underdome.Agent`, `Underdome.Shell` e test senza warning; `Underdome.Agen
 - **Verifica dopo la creazione,** subito, sulla cartella appena creata: (1) non è un reparse point (attributi letti senza seguire il collegamento); (2) è una cartella; (3) proprietario ∈ {SYSTEM, Administrators}; (4) DACL attesa: protetta (`AreAccessRulesProtected`), nessuna voce ereditata, insieme delle voci esplicite uguale a quello atteso dopo il raggruppamento per (SID, tipo, `InheritanceFlags`, `PropagationFlags`) con i diritti uniti in OR. Il proprietario non entra nel confronto della DACL. Se uno dei punti non torna, o la creazione fallisce perché al suo posto c'è un file, motivo `changed-during-create` e nessuna modifica (niente `SetAccessControl`).
 - **Cartella già esistente:** reparse point → `reparse-point`; non cartella → `not-a-directory`; proprietario diverso → `untrusted-owner`; tutte le cartelle del gruppo si verificano prima di qualunque modifica; la DACL si riapplica (solo DACL) solo se diversa e solo su cartelle verificate.
 - **Radice (§5.4, solo `Wts`):** percorsi espansi, `GetFullPath`, senza separatore finale, confronto senza maiuscole. `CacheDirectory` ≠ `DataDirectory` e nessuna delle due dentro l'altra (prefisso con `\`); radice = padre di `DataDirectory`, non radice di un'unità, diversa da `ProgramData`, `Program Files` e `Windows`; **padre della radice esattamente** `Environment.GetFolderPath(CommonApplicationData)` (letto dal sistema, non da `%ProgramData%`); padre di `CacheDirectory` = radice. Il nome della radice resta configurabile.
+
+**Stato finale: `chiuso` (2026-12-29).** M4 chiusa: QA verificato, revisione di sicurezza approvata con riserve (rilievi rimandati a M6 in `docs/02-piano-di-lavoro.md`), prova generale tablet + PC di Max riuscita (`docs/06-collaudo-pilota.md`).

@@ -96,7 +96,7 @@ Casi obbligatori di `billing-rules`: non applicabili.
 
 ## 10. Stato
 
-`implementato` (2026-12-18, `lockdown-engineer`). Risposte dell'utente: Q94 = A, Q96 = A (opzioni consigliate, approvate in blocco).
+`testato` (2026-12-29, `qa-engineer`: esito verificato; Pester verde, tabella delle regole sulla radice uguale a quella dell'agente in `QaDataRootCoherence.Tests.ps1`). Prima: `implementato` (2026-12-18, `lockdown-engineer`). Risposte dell'utente: Q94 = A, Q96 = A (opzioni consigliate, approvate in blocco).
 
 Note dell'implementazione:
 
@@ -110,3 +110,5 @@ Note dell'implementazione:
 ## 11. Domande decise
 
 Nessuna propria. Dipende da **Q94** (piano 054: radice solo in `ProgramData`, paragrafo 5.3) e da **Q96** (piano 054: chi scrive la guida, paragrafo 5.4).
+
+**Stato finale: `chiuso` (2026-12-29).** M4 chiusa: QA verificato, revisione di sicurezza approvata con riserve (rilievi rimandati a M6 in `docs/02-piano-di-lavoro.md`), prova generale tablet + PC di Max riuscita (`docs/06-collaudo-pilota.md`).

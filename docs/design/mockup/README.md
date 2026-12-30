@@ -2,7 +2,7 @@
 
 Sorgenti dei mockup del canvas "Mockup UI postazioni – Underdome" (Claude Design, dalla chat "Sala Lan Max"): https://claude.ai/artifact/XG1AYjc3cqF1NL7UWnvofw
 
-Ultimo allineamento con il canvas: 2026-12-09 (file identici, salvo il percorso del logo, riscritto in `../assets/underdome-logo.png`). Prima di implementare un'interfaccia, ricontrollare il canvas e aggiornare queste copie se è cambiato.
+Ultimo allineamento con il canvas: 2026-12-29 (file identici, salvo il percorso del logo, riscritto in `../assets/underdome-logo.png`; `--ud-text-muted` portato a `#a3b1c4` sia qui sia nel canvas, piano 064; nel canvas mancano ancora "Fine sessione", "Manutenzione" e il campo URL delle copertine del piano 049). Prima di implementare un'interfaccia, ricontrollare il canvas e aggiornare queste copie se è cambiato.
 
 I file `.dc.html` sono componenti del canvas: richiedono il runtime del canvas (`support.js`) e **non** si aprono da soli nel browser. Servono come riferimento preciso di layout, testi, colori, dimensioni e animazioni. Da qui si leggono valori e struttura e si riscrivono come componenti React in `web/`. Il markup non va copiato così com'è.
 

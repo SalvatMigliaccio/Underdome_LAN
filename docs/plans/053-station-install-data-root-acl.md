@@ -120,3 +120,5 @@ Scostamenti e aggiunte rispetto al piano:
 - Non coperto: un `Agent:DataDirectory` diverso in un `appsettings.Local.json` già installato (lo script confronta solo con il pacchetto); eventuali file lasciati dal cliente dentro una radice di proprietà di SYSTEM restano (la guida chiede di rimuovere la radice prima della prima installazione, rischio già in 8).
 
 `testato` (2026-12-18, `qa-engineer`): tutti i criteri automatici verificati; Pester esistenti e il nuovo `scripts/station/tests/QaDataRootCoherence.Tests.ps1` (ACL scritta dall'agente già attesa per lo script, costanti di `UnderdomeStation.psd1` uguali a `TraversableAcl`, proprietari ammessi). `ci.ps1` verde e 3 ripetizioni di `dotnet test -c Release` verdi. Criteri da collaudare sul PC pilota: voci 11–16 di `docs/06-collaudo-pilota.md`.
+
+**Stato finale: `chiuso` (2026-12-29).** M4 chiusa: QA verificato, revisione di sicurezza approvata con riserve (rilievi rimandati a M6 in `docs/02-piano-di-lavoro.md`), prova generale tablet + PC di Max riuscita (`docs/06-collaudo-pilota.md`).

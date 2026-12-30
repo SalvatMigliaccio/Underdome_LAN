@@ -1,7 +1,9 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Underdome.Contracts.Agents;
+using Underdome.Server.Panel.Endpoints;
 using Underdome.Server.Persistence;
 
 namespace Underdome.Server.Agents;
@@ -102,7 +104,59 @@ public sealed class StationConfigBuilder : IStationConfigBuilder
             profile.OverlayCombo,
             rate,
             minimum,
-            _options.HeartbeatIntervalSeconds);
+            _options.HeartbeatIntervalSeconds,
+            ParseExcludedInputDevices(profile.Id, profile.ExcludedInputDevicesJson));
+    }
+
+    /// <summary>Legge l'elenco dei dispositivi esclusi del profilo (piano 057, par. 5.2). Non lancia mai: JSON non valido
+    /// o <c>null</c> diventa un elenco vuoto; voci vuote scartate, voci oltre <see cref="ConfigEndpoints.MaxExcludedDevicesCount"/>
+    /// o piu' lunghe di <see cref="ConfigEndpoints.MaxExcludedDeviceLength"/> scartate. Il log non contiene mai il JSON.</summary>
+    // Req: FE-07, PN-13, NF-04, NF-09
+    private List<string> ParseExcludedInputDevices(Guid profileId, string? json)
+    {
+        List<string?>? raw;
+        try
+        {
+            raw = string.IsNullOrWhiteSpace(json)
+                ? null
+                : JsonSerializer.Deserialize<List<string?>>(json, JsonDefaults.Options);
+        }
+        catch (JsonException)
+        {
+            raw = null;
+        }
+
+        if (raw is null)
+        {
+            AgentsLog.StationProfileExcludedDevicesInvalid(_logger, profileId, "json");
+            return [];
+        }
+
+        var result = new List<string>(Math.Min(raw.Count, ConfigEndpoints.MaxExcludedDevicesCount));
+        var discarded = false;
+        foreach (var entry in raw)
+        {
+            var trimmed = entry?.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                continue;
+            }
+
+            if (trimmed.Length > ConfigEndpoints.MaxExcludedDeviceLength || result.Count >= ConfigEndpoints.MaxExcludedDevicesCount)
+            {
+                discarded = true;
+                continue;
+            }
+
+            result.Add(trimmed);
+        }
+
+        if (discarded)
+        {
+            AgentsLog.StationProfileExcludedDevicesInvalid(_logger, profileId, "limits");
+        }
+
+        return result;
     }
 
     public async Task NotifyStationAsync(Guid stationId, DateTimeOffset? asOf = null, CancellationToken cancellationToken = default)
