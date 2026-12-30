@@ -170,4 +170,43 @@ describe('StationActionsModal comandi coerenti con stato/connettività (PN-03, T
     expect(screen.getByRole('button', { name: it.stations.actionsModal.restart })).toBeDisabled();
     expect(screen.getByRole('button', { name: it.stations.actionsModal.wake })).toBeEnabled();
   });
+
+  test('postazione Bloccata con motivo: lo mostra; senza motivo o in altro stato non mostra nulla (piano 075 criterio 4, SC-10, D-22)', () => {
+    const noop = vi.fn();
+    const handlers = {
+      busy: false,
+      error: null,
+      onClose: noop,
+      onOpenSession: noop,
+      onPauseSession: noop,
+      onResumeSession: noop,
+      onEndSession: noop,
+      onOpenBill: noop,
+      onSendMessage: noop,
+      onCloseApp: noop,
+      onSingleCommand: noop,
+      onWake: noop,
+      onRequestEndAndShutdown: noop,
+    };
+    const reason = 'Restano file del profilo del cliente';
+    const expected = it.stations.details.blockedCleanupReason(reason);
+    const blocked = makeStation(9, { state: StationState.Blocked });
+
+    const { rerender } = render(
+      <StationActionsModal station={blocked} blockedReason={reason} {...handlers} />,
+    );
+    expect(screen.getByText(expected)).toBeInTheDocument();
+
+    rerender(<StationActionsModal station={blocked} blockedReason={null} {...handlers} />);
+    expect(screen.queryByText(expected)).not.toBeInTheDocument();
+
+    rerender(
+      <StationActionsModal
+        station={makeStation(9, { state: StationState.Ready })}
+        blockedReason={reason}
+        {...handlers}
+      />,
+    );
+    expect(screen.queryByText(expected)).not.toBeInTheDocument();
+  });
 });

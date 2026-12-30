@@ -21,6 +21,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Underdome.Agent\Underdome.Agent.csproj" />
+    <!-- Piano 069, par. 7.1: segnaposto della shell di Winlogon avviato davvero (resta vivo, nessuna finestra). -->
+    <ProjectReference Include="..\..\src\Underdome.SessionHost\Underdome.SessionHost.csproj" />
     <ProjectReference Include="..\..\src\Underdome.Server\Underdome.Server.csproj" />
     <!-- Piano 040, par. 5.6: shell di prova avviata e supervisionata davvero (modalita' CurrentUser). -->
     <ProjectReference Include="..\Underdome.Agent.TestApp\Underdome.Agent.TestApp.csproj" />

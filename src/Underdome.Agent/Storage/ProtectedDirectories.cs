@@ -271,7 +271,17 @@ internal sealed class ProtectedDirectories
             }
 
             // Se qualcuno l'ha creata tra il controllo e la creazione, CreateDirectory non applica nulla: si riverifica tutto.
-            return Inspect(path) is null && _fileSystem.MatchesExpected(path, expected) ? null : UnsafeDirectoryReason.ChangedDuringCreate;
+            try
+            {
+                return Inspect(path) is null && _fileSystem.Exists(path) && _fileSystem.MatchesExpected(path, expected)
+                    ? null
+                    : UnsafeDirectoryReason.ChangedDuringCreate;
+            }
+            catch (Exception ex) when (ex is DirectoryNotFoundException or FileNotFoundException)
+            {
+                // Piano 070 (N-7): cartella sparita tra la creazione e la verifica.
+                return UnsafeDirectoryReason.ChangedDuringCreate;
+            }
         }
 
         if (Inspect(path) is { } reason)

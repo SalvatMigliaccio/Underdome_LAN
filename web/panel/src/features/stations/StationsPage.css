@@ -256,6 +256,19 @@
   line-height: 1.5;
 }
 
+/* Motivo del blocco nella finestra delle azioni (piano 075, SC-10). */
+.stations-blocked-reason {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--ud-radius-sm);
+  border: 1px solid var(--ud-hazard);
+  background: var(--ud-black-raised);
+  color: var(--ud-text);
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .stations-offline-notice {
   display: flex;
   align-items: center;
@@ -529,6 +542,15 @@
   margin: 0;
   font-size: 14px;
   color: var(--ud-text);
+}
+
+/* Motivo dell'avviso dal codice di errore (piano 075, PN-05). */
+.stations-alerts__reason {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ud-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .stations-alerts__actions {

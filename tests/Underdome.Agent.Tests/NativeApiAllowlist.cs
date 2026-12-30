@@ -13,7 +13,7 @@ internal static class NativeApiAllowlist
     {
         // Piano 040, par. 5.5: sessione del cliente, avvio come utente, percorso dell'immagine.
         ("kernel32.dll", "WTSGetActiveConsoleSessionId"), // Req: AG-12 - piano 040, sessione attiva della console
-        ("kernel32.dll", "OpenProcess"), // Req: AG-12 - piano 040 (diritti chiusi: QueryLimitedInformation, Synchronize, Terminate dal 045)
+        ("kernel32.dll", "OpenProcess"), // Req: AG-12 - piano 040 (diritti chiusi: QueryLimitedInformation, Synchronize, Terminate dal 045; Query|Synchronize combinati dal 069)
         ("kernel32.dll", "QueryFullProcessImageNameW"), // Req: AG-12 - piano 040/044, percorso dell'immagine (Q64)
         ("kernel32.dll", "CloseHandle"), // Req: AG-12 - piano 040
         ("wtsapi32.dll", "WTSQueryUserToken"), // Req: AG-12 - piano 040, token dell'utente della sessione
@@ -27,8 +27,8 @@ internal static class NativeApiAllowlist
 
         // Piano 041, par. 5.2 e 5.8: verifica del chiamante della pipe della shell (processo, sessione, utente del token).
         ("kernel32.dll", "GetNamedPipeClientProcessId"), // Req: AG-12 - piano 041
-        ("kernel32.dll", "ProcessIdToSessionId"), // Req: AG-12 - piano 041
-        ("advapi32.dll", "OpenProcessToken"), // Req: AG-12 - piano 041 (e 045, token del processo dell'agente per il privilegio)
+        ("kernel32.dll", "ProcessIdToSessionId"), // Req: AG-12 - piano 041 (e 069, sessione della shell da adottare)
+        ("advapi32.dll", "OpenProcessToken"), // Req: AG-12 - piano 041 (e 045, token del processo dell'agente; 069, utente della shell da adottare)
 
         // Piano 045, par. 5.4: terminazione dei processi del cliente rimasti dopo WM_CLOSE (solo AppCloser) e spegnimento
         // ordinato (solo WindowsPowerApi, registrata solo con SessionMode = Wts).

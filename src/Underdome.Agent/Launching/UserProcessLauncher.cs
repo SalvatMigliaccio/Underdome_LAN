@@ -1,17 +1,52 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Principal;
 using System.Text;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Microsoft.Win32.SafeHandles;
+using Underdome.Agent.Configuration;
+using Underdome.Agent.Connection;
+using Underdome.Agent.Hosting;
+using Underdome.Agent.Identity;
 using Underdome.Agent.Interop;
 using Underdome.Agent.Session;
+using Underdome.Agent.Shell;
+using Underdome.Contracts.Agents;
 
 namespace Underdome.Agent.Launching;
 
-/// <summary>Processo avviato come utente cliente.</summary>
-internal sealed record LaunchedProcess(int ProcessId, DateTimeOffset StartedAt);
+/// <summary>
+/// Processo avviato come utente cliente. <paramref name="Handle"/> (piano 069, par. 5.3) e' l'handle di creazione del processo,
+/// presente solo per la shell (<see cref="IUserProcessLauncher.StartShellAsync"/>): appartiene al chiamante, che lo chiude.
+/// </summary>
+internal sealed record LaunchedProcess(int ProcessId, DateTimeOffset StartedAt, SafeProcessHandle? Handle = null);
+
+/// <summary>
+/// Descrittori di sicurezza in forma binaria auto-relativa per il processo e il thread iniziale (piano 069, par. 5.2), passati a
+/// <c>CreateProcessAsUserW</c> come <c>SECURITY_ATTRIBUTES</c>. Costruiti da <see cref="ShellProcessSecurity"/>.
+/// </summary>
+internal sealed class ProcessSecurity
+{
+    public ProcessSecurity(byte[] processDescriptor, byte[] threadDescriptor)
+    {
+        ArgumentNullException.ThrowIfNull(processDescriptor);
+        ArgumentNullException.ThrowIfNull(threadDescriptor);
+        ProcessDescriptor = processDescriptor;
+        ThreadDescriptor = threadDescriptor;
+    }
+
+    public byte[] ProcessDescriptor { get; }
+
+    public byte[] ThreadDescriptor { get; }
+}
+
+/// <summary>Esito dell'avvio nativo: PID e, se richiesto, handle di creazione del processo (di proprieta' del chiamante).</summary>
+internal readonly record struct SessionProcessStart(int ProcessId, SafeProcessHandle? Handle);
 
 /// <summary>Avvio non riuscito, con il codice Win32.</summary>
-internal sealed class UserProcessStartException : Exception
+internal class UserProcessStartException : Exception
 {
     public UserProcessStartException()
     {
@@ -43,51 +78,158 @@ internal sealed class UserProcessStartException : Exception
 // Req: SC-01, AG-12
 internal interface IUserProcessLauncher
 {
+    /// <summary>Voce del catalogo: nessun descrittore, handle del processo chiuso subito (giochi e anticheat invariati).</summary>
     Task<LaunchedProcess> StartAsync(ClientSession session, string executablePath, string? arguments, string? workingDirectory, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Shell (piano 069, par. 5.2-5.3): senza argomenti, con l'handle di creazione restituito in <see cref="LaunchedProcess.Handle"/>
+    /// e, in <c>Wts</c>, con il descrittore ristretto di <see cref="ShellProcessSecurity"/> se
+    /// <c>Agent:Shell:RestrictProcessAccess</c> e' attivo.
+    /// </summary>
+    Task<LaunchedProcess> StartShellAsync(ClientSession session, string executablePath, CancellationToken cancellationToken);
 }
 
 /// <summary>Avvio nativo nella sessione del cliente (<see cref="NativeSessions.StartProcessAsSessionUser"/>); sostituibile nei test.</summary>
-internal delegate int SessionProcessStarter(
+internal delegate SessionProcessStart SessionProcessStarter(
     int sessionId,
     string executablePath,
     string commandLine,
     string workingDirectory,
-    Func<IReadOnlyList<KeyValuePair<string, string>>, IReadOnlyList<KeyValuePair<string, string>>> environmentFilter);
+    Func<IReadOnlyList<KeyValuePair<string, string>>, IReadOnlyList<KeyValuePair<string, string>>> environmentFilter,
+    ProcessSecurity? security,
+    bool keepHandle);
 
 /// <summary>
 /// <c>Wts</c>: token dell'utente della sessione, desktop <c>winsta0\default</c>, ambiente dell'utente (mai il token di SYSTEM)
 /// filtrato da <see cref="ChildEnvironmentPolicy"/> (elenco di variabili ammesse, piano 054) per <b>tutti</b> i processi
-/// avviati, shell e voci del catalogo (piano 051, Q87).
+/// avviati, shell e voci del catalogo (piano 051, Q87). Solo la shell nasce con il descrittore ristretto e con l'handle di
+/// creazione restituito (piano 069, par. 5.2-5.3); con <c>Agent:Shell:RestrictProcessAccess = false</c> nessun descrittore,
+/// un <c>Warning</c> e un avviso <c>shell-unrestricted</c> per avvio dell'agente (Q114). Piano 070, par. 5.2: prima di ogni avvio
+/// si cerca il profilo registrato del cliente (<see cref="IClientProfileLocator"/>), da cui si ricavano le variabili di identita'
+/// e cartelle; senza profilo valido, o con un profilo temporaneo, nessun avvio (<see cref="ProfileUnavailableException"/>).
 /// </summary>
-// Req: SC-01, SC-03, SC-04, SC-12
+// Req: SC-01, SC-03, SC-04, SC-07, SC-12, AG-07, NF-09
 internal sealed class WtsUserProcessLauncher : IUserProcessLauncher
 {
     private readonly TimeProvider _time;
     private readonly ChildEnvironmentPolicy _environment;
+    private readonly IClientProfileLocator _profiles;
     private readonly SessionProcessStarter _start;
+    private readonly bool _restrictShell;
+    private readonly IAlertReporter _alerts;
+    private readonly ILogger<WtsUserProcessLauncher> _logger;
+    private int _unrestrictedReported;
 
-    public WtsUserProcessLauncher(TimeProvider time, ChildEnvironmentPolicy environment)
-        : this(time, environment, NativeSessions.StartProcessAsSessionUser)
+    public WtsUserProcessLauncher(
+        TimeProvider time,
+        ChildEnvironmentPolicy environment,
+        IClientProfileLocator profiles,
+        IOptions<AgentOptions> options,
+        IAlertReporter alerts,
+        ILogger<WtsUserProcessLauncher> logger)
+        : this(time, environment, profiles, options, alerts, logger, NativeSessions.StartProcessAsSessionUser)
     {
     }
 
-    internal WtsUserProcessLauncher(TimeProvider time, ChildEnvironmentPolicy environment, SessionProcessStarter start)
+    internal WtsUserProcessLauncher(
+        TimeProvider time,
+        ChildEnvironmentPolicy environment,
+        IClientProfileLocator profiles,
+        IOptions<AgentOptions> options,
+        IAlertReporter alerts,
+        ILogger<WtsUserProcessLauncher> logger,
+        SessionProcessStarter start)
     {
         ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(profiles);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(alerts);
+        ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(start);
         _time = time;
         _environment = environment;
+        _profiles = profiles;
+        _restrictShell = options.Value.Shell.RestrictProcessAccess;
+        _alerts = alerts;
+        _logger = logger;
         _start = start;
     }
 
     public Task<LaunchedProcess> StartAsync(ClientSession session, string executablePath, string? arguments, string? workingDirectory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
+        var profile = RequireProfile(session);
+        return Task.FromResult(Start(session, profile, executablePath, arguments, workingDirectory, security: null, keepHandle: false));
+    }
+
+    public Task<LaunchedProcess> StartShellAsync(ClientSession session, string executablePath, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+
+        // Piano 070: senza profilo nessun avvio, prima di qualunque altro effetto (avviso shell-unrestricted compreso).
+        var profile = RequireProfile(session);
+        ProcessSecurity? security = null;
+        if (_restrictShell)
+        {
+            security = ShellProcessSecurity.Create(session.UserSid);
+        }
+        else if (Interlocked.Exchange(ref _unrestrictedReported, 1) == 0)
+        {
+            // Q114: opzione di ripiego per WebView2, mai silenziosa.
+            AgentLog.ShellProcessAccessUnrestricted(_logger);
+            _alerts.Report(AgentAlertType.AgentError, "shell-unrestricted", ShellAlertTexts.Unrestricted);
+        }
+
+        return Task.FromResult(Start(session, profile, executablePath, null, null, security, keepHandle: true));
+    }
+
+    /// <summary>
+    /// Profilo registrato e non temporaneo del cliente della sessione (piano 070, par. 5.2), altrimenti
+    /// <see cref="ProfileUnavailableException"/>. Nel log solo la sessione e il motivo.
+    /// </summary>
+    private ClientProfile RequireProfile(ClientSession session)
+    {
+        SecurityIdentifier sid;
+        try
+        {
+            sid = new SecurityIdentifier(session.UserSid);
+        }
+        catch (ArgumentException)
+        {
+            AgentLog.ClientProfileUnavailable(_logger, session.SessionId, "invalid-sid");
+            throw new ProfileUnavailableException();
+        }
+
+        var profile = _profiles.TryGetProfile(sid);
+        if (profile is null)
+        {
+            AgentLog.ClientProfileUnavailable(_logger, session.SessionId, "missing");
+            throw new ProfileUnavailableException();
+        }
+
+        if (profile.IsTemporary)
+        {
+            AgentLog.ClientProfileUnavailable(_logger, session.SessionId, "temporary");
+            throw new ProfileUnavailableException();
+        }
+
+        return profile;
+    }
+
+    private LaunchedProcess Start(ClientSession session, ClientProfile profile, string executablePath, string? arguments, string? workingDirectory, ProcessSecurity? security, bool keepHandle)
+    {
         var directory = WorkingDirectoryFor(executablePath, workingDirectory);
         try
         {
-            var pid = _start(session.SessionId, executablePath, CommandLine.Build(executablePath, arguments), directory, _environment.Sanitize);
-            return Task.FromResult(new LaunchedProcess(pid, _time.GetUtcNow()));
+            var started = _start(
+                session.SessionId,
+                executablePath,
+                CommandLine.Build(executablePath, arguments),
+                directory,
+                block => _environment.Sanitize(block, profile, session),
+                security,
+                keepHandle);
+            return new LaunchedProcess(started.ProcessId, _time.GetUtcNow(), keepHandle ? started.Handle : null);
         }
         catch (Win32Exception ex)
         {
@@ -121,6 +263,27 @@ internal sealed class CurrentUserProcessLauncher : IUserProcessLauncher
         {
             using var process = Process.Start(info) ?? throw new UserProcessStartException("Processo non creato.");
             return Task.FromResult(new LaunchedProcess(process.Id, _time.GetUtcNow()));
+        }
+        catch (Win32Exception ex)
+        {
+            throw new UserProcessStartException(ex.NativeErrorCode, ex);
+        }
+    }
+
+    /// <summary>
+    /// Shell in sviluppo (piano 069, par. 5.3): stesso avvio, ma l'handle di creazione di <see cref="Process"/> passa al chiamante
+    /// (<see cref="LaunchedProcess.Handle"/>). L'oggetto <see cref="Process"/> non si rilascia: chiuderebbe l'handle; senza
+    /// <c>Dispose</c> il suo finalizzatore non lo tocca e lo chiude solo il proprietario (il supervisore). Nessun descrittore.
+    /// </summary>
+    public Task<LaunchedProcess> StartShellAsync(ClientSession session, string executablePath, CancellationToken cancellationToken)
+    {
+        var info = CreateStartInfo(executablePath, null, null);
+        try
+        {
+#pragma warning disable CA2000 // L'handle del processo passa al chiamante; Process non va rilasciato (vedi sopra).
+            var process = Process.Start(info) ?? throw new UserProcessStartException("Processo non creato.");
+#pragma warning restore CA2000
+            return Task.FromResult(new LaunchedProcess(process.Id, _time.GetUtcNow(), process.SafeHandle));
         }
         catch (Win32Exception ex)
         {

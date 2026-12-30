@@ -69,6 +69,7 @@ public sealed class ShellSupervisorProcessTests : IAsyncLifetime
             snapshot,
             new ProcessExitWaiter(),
             new Underdome.Agent.Closing.NativeProcessTerminator(),
+            new NativeProcessInspector(),
             new SupervisedShellProcess(),
             alerts,
             time,

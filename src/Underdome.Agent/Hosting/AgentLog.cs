@@ -303,8 +303,23 @@ internal static partial class AgentLog
 
     // Piano 054 (Q93): shell non avviata dall'agente terminata e sostituita.
     [LoggerMessage(EventId = 1760, EventName = "ForeignShellTerminated", Level = LogLevel.Warning,
-        Message = "Shell {ProcessId} non avviata dall'agente nella sessione {SessionId}: terminata, parte quella dell'agente.")]
-    public static partial void ForeignShellTerminated(ILogger logger, int processId, int sessionId);
+        Message = "Shell {ProcessId} non avviata dall'agente nella sessione {SessionId}: terminata (sorvegliata: {Watched}), parte quella dell'agente.")]
+    public static partial void ForeignShellTerminated(ILogger logger, int processId, int sessionId, bool watched);
+
+    // Piano 069, par. 5.2 (Q114): descrittore ristretto della shell disattivato da configurazione.
+    [LoggerMessage(EventId = 1761, EventName = "ShellProcessAccessUnrestricted", Level = LogLevel.Warning,
+        Message = "Agent:Shell:RestrictProcessAccess = false: la shell nasce senza descrittore ristretto. Avviso shell-unrestricted.")]
+    public static partial void ShellProcessAccessUnrestricted(ILogger logger);
+
+    // Piano 069, par. 5.3: shell trovata al primo controllo ma non adottabile (verifica sull'handle fallita), trattata come estranea.
+    [LoggerMessage(EventId = 1762, EventName = "ShellAdoptionRejected", Level = LogLevel.Warning,
+        Message = "Shell {ProcessId} nella sessione {SessionId} non adottata ({Reason}): trattata come estranea.")]
+    public static partial void ShellAdoptionRejected(ILogger logger, int processId, int sessionId, string reason);
+
+    // Piano 070, par. 5.2: shell non avviata perche' il profilo del cliente non e' disponibile (nuovo tentativo).
+    [LoggerMessage(EventId = 1763, EventName = "ShellProfileUnavailable", Level = LogLevel.Error,
+        Message = "Shell non avviata nella sessione {SessionId}: profilo del cliente non disponibile, nuovo tentativo.")]
+    public static partial void ShellProfileUnavailable(ILogger logger, int sessionId);
 
     [LoggerMessage(EventId = 1702, EventName = "BackgroundWorkFailed", Level = LogLevel.Error,
         Message = "Lavoro in background {Name} terminato con un errore.")]
@@ -430,10 +445,29 @@ internal static partial class AgentLog
         Message = "Avvio della voce {CatalogItemId} non riuscito (Win32 {Win32Error}).")]
     public static partial void LaunchStartFailed(ILogger logger, Guid catalogItemId, int win32Error, Exception exception);
 
-    // Piano 054: solo il numero delle variabili scartate, mai nomi ne' valori.
+    // Piano 054 e 070: solo il numero delle variabili scartate (e di quelle con valore non sicuro), mai nomi ne' valori.
     [LoggerMessage(EventId = 1905, EventName = "ChildEnvironmentFiltered", Level = LogLevel.Debug,
-        Message = "Ambiente del processo del cliente filtrato: {DiscardedCount} variabili dell'utente scartate.")]
-    public static partial void ChildEnvironmentFiltered(ILogger logger, int discardedCount);
+        Message = "Ambiente del processo del cliente filtrato: {DiscardedCount} variabili dell'utente scartate, {UnsafeCount} per valore non sicuro.")]
+    public static partial void ChildEnvironmentFiltered(ILogger logger, int discardedCount, int unsafeCount);
+
+    // Piano 070, par. 5.1: profilo registrato non valido. Solo SID e motivo, mai percorsi.
+    [LoggerMessage(EventId = 1906, EventName = "ClientProfileRejected", Level = LogLevel.Warning,
+        Message = "Profilo registrato del SID {Sid} non valido: {Reason}.")]
+    public static partial void ClientProfileRejected(ILogger logger, string sid, string reason);
+
+    // Piano 070, par. 5.2: avvio come cliente rifiutato senza profilo valido (o con un profilo temporaneo).
+    [LoggerMessage(EventId = 1907, EventName = "ClientProfileUnavailable", Level = LogLevel.Warning,
+        Message = "Avvio nella sessione {SessionId} rifiutato: profilo del cliente non disponibile ({Reason}).")]
+    public static partial void ClientProfileUnavailable(ILogger logger, int sessionId, string reason);
+
+    [LoggerMessage(EventId = 1908, EventName = "LaunchProfileUnavailable", Level = LogLevel.Warning,
+        Message = "Avvio della voce {CatalogItemId} non riuscito: profile-unavailable.")]
+    public static partial void LaunchProfileUnavailable(ILogger logger, Guid catalogItemId);
+
+    // Piano 070, par. 5.2: nomi ricavati dal profilo presenti in Agent:ChildEnvironment:UserVariables (accettati e ignorati).
+    [LoggerMessage(EventId = 1909, EventName = "ProfileDerivedVariablesConfigured", Level = LogLevel.Information,
+        Message = "{Count} variabili di Agent:ChildEnvironment:UserVariables sono ricavate dal profilo: il valore dell'utente si ignora.")]
+    public static partial void ProfileDerivedVariablesConfigured(ILogger logger, int count);
 
     [LoggerMessage(EventId = 1911, EventName = "GameDetected", Level = LogLevel.Information,
         Message = "Gioco {CatalogItemId} in esecuzione ({ProcessName}): evento {EventType}.")]

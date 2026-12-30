@@ -14,7 +14,7 @@
       "PartialCleanupAcknowledged": false
     },
     "ChildEnvironment": {
-      "_comment": "Piano 054 (solo Wts): variabili dell'utente cliente che passano ai processi avviati come cliente (shell, giochi, launcher); tutte le altre si scartano e quelle di sistema prendono sempre il valore della macchina. Il predefinito sta in appsettings.json. Per aggiungere una variabile richiesta da un launcher copia QUI l'elenco completo (sostituisce quello predefinito) e aggiungi il nome, solo dopo un piano: i nomi pericolosi (Path, PATHEXT, NODE_OPTIONS, QT_PLUGIN_PATH, JAVA_TOOL_OPTIONS, __COMPAT_LAYER, prefissi DOTNET_/COR_/WEBVIEW2_ ...) fermano l'agente con codice 3."
+      "_comment": "Piani 054 e 070 (solo Wts): variabili dell'utente cliente che passano ai processi avviati come cliente (shell, giochi, launcher), solo con valore sicuro (max 2048 caratteri, niente caratteri di controllo, niente \\\\ di rete); tutte le altre si scartano e quelle di sistema prendono sempre il valore della macchina. USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, HOMEDRIVE, HOMEPATH, PUBLIC, USERNAME, USERDOMAIN e LOGONSERVER si ricavano sempre dal profilo registrato in HKLM: inserirle qui non serve (si ignorano). Il predefinito sta in appsettings.json. Per aggiungere una variabile richiesta da un launcher copia QUI l'elenco completo (sostituisce quello predefinito) e aggiungi il nome, solo dopo un piano: i nomi pericolosi (Path, PATHEXT, NODE_OPTIONS, QT_PLUGIN_PATH, JAVA_TOOL_OPTIONS, __COMPAT_LAYER, prefissi DOTNET_/COR_/WEBVIEW2_ ...) fermano l'agente con codice 3."
     },
     "Tls": {
       "_comment": "Solo Development e solo verso localhost/127.0.0.1/::1: accetta il certificato di sviluppo di ASP.NET (dotnet dev-certs).",

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
+using Underdome.Agent.Closing;
 using Underdome.Agent.Configuration;
 using Underdome.Agent.Session;
 using Underdome.Agent.Shell;
@@ -25,9 +26,9 @@ public sealed class ShellSupervisorTests
                 o.SessionMode = mode;
             });
             Sessions = new FakeSessionTracker(session ?? Client);
-            Processes = new FakeProcesses(Kit.Time);
+            Processes = new FakeProcesses(Kit.Time) { DefaultUserSid = (session ?? Client).UserSid };
             Logger = new FakeLogger<ShellSupervisor>();
-            Supervisor = new ShellSupervisor(Sessions, Processes, Processes, Processes, Processes, Supervised, Kit.Alerts, Kit.Time, Kit.OptionsValue, Logger);
+            Supervisor = new ShellSupervisor(Sessions, Processes, Processes, Processes, Processes, Processes, Supervised, Kit.Alerts, Kit.Time, Kit.OptionsValue, Logger);
         }
 
         public SupervisedShellProcess Supervised { get; } = new();
@@ -225,7 +226,7 @@ public sealed class ShellSupervisorTests
         await using var kit = new AgentUnit.Kit(AgentUnit.T0);
         var processes = new FakeProcesses(kit.Time);
         using var supervisor = new ShellSupervisor(
-            new FakeSessionTracker(Client), processes, processes, processes, processes, new SupervisedShellProcess(), kit.Alerts, kit.Time, kit.OptionsValue, NullLogger<ShellSupervisor>.Instance);
+            new FakeSessionTracker(Client), processes, processes, processes, processes, processes, new SupervisedShellProcess(), kit.Alerts, kit.Time, kit.OptionsValue, NullLogger<ShellSupervisor>.Instance);
 
         await supervisor.StartAsync(TestContext.Current.CancellationToken);
         await Task.Delay(100, TestContext.Current.CancellationToken);
@@ -362,12 +363,13 @@ public sealed class ShellSupervisorTests
 
     [Fact]
     [Trait("Req", "SC-01")]
-    public async Task WatchFailsToOpen_NoPublication_TreatedAsExit()
+    public async Task Wts_StartWithoutCreationHandle_NoPublication_TreatedAsExit()
     {
+        // Piano 069 (N-3): in Wts la sorveglianza nasce solo dall'handle di creazione; senza handle nessuna riapertura per PID.
         await using var rig = new Rig(mode: AgentSessionMode.Wts);
         var published = 0;
         rig.Supervised.Changed += (_, pid) => Interlocked.Increment(ref published);
-        rig.Processes.FailWatch = _ => true;
+        rig.Processes.ReturnShellHandle = false;
 
         await rig.Supervisor.StartAsync(TestContext.Current.CancellationToken);
         await Rig.WaitAsync(() => rig.Processes.StartCount == 1 && rig.Time.PendingTimers > 0, "uscita considerata");
@@ -375,6 +377,167 @@ public sealed class ShellSupervisorTests
         Assert.Equal(0, Volatile.Read(ref published));
         Assert.Null(rig.Supervised.ProcessId);
         Assert.Equal(1, rig.LogCount("ShellExited"));
+        Assert.DoesNotContain(rig.Processes.Calls, c => c.StartsWith("watch-pid:", StringComparison.Ordinal));
+    }
+
+    // Req: SC-01, Q93 - piano 069, par. 5.3, criterio 3: sorveglianza sull'handle di creazione prima della pubblicazione.
+    [Theory]
+    [Trait("Req", "SC-01")]
+    [InlineData(AgentSessionMode.Wts)]
+    [InlineData(AgentSessionMode.CurrentUser)]
+    public async Task StartedShell_WatchOnCreationHandleBeforePublication_NoPidReopen(AgentSessionMode mode)
+    {
+        await using var rig = new Rig(mode: mode);
+        rig.Supervised.Changed += (_, pid) => rig.Processes.Calls.Enqueue(pid is { } p ? $"set:{p}" : "clear");
+
+        await rig.Supervisor.StartAsync(TestContext.Current.CancellationToken);
+        // Changed scatta subito dopo la scrittura del PID: si aspetta anche la sua voce (corsa del test).
+        await Rig.WaitAsync(() => rig.Processes.Calls.Any(c => c.StartsWith("set:", StringComparison.Ordinal)), "shell avviata e pubblicata");
+
+        var pid = rig.Supervised.ProcessId!.Value;
+        Assert.Equal([$"start:{pid}", $"watch-handle:{pid}", $"set:{pid}"], rig.Processes.Calls);
+        Assert.DoesNotContain(rig.Processes.Calls, c => c.StartsWith("watch-pid:", StringComparison.Ordinal));
+    }
+
+    // Req: SC-01, Q93 - piano 069, par. 5.3, criterio 4: adozione con un solo OpenProcess, verifiche sullo stesso handle.
+    [Theory]
+    [Trait("Req", "SC-01")]
+    [InlineData("path")]
+    [InlineData("session")]
+    [InlineData("user")]
+    [InlineData("not-openable")]
+    public async Task Wts_FirstCheck_AdoptionCheckFails_TreatedAsForeign(string failure)
+    {
+        await using var rig = new Rig(mode: AgentSessionMode.Wts);
+        var candidate = rig.Processes.AddRunning(ShellPath, Client.SessionId);
+        switch (failure)
+        {
+            case "path":
+                rig.Processes.InspectOverride = _ => (@"C:\Users\Cliente\Underdome.Shell.exe", Client.SessionId, Client.UserSid);
+                break;
+            case "session":
+                rig.Processes.InspectOverride = _ => (ShellPath, Client.SessionId + 1, Client.UserSid);
+                break;
+            case "user":
+                rig.Processes.InspectOverride = _ => (ShellPath, Client.SessionId, "S-1-5-21-9-9-9-500");
+                break;
+            default:
+                rig.Processes.FailOpen = _ => true;
+                break;
+        }
+
+        await rig.Supervisor.StartAsync(TestContext.Current.CancellationToken);
+        await Rig.WaitAsync(() => rig.Processes.StartCount == 1 && rig.Supervised.ProcessId is not null, "shell dell'agente");
+
+        Assert.Equal(1, rig.Processes.OpenCount);
+        Assert.Contains(rig.Processes.Terminations, t => t.Pid == candidate);
+        Assert.NotEqual(candidate, rig.Supervised.ProcessId);
+        Assert.Equal(0, rig.LogCount("ShellAdopted"));
+        var rejected = Assert.Single(rig.Logger.Collector.GetSnapshot(), r => r.Id.Name == "ShellAdoptionRejected");
+        Assert.Contains(failure, rejected.Message, StringComparison.Ordinal);
+        var alerts = Drain(rig.Kit.Alerts);
+        Assert.Single(alerts, a => a.Code == "foreign-shell");
+        Assert.DoesNotContain(alerts, a => a.Code == "shell-adopted");
+    }
+
+    [Fact]
+    [Trait("Req", "SC-01")]
+    [Trait("Req", "AG-04")]
+    public async Task Wts_FirstCheck_AllChecksPass_AdoptedWithOneOpen_WatchOnSameHandle_OneAlert()
+    {
+        await using var rig = new Rig(mode: AgentSessionMode.Wts);
+        var candidate = rig.Processes.AddRunning(ShellPath, Client.SessionId);
+        rig.Supervised.Changed += (_, pid) => rig.Processes.Calls.Enqueue(pid is { } p ? $"set:{p}" : "clear");
+
+        await rig.Supervisor.StartAsync(TestContext.Current.CancellationToken);
+        await Rig.WaitAsync(() => rig.Processes.Calls.Any(c => c.StartsWith("set:", StringComparison.Ordinal)), "shell adottata e pubblicata");
+
+        Assert.Equal(candidate, rig.Supervised.ProcessId);
+        Assert.Equal([$"open:{candidate}", $"watch-handle:{candidate}", $"set:{candidate}"], rig.Processes.Calls);
+        Assert.Empty(rig.Processes.Terminations);
+        Assert.Equal(1, rig.LogCount("ShellAdopted"));
+        var alert = Assert.Single(Drain(rig.Kit.Alerts));
+        Assert.Equal(AgentAlertType.AgentError, alert.Type);
+        Assert.Equal("shell-adopted", alert.Code);
+        Assert.False(string.IsNullOrWhiteSpace(alert.Message));
+    }
+
+    // Req: AG-04 - piano 069, par. 5.5, criterio 6 (Q113 = A): al piu' un avviso shell-adopted per avvio dell'agente.
+    [Fact]
+    [Trait("Req", "AG-04")]
+    public async Task TwoAdoptionsInSameAgentRun_OneShellAdoptedAlert()
+    {
+        // CurrentUser: l'adozione vale sempre, quindi la seconda sessione adotta di nuovo la shell presente.
+        await using var rig = new Rig(mode: AgentSessionMode.CurrentUser);
+        var first = rig.Processes.AddRunning(ShellPath, Client.SessionId);
+        await rig.Supervisor.StartAsync(TestContext.Current.CancellationToken);
+        await Rig.WaitAsync(() => rig.Supervised.ProcessId == first, "prima adozione");
+
+        var next = Client with { SessionId = 8 };
+        var second = rig.Processes.AddRunning(ShellPath, next.SessionId);
+        rig.Sessions.Set(next);
+        await Rig.WaitAsync(() => rig.Supervised.ProcessId == second, "seconda adozione");
+
+        Assert.Equal(2, rig.LogCount("ShellAdopted"));
+        Assert.Equal(0, rig.Processes.StartCount);
+        Assert.Single(Drain(rig.Kit.Alerts), a => a.Code == "shell-adopted");
+    }
+
+    // Req: AG-08, SC-01 - piano 069, par. 5.4, criterio 5 (N-4): estranea non sorvegliabile comunque terminata.
+    [Fact]
+    [Trait("Req", "AG-08")]
+    [Trait("Req", "SC-01")]
+    public async Task Wts_ForeignShellNotWatchable_TerminatedAnyway_ExitSeenInSnapshot()
+    {
+        await using var rig = new Rig(mode: AgentSessionMode.Wts);
+        await rig.Supervisor.StartAsync(TestContext.Current.CancellationToken);
+        await Rig.WaitAsync(() => rig.Supervised.ProcessId is not null, "shell avviata");
+        var foreign = rig.Processes.AddRunning(ShellPath, Client.SessionId);
+        rig.Processes.FailWatch = pid => pid == foreign;
+
+        await rig.ExitShellAsync();
+        rig.Time.Advance(TimeSpan.FromMilliseconds(500));
+
+        // Nessuna attesa del tempo massimo: l'uscita si vede subito nell'elenco dei processi.
+        await Rig.WaitAsync(() => rig.Processes.StartCount == 2 && rig.Supervised.ProcessId is not null, "shell dell'agente");
+        Assert.Contains(rig.Processes.Terminations, t => t.Pid == foreign);
+        Assert.False(rig.Processes.IsWaited(foreign));
+        var terminated = Assert.Single(rig.Logger.Collector.GetSnapshot(), r => r.Id.Name == "ForeignShellTerminated");
+        Assert.Contains("False", terminated.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Req", "AG-08")]
+    [Trait("Req", "SC-01")]
+    public async Task Wts_ForeignShellNotWatchable_TerminateFails_OwnStartedAfterTimeout()
+    {
+        await using var rig = new Rig(mode: AgentSessionMode.Wts);
+        await rig.Supervisor.StartAsync(TestContext.Current.CancellationToken);
+        await Rig.WaitAsync(() => rig.Supervised.ProcessId is not null, "shell avviata");
+        var foreign = rig.Processes.AddRunning(ShellPath, Client.SessionId);
+        rig.Processes.FailWatch = pid => pid == foreign;
+        rig.Processes.TerminateBehavior = pid => pid == foreign ? ProcessTerminateOutcome.AccessDenied : ProcessTerminateOutcome.Terminated;
+
+        await rig.ExitShellAsync();
+        rig.Time.Advance(TimeSpan.FromMilliseconds(500));
+        await Rig.WaitAsync(() => !rig.Processes.Terminations.IsEmpty && rig.Time.PendingTimers > 0, "attesa dell'uscita dell'estranea");
+
+        // Controllo dell'elenco ogni 100 ms fino a ForeignShellExitTimeoutMilliseconds (2000).
+        for (var elapsed = 0; elapsed < 1900; elapsed += 100)
+        {
+            rig.Time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        rig.Time.Advance(TimeSpan.FromMilliseconds(99));
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Equal(1, rig.Processes.StartCount);
+
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await Rig.WaitAsync(() => rig.Processes.StartCount == 2 && rig.Supervised.ProcessId is not null, "avvio dopo l'attesa");
+        Assert.Contains(rig.Processes.Terminations, t => t.Pid == foreign);
+        Assert.Equal(1, rig.LogCount("ProcessTerminateFailed"));
+        Assert.Equal(0, rig.LogCount("ForeignShellTerminated"));
     }
 
     private static List<Underdome.Contracts.Agents.AgentAlert> Drain(Underdome.Agent.Connection.AlertQueue queue)

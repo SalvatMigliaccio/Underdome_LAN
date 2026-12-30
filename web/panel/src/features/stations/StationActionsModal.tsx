@@ -1,4 +1,4 @@
-// Menu azioni touch-friendly per singola postazione (PN-03, TR-05, D-20, D-22, D-28).
+// Menu azioni touch-friendly per singola postazione (PN-03, TR-05, D-20, D-22, D-28; motivo del blocco piano 075, SC-10).
 
 import {
   Button,
@@ -36,6 +36,8 @@ export interface StationActionsModalProps {
   onSingleCommand: (station: PanelStationView, type: SingleCommandType) => void;
   onWake: (station: PanelStationView) => void;
   onRequestEndAndShutdown: (station: PanelStationView) => void;
+  /** Motivo del più recente avviso CleanupFailed aperto, mostrato solo se la postazione è Bloccata (piano 075). */
+  blockedReason?: string | null;
 }
 
 type PendingConfirmation = 'endSession' | 'shutdown' | 'restart' | null;
@@ -57,6 +59,7 @@ export function StationActionsModal({
   onSingleCommand,
   onWake,
   onRequestEndAndShutdown,
+  blockedReason = null,
 }: StationActionsModalProps) {
   const [showMessageForm, setShowMessageForm] = useState(false);
   const [messageText, setMessageText] = useState('');
@@ -145,6 +148,12 @@ export function StationActionsModal({
             <IconWifiOff size={18} />
             <span>{it.stations.actionsModal.offlineNotice}</span>
           </div>
+        ) : null}
+
+        {station.state === StationState.Blocked && blockedReason !== null ? (
+          <p className="stations-blocked-reason" role="status">
+            {it.stations.details.blockedCleanupReason(blockedReason)}
+          </p>
         ) : null}
 
         {error !== null ? (

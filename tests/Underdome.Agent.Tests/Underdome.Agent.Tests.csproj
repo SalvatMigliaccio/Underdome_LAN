@@ -20,6 +20,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Underdome.Agent\Underdome.Agent.csproj" />
+    <!-- Piano 069: SessionHostArchitectureTests sull'assembly del segnaposto della shell di Winlogon. -->
+    <ProjectReference Include="..\..\src\Underdome.SessionHost\Underdome.SessionHost.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Piano 037: orologio finto con timer gia' usato dai test del server (nessun pacchetto in piu'). -->

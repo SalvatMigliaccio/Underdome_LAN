@@ -21,15 +21,24 @@ namespace Underdome.Agent.Shell;
 ///   (<c>CurrentUser</c>, sviluppo); in ogni altro momento in <c>Wts</c> e' <b>estranea</b>: si termina, si attende la sua uscita
 ///   fino a <c>Agent:Shell:ForeignShellExitTimeoutMilliseconds</c> e si avvia quella dell'agente (avviso <c>foreign-shell</c>
 ///   una volta per sessione del cliente);</item>
-/// <item>il PID seguito si pubblica in <see cref="SupervisedShellProcess"/> solo con un handle aperto e si azzera subito
+/// <item>il PID seguito si pubblica in <see cref="SupervisedShellProcess"/> solo con una sorveglianza costruita sull'handle di
+///   creazione (piano 069, N-3) o sull'handle dell'adozione, mai riaprendo il processo per PID, e si azzera subito
 ///   all'uscita osservata o al cambio di sessione (la pipe accetta solo quel processo);</item>
+/// <item>adozione (piano 069, N-3/N-5): un solo <c>OpenProcess</c>, percorso, sessione e utente verificati su quell'handle;
+///   un controllo fallito → shell estranea; adozione riuscita al primo controllo → avviso <c>shell-adopted</c> (uno per avvio
+///   dell'agente);</item>
+/// <item>shell estranea (piano 069, N-4): la terminazione si tenta sempre, anche se non si riesce a sorvegliarla; senza
+///   sorveglianza l'uscita si controlla nell'elenco dei processi ogni 100 ms fino a
+///   <c>ForeignShellExitTimeoutMilliseconds</c>;</item>
 /// <item>all'uscita, se la sessione e' la stessa e l'agente non si ferma, nuovo avvio dopo
 ///   <c>Agent:Shell:RestartDelayMilliseconds</c>; si registrano i millisecondi tra uscita e nuovo avvio (misura di AG-08);</item>
 /// <item>piu' di <c>CrashLoopThreshold</c> uscite in <c>CrashLoopWindowSeconds</c> → un avviso <c>shell-crash-loop</c> per
 ///   finestra, riavvii con <c>CrashLoopDelayMilliseconds</c>;</item>
 /// <item>logout o arresto dell'agente → nessun riavvio e nessuna chiusura forzata della shell;</item>
 /// <item>avvio fallito → <c>Error</c> con il codice Win32, avviso <c>shell-start-failed</c>, nuovo tentativo dopo
-///   <c>StartRetryDelayMilliseconds</c>.</item>
+///   <c>StartRetryDelayMilliseconds</c>;</item>
+/// <item>profilo del cliente non disponibile (piano 070, par. 5.2) → avvio fallito con avviso <c>profile-unavailable</c> una volta
+///   per sessione del cliente, al posto di <c>shell-start-failed</c>; stesso nuovo tentativo.</item>
 /// </list>
 /// </summary>
 // Req: AG-08, AG-06, AG-04, SC-01, NF-03, NF-09
@@ -40,6 +49,7 @@ internal sealed class ShellSupervisor : BackgroundService
     private readonly IProcessSnapshot _processes;
     private readonly IProcessExitWaiter _exits;
     private readonly IProcessTerminator _terminator;
+    private readonly IProcessInspector _inspector;
     private readonly SupervisedShellProcess _supervised;
     private readonly IAlertReporter _alerts;
     private readonly TimeProvider _time;
@@ -49,8 +59,12 @@ internal sealed class ShellSupervisor : BackgroundService
     private readonly Queue<DateTimeOffset> _recentExits = new();
     private DateTimeOffset? _lastCrashLoopAlert;
     private bool _startFailureReported;
+    private bool _adoptionReported;
     private ClientSession? _foreignAlertSession;
+    private ClientSession? _profileAlertSession;
     private TaskCompletionSource _sessionChanged = NewSignal();
+
+    private static readonly TimeSpan ForeignShellPollInterval = TimeSpan.FromMilliseconds(100);
 
     public ShellSupervisor(
         IClientSessionTracker sessions,
@@ -58,6 +72,7 @@ internal sealed class ShellSupervisor : BackgroundService
         IProcessSnapshot processes,
         IProcessExitWaiter exits,
         IProcessTerminator terminator,
+        IProcessInspector inspector,
         SupervisedShellProcess supervised,
         IAlertReporter alerts,
         TimeProvider time,
@@ -70,6 +85,7 @@ internal sealed class ShellSupervisor : BackgroundService
         _processes = processes;
         _exits = exits;
         _terminator = terminator;
+        _inspector = inspector;
         _supervised = supervised;
         _alerts = alerts;
         _time = time;
@@ -113,6 +129,7 @@ internal sealed class ShellSupervisor : BackgroundService
             var session = exitTimestamp is null ? _sessions.Current : _sessions.Refresh();
 
             // Q93: in Wts l'adozione vale solo al primo controllo dopo l'avvio dell'agente; in CurrentUser sempre (Q70).
+            var firstAdoptionCheck = firstCheck;
             var adoptionAllowed = firstCheck || _mode == AgentSessionMode.CurrentUser;
             firstCheck = false;
             if (session is null)
@@ -126,9 +143,21 @@ internal sealed class ShellSupervisor : BackgroundService
             var found = FindShells(path, session.SessionId);
             int pid;
             LaunchedProcess? launched = null;
+            IInspectedProcess? adopted = null;
             if (adoptionAllowed && found.Count > 0)
             {
-                pid = found[0];
+                adopted = TryAdopt(found[0], path, session);
+            }
+
+            if (adopted is not null)
+            {
+                pid = adopted.ProcessId;
+                if (firstAdoptionCheck && !_adoptionReported)
+                {
+                    // Q113 = A (N-5): shell sopravvissuta al riavvio dell'agente, un avviso per avvio dell'agente.
+                    _adoptionReported = true;
+                    _alerts.Report(AgentAlertType.AgentError, "shell-adopted", ShellAlertTexts.Adopted);
+                }
             }
             else
             {
@@ -148,18 +177,19 @@ internal sealed class ShellSupervisor : BackgroundService
             }
 
             bool exited;
-            var watch = _exits.TryWatch(pid);
+            IProcessExitWatch? watch = null;
             try
             {
+                watch = CreateWatch(pid, launched, adopted);
                 if (watch is null || watch.Exited.IsCompleted)
                 {
-                    // Processo gia' uscito o non apribile: nessuna pubblicazione del PID, vale come uscita.
+                    // Processo gia' uscito o non sorvegliabile: nessuna pubblicazione del PID, vale come uscita.
                     exited = true;
                     LogStart(pid, session, launched, exitTimestamp);
                 }
                 else
                 {
-                    // Prima la pubblicazione (con l'handle aperto), poi i log.
+                    // Prima la pubblicazione (con la sorveglianza sull'handle gia' attiva), poi i log.
                     _supervised.Set(pid);
                     LogStart(pid, session, launched, exitTimestamp);
                     exited = await WaitForExitOrSessionChangeAsync(watch.Exited, pid, session, stoppingToken).ConfigureAwait(false);
@@ -169,6 +199,8 @@ internal sealed class ShellSupervisor : BackgroundService
             {
                 _supervised.Clear(pid);
                 watch?.Dispose();
+                adopted?.Dispose();
+                launched?.Handle?.Dispose();
             }
 
             exitTimestamp = null;
@@ -182,6 +214,64 @@ internal sealed class ShellSupervisor : BackgroundService
             var delay = RecordExitAndGetDelay(pid);
             await Task.Delay(delay, _time, stoppingToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Piano 069, par. 5.3: un solo <c>OpenProcess(QueryLimitedInformation | Synchronize)</c>; sullo stesso handle percorso
+    /// uguale a quello configurato, sessione uguale a quella del cliente, utente del token uguale al SID del cliente. Un
+    /// controllo che non torna → <see langword="null"/> (shell estranea).
+    /// </summary>
+    private IInspectedProcess? TryAdopt(int candidate, string path, ClientSession session)
+    {
+        var opened = _inspector.TryOpen(candidate);
+        if (opened is null)
+        {
+            AgentLog.ShellAdoptionRejected(_logger, candidate, session.SessionId, "not-openable");
+            return null;
+        }
+
+        string? reason = null;
+        if (!string.Equals(opened.ReadImagePath(), path, StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "path";
+        }
+        else if (opened.ReadSessionId() != session.SessionId)
+        {
+            reason = "session";
+        }
+        else if (!string.Equals(opened.ReadUserSid(), session.UserSid, StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "user";
+        }
+
+        if (reason is null)
+        {
+            return opened;
+        }
+
+        opened.Dispose();
+        AgentLog.ShellAdoptionRejected(_logger, candidate, session.SessionId, reason);
+        return null;
+    }
+
+    /// <summary>
+    /// Sorveglianza sull'handle gia' aperto: quello dell'adozione o quello di creazione (piano 069, N-3). Solo in
+    /// <c>CurrentUser</c> (sviluppo), senza handle di creazione, si ripiega sulla sorveglianza per PID; in <c>Wts</c> un avvio
+    /// senza handle vale come uscita (nessuna pubblicazione del PID).
+    /// </summary>
+    private IProcessExitWatch? CreateWatch(int pid, LaunchedProcess? launched, IInspectedProcess? adopted)
+    {
+        if (adopted is not null)
+        {
+            return _exits.Watch(adopted.Handle, pid);
+        }
+
+        if (launched?.Handle is { IsInvalid: false, IsClosed: false } handle)
+        {
+            return _exits.Watch(handle, pid);
+        }
+
+        return _mode == AgentSessionMode.CurrentUser ? _exits.TryWatch(pid) : null;
     }
 
     private void LogStart(int pid, ClientSession session, LaunchedProcess? launched, long? exitTimestamp)
@@ -225,28 +315,33 @@ internal sealed class ShellSupervisor : BackgroundService
     /// </summary>
     private async Task TerminateForeignAsync(List<int> pids, ClientSession session, CancellationToken stoppingToken)
     {
-        if (_foreignAlertSession is not { } reported || reported.SessionId != session.SessionId || reported.UserSid != session.UserSid)
+        if (!IsSameClient(_foreignAlertSession, session))
         {
             _foreignAlertSession = session;
             _alerts.Report(AgentAlertType.AgentError, "foreign-shell", "Una shell non avviata dall'agente e' stata chiusa e sostituita.");
         }
 
         var watches = new List<IProcessExitWatch>();
+        var unwatched = new List<int>();
         try
         {
             foreach (var pid in pids)
             {
+                // Piano 069 (N-4): la terminazione si tenta sempre, anche se la sorveglianza non si apre.
                 var watch = _exits.TryWatch(pid);
                 if (watch is null)
                 {
-                    continue;
+                    unwatched.Add(pid);
+                }
+                else
+                {
+                    watches.Add(watch);
                 }
 
-                watches.Add(watch);
                 var outcome = _terminator.TryTerminate(pid, out var win32Error);
                 if (outcome == ProcessTerminateOutcome.Terminated)
                 {
-                    AgentLog.ForeignShellTerminated(_logger, pid, session.SessionId);
+                    AgentLog.ForeignShellTerminated(_logger, pid, session.SessionId, watched: watch is not null);
                 }
                 else
                 {
@@ -254,15 +349,20 @@ internal sealed class ShellSupervisor : BackgroundService
                 }
             }
 
-            if (watches.Count == 0)
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            var waits = watches.Select(w => w.Exited).ToList();
+            if (unwatched.Count > 0)
             {
-                return;
+                waits.Add(WaitUntilGoneAsync(unwatched, timeout.Token));
             }
 
-            var allExited = Task.WhenAll(watches.Select(w => w.Exited));
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-            var delay = Task.Delay(TimeSpan.FromMilliseconds(_options.ForeignShellExitTimeoutMilliseconds), _time, timeout.Token);
-            await Task.WhenAny(allExited, delay).ConfigureAwait(false);
+            var allExited = Task.WhenAll(waits);
+            if (!allExited.IsCompleted)
+            {
+                var delay = Task.Delay(TimeSpan.FromMilliseconds(_options.ForeignShellExitTimeoutMilliseconds), _time, timeout.Token);
+                await Task.WhenAny(allExited, delay).ConfigureAwait(false);
+            }
+
             await timeout.CancelAsync().ConfigureAwait(false);
             stoppingToken.ThrowIfCancellationRequested();
         }
@@ -275,13 +375,52 @@ internal sealed class ShellSupervisor : BackgroundService
         }
     }
 
+    /// <summary>
+    /// Piano 069 (N-4): uscita delle shell estranee che non si sono potute sorvegliare, controllata nell'elenco dei processi
+    /// ogni 100 ms (stesso PID e stesso nome dell'immagine) finche' non spariscono o l'attesa viene annullata.
+    /// </summary>
+    private async Task WaitUntilGoneAsync(List<int> pids, CancellationToken cancellationToken)
+    {
+        var imageName = Path.GetFileName(_options.ExpandedExecutablePath);
+        while (true)
+        {
+            var running = _processes.Capture();
+            if (!running.Any(e => pids.Contains(e.ProcessId) && string.Equals(e.ImageName, imageName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+
+            try
+            {
+                await Task.Delay(ForeignShellPollInterval, _time, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
     private async Task<LaunchedProcess?> TryStartAsync(string path, ClientSession session, CancellationToken stoppingToken)
     {
         try
         {
-            var launched = await _launcher.StartAsync(session, path, null, null, stoppingToken).ConfigureAwait(false);
+            // Piano 069: handle di creazione tenuto e, in Wts, descrittore ristretto (N-1, N-3).
+            var launched = await _launcher.StartShellAsync(session, path, stoppingToken).ConfigureAwait(false);
             _startFailureReported = false;
             return launched;
+        }
+        catch (ProfileUnavailableException)
+        {
+            AgentLog.ShellProfileUnavailable(_logger, session.SessionId);
+            if (!IsSameClient(_profileAlertSession, session))
+            {
+                // Piano 070: un avviso per sessione del cliente, al posto di shell-start-failed.
+                _profileAlertSession = session;
+                _alerts.Report(AgentAlertType.AgentError, ProfileUnavailableException.Code, ShellAlertTexts.ProfileUnavailable);
+            }
+
+            return null;
         }
         catch (UserProcessStartException ex)
         {
@@ -296,6 +435,9 @@ internal sealed class ShellSupervisor : BackgroundService
             return null;
         }
     }
+
+    private static bool IsSameClient(ClientSession? reported, ClientSession session) =>
+        reported is not null && reported.SessionId == session.SessionId && reported.UserSid == session.UserSid;
 
     private async Task<bool> WaitForExitOrSessionChangeAsync(Task exit, int pid, ClientSession session, CancellationToken stoppingToken)
     {

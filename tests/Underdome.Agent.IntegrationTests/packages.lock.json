@@ -668,6 +668,9 @@
           "Underdome.Domain": "[1.0.0, )"
         }
       },
+      "underdome.sessionhost": {
+        "type": "Project"
+      },
       "Microsoft.Data.Sqlite": {
         "type": "CentralTransitive",
         "requested": "[10.0.16, )",

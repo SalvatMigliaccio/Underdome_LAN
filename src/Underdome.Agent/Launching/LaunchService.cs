@@ -118,6 +118,12 @@ internal sealed class LaunchService : ILaunchService
             _tracker.ProcessStarted(item);
             return ClientActionResult.Accepted;
         }
+        catch (ProfileUnavailableException)
+        {
+            // Piano 070: verso la shell launch-failed; il codice preciso solo nel log (l'avviso lo da' il supervisore).
+            AgentLog.LaunchProfileUnavailable(_logger, catalogItemId);
+            return Fail(catalogItemId);
+        }
         catch (UserProcessStartException ex)
         {
             AgentLog.LaunchStartFailed(_logger, catalogItemId, ex.Win32Error, ex);

@@ -916,10 +916,11 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
                 .Select(c => new RetryCleanupCandidate(c.Id, c.IssuedAt, c.ExpiresAt, c.DeliveredAt, c.Status, c.IssuedBy))
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
-            selected = RetryCleanupCorrelation.Select(candidates, since, ev.OccurredAt, skew, expiredGrace);
+            // Piano 074: now (ora del server) per trattare come scaduti i Pending/Delivered oltre ExpiresAt.
+            selected = RetryCleanupCorrelation.Select(candidates, since, ev.OccurredAt, now, skew, expiredGrace);
             if (selected is null)
             {
-                reason = RetryCleanupCorrelation.Explain(candidates, since, ev.OccurredAt, skew, expiredGrace)
+                reason = RetryCleanupCorrelation.Explain(candidates, since, ev.OccurredAt, now, skew, expiredGrace)
                     ?? RetryCleanupCorrelation.ReasonNoCandidate;
             }
         }
@@ -942,7 +943,9 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
             .SingleAsync(c => c.Id == selected.CommandId, cancellationToken)
             .ConfigureAwait(false);
 
-        if (command.Status is CommandStatus.Pending or CommandStatus.Delivered)
+        // Piano 074: un Pending/Delivered gia' oltre ExpiresAt e' scaduto di fatto; non si chiude come Succeeded e lo stato
+        // salvato non cambia qui (lo porta a Expired ExpireDueAsync): il collegamento si registra con RetryCleanupReconciled.
+        if (RetryCleanupCorrelation.EffectiveStatus(command.Status, command.ExpiresAt, now) is CommandStatus.Pending or CommandStatus.Delivered)
         {
             command.Status = CommandStatus.Succeeded;
             command.CompletedAt = now;
@@ -975,6 +978,7 @@ public sealed class AgentEventIngestionService : IAgentEventIngestionService
         }
 
         // Q86 = A: il comando scaduto resta Expired (uno stato finale resta finale); il collegamento si registra a parte.
+        // Piano 074: anche per un Pending/Delivered oltre la scadenza (commandStatus = stato salvato).
         AddAuditEntry(
             now,
             Actor.Agent(stationId),

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace Underdome.Agent.Interop;
 
@@ -38,7 +39,7 @@ internal static partial class AdvApi32
     /// <summary>Token di un processo aperto con <c>PROCESS_QUERY_LIMITED_INFORMATION</c>, solo <c>TOKEN_QUERY</c> (piano 041, par. 5.2).</summary>
     [LibraryImport("advapi32.dll", EntryPoint = "OpenProcessToken", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static partial bool OpenProcessToken(SafeKernelHandle process, uint desiredAccess, out SafeKernelHandle token);
+    internal static partial bool OpenProcessToken(SafeProcessHandle process, uint desiredAccess, out SafeKernelHandle token);
 
     /// <summary>Token del processo corrente (pseudo-handle), per il privilegio di spegnimento (piano 045, par. 5.3).</summary>
     [LibraryImport("advapi32.dll", EntryPoint = "OpenProcessToken", SetLastError = true)]
@@ -116,6 +117,18 @@ internal static partial class AdvApi32
         public IntPtr Thread;
         public int ProcessId;
         public int ThreadId;
+    }
+
+    /// <summary>
+    /// <c>SECURITY_ATTRIBUTES</c> (piano 069, par. 5.2): descrittore ristretto del processo e del thread della shell, handle
+    /// mai ereditabili.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct SecurityAttributes
+    {
+        public int Length;
+        public IntPtr SecurityDescriptor;
+        public int InheritHandle;
     }
 
     /// <summary><c>LUID</c>.</summary>

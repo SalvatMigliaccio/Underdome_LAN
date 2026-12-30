@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Win32.SafeHandles;
 using Underdome.Agent.Interop;
 
 namespace Underdome.Agent.Processes;
@@ -76,6 +77,79 @@ internal interface IProcessExitWaiter
     /// non si puo' aprire (in quel caso il processo si considera uscito).
     /// </summary>
     IProcessExitWatch? TryWatch(int processId);
+
+    /// <summary>
+    /// Sorveglianza su un handle gia' aperto (piano 069, par. 5.3): l'handle di creazione della shell o quello dell'adozione.
+    /// Nessuna riapertura per PID. L'handle resta del chiamante e deve restare aperto fino al rilascio della sorveglianza.
+    /// </summary>
+    IProcessExitWatch Watch(SafeProcessHandle handle, int processId);
+}
+
+/// <summary>
+/// Processo aperto una sola volta per l'adozione della shell (piano 069, par. 5.3; Q93): percorso, sessione e utente si leggono
+/// sullo stesso handle, che poi serve alla sorveglianza. Finche' e' aperto il PID non puo' essere riusato.
+/// </summary>
+// Req: SC-01, AG-11
+internal interface IInspectedProcess : IDisposable
+{
+    int ProcessId { get; }
+
+    /// <summary>Handle con <c>PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE</c>, di proprieta' di questo oggetto.</summary>
+    SafeProcessHandle Handle { get; }
+
+    /// <summary>Percorso dell'immagine letto sull'handle, o <see langword="null"/>.</summary>
+    string? ReadImagePath();
+
+    /// <summary>Sessione Windows del processo, o <see langword="null"/>.</summary>
+    int? ReadSessionId();
+
+    /// <summary>SID dell'utente del token (<c>TOKEN_QUERY</c>), o <see langword="null"/>.</summary>
+    string? ReadUserSid();
+}
+
+/// <summary>Apertura di un processo per l'adozione della shell (un solo <c>OpenProcess</c>, piano 069, par. 5.3).</summary>
+// Req: SC-01, AG-11
+internal interface IProcessInspector
+{
+    /// <summary>Processo aperto, o <see langword="null"/> se non esiste piu' o non si puo' aprire.</summary>
+    IInspectedProcess? TryOpen(int processId);
+}
+
+/// <inheritdoc cref="IProcessInspector"/>
+internal sealed class NativeProcessInspector : IProcessInspector
+{
+    public IInspectedProcess? TryOpen(int processId)
+    {
+        if (processId <= 0)
+        {
+            return null;
+        }
+
+        var handle = NativeSessions.OpenForInspection(processId);
+        if (handle.IsInvalid)
+        {
+            handle.Dispose();
+            return null;
+        }
+
+        return new Inspected(processId, handle);
+    }
+
+    private sealed class Inspected(int processId, SafeProcessHandle handle) : IInspectedProcess
+    {
+        public int ProcessId { get; } = processId;
+
+        public SafeProcessHandle Handle { get; } = handle;
+
+        public string? ReadImagePath() => NativeSessions.TryGetImagePath(Handle);
+
+        // ProcessIdToSessionId lavora per PID: affidabile perche' l'handle aperto impedisce il riuso del PID.
+        public int? ReadSessionId() => NativeSessions.TryGetProcessSessionId(ProcessId);
+
+        public string? ReadUserSid() => NativeSessions.TryGetProcessUserSid(Handle);
+
+        public void Dispose() => Handle.Dispose();
+    }
 }
 
 /// <summary>
@@ -84,6 +158,22 @@ internal interface IProcessExitWaiter
 /// </summary>
 internal sealed class ProcessExitWaiter : IProcessExitWaiter
 {
+    /// <summary>
+    /// Piano 069, par. 5.3: attesa con <see cref="ThreadPool.RegisterWaitForSingleObject(WaitHandle, WaitOrTimerCallback, object?, int, bool)"/>
+    /// sull'handle ricevuto, tenuto vivo con un riferimento in piu' (<c>DangerousAddRef</c>) e avvolto in un
+    /// <see cref="SafeWaitHandle"/> che non lo possiede: solo API gestite, nessun import e nessuna riapertura per PID.
+    /// </summary>
+    public IProcessExitWatch Watch(SafeProcessHandle handle, int processId)
+    {
+        ArgumentNullException.ThrowIfNull(handle);
+        if (handle.IsInvalid || handle.IsClosed)
+        {
+            throw new ArgumentException("Handle del processo non valido.", nameof(handle));
+        }
+
+        return new HandleWatch(handle);
+    }
+
     public IProcessExitWatch? TryWatch(int processId)
     {
         Process process;
@@ -100,7 +190,7 @@ internal sealed class ProcessExitWaiter : IProcessExitWaiter
         try
         {
             var exited = process.WaitForExitAsync(cancellation.Token);
-            return new Watch(process, cancellation, exited);
+            return new PidWatch(process, cancellation, exited);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -111,7 +201,73 @@ internal sealed class ProcessExitWaiter : IProcessExitWaiter
         }
     }
 
-    private sealed class Watch(Process process, CancellationTokenSource cancellation, Task waiting) : IProcessExitWatch
+    private sealed class HandleWatch : IProcessExitWatch
+    {
+        private readonly SafeProcessHandle _handle;
+        private readonly ProcessWaitHandle _waitHandle;
+        private readonly RegisteredWaitHandle _registration;
+        private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _disposed;
+
+        public HandleWatch(SafeProcessHandle handle)
+        {
+            var added = false;
+            handle.DangerousAddRef(ref added);
+            _handle = handle;
+            try
+            {
+                _waitHandle = new ProcessWaitHandle(handle.DangerousGetHandle());
+                _registration = ThreadPool.RegisterWaitForSingleObject(
+                    _waitHandle,
+                    static (state, _) => ((TaskCompletionSource)state!).TrySetResult(),
+                    _exited,
+                    Timeout.Infinite,
+                    executeOnlyOnce: true);
+            }
+            catch
+            {
+                _waitHandle?.Dispose();
+                handle.DangerousRelease();
+                throw;
+            }
+        }
+
+        public Task Exited => _exited.Task;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            // Prima si annulla l'attesa, poi si rilascia il riferimento all'handle: mai un'attesa su un handle chiuso.
+            using (var unregistered = new ManualResetEvent(false))
+            {
+                if (_registration.Unregister(unregistered))
+                {
+                    unregistered.WaitOne();
+                }
+            }
+
+            _waitHandle.Dispose();
+            _handle.DangerousRelease();
+
+            // Sorveglianza rilasciata: per chi aspetta vale come uscita (come la sorveglianza per PID).
+            _exited.TrySetResult();
+        }
+    }
+
+    /// <summary><see cref="WaitHandle"/> sull'handle del processo, che non lo possiede (lo chiude il proprietario).</summary>
+    private sealed class ProcessWaitHandle : WaitHandle
+    {
+        public ProcessWaitHandle(IntPtr processHandle)
+        {
+            SafeWaitHandle = new SafeWaitHandle(processHandle, ownsHandle: false);
+        }
+    }
+
+    private sealed class PidWatch(Process process, CancellationTokenSource cancellation, Task waiting) : IProcessExitWatch
     {
         public Task Exited { get; } = Observe(waiting);
 

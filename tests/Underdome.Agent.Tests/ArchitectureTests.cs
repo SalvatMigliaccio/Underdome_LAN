@@ -142,14 +142,38 @@ public sealed class ArchitectureTests
         var method = Assert.Single(declared);
         Assert.True(method.IsPrivate);
 
+        // Piano 069, par. 5.3: enum combinabile ([Flags]) per l'adozione, sempre con gli stessi soli diritti (None e' rifiutato).
         var rights = AgentAssembly.GetType("Underdome.Agent.Interop.ProcessAccessRight", throwOnError: true)!;
-        Assert.Equal(["QueryLimitedInformation", "Synchronize", "Terminate"], Enum.GetNames(rights).Order());
+        Assert.Equal(["None", "QueryLimitedInformation", "Synchronize", "Terminate"], Enum.GetNames(rights).Order());
+        Assert.NotNull(rights.GetCustomAttribute<FlagsAttribute>());
 
         var wrapper = method.DeclaringType!.GetMethods(AllDeclaredMethods)
             .Where(m => m.Name == "OpenProcess" && !m.IsPrivate)
             .ToList();
         var parameters = Assert.Single(wrapper).GetParameters();
         Assert.Equal([typeof(int), rights], parameters.Select(p => p.ParameterType));
+    }
+
+    [Theory]
+    [Trait("Req", "AG-11")]
+    [InlineData(0)] // None
+    [InlineData(4 | 1)] // Terminate | QueryLimitedInformation
+    [InlineData(4 | 2)] // Terminate | Synchronize
+    [InlineData(8)] // fuori dall'enum
+    public void OpenProcess_TerminateNotCombinable_NoneAndUnknownRejected(int rights)
+    {
+        // Piano 069, par. 5.3: il wrapper rifiuta le combinazioni prima di qualunque chiamata nativa.
+        Assert.Throws<ArgumentOutOfRangeException>(() => Interop.Kernel32.OpenProcess(Environment.ProcessId, (Interop.ProcessAccessRight)rights));
+    }
+
+    [Fact]
+    [Trait("Req", "AG-11")]
+    public void OpenProcess_QueryAndSynchronizeCombined_OpensOwnProcess()
+    {
+        using var handle = Interop.Kernel32.OpenProcess(
+            Environment.ProcessId, Interop.ProcessAccessRight.QueryLimitedInformation | Interop.ProcessAccessRight.Synchronize);
+        Assert.False(handle.IsInvalid);
+        Assert.Equal(Environment.ProcessPath, Interop.NativeSessions.TryGetImagePath(handle), StringComparer.OrdinalIgnoreCase);
     }
 
     [Fact]

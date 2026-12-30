@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Underdome.Agent.Catalog;
 using Underdome.Agent.Cleanup;
@@ -164,12 +165,23 @@ internal static class AgentHostBuilder
         // Piano 054: ambiente della macchina piu' le sole variabili dell'utente ammesse (Agent:ChildEnvironment:UserVariables).
         services.AddSingleton(_ => TrustedEnvironment.FromCurrentProcess());
         services.AddSingleton<ChildEnvironmentPolicy>();
+        // Piano 070: profilo registrato in HKLM (ProfileList), da cui si ricavano le variabili di identita' e cartelle (anche 071).
+        services.AddSingleton<IProfileListReader, RegistryProfileListReader>();
+        services.AddSingleton<IClientProfileLocator, ClientProfileLocator>();
         services.AddSingleton<IUserProcessLauncher>(sp =>
             sp.GetRequiredService<IOptions<AgentOptions>>().Value.SessionMode == AgentSessionMode.CurrentUser
                 ? new CurrentUserProcessLauncher(sp.GetRequiredService<TimeProvider>())
-                : new WtsUserProcessLauncher(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ChildEnvironmentPolicy>()));
+                : new WtsUserProcessLauncher(
+                    sp.GetRequiredService<TimeProvider>(),
+                    sp.GetRequiredService<ChildEnvironmentPolicy>(),
+                    sp.GetRequiredService<IClientProfileLocator>(),
+                    sp.GetRequiredService<IOptions<AgentOptions>>(),
+                    sp.GetRequiredService<IAlertReporter>(),
+                    sp.GetRequiredService<ILogger<WtsUserProcessLauncher>>()));
         services.AddSingleton<IProcessSnapshot, ProcessSnapshot>();
         services.AddSingleton<IProcessExitWaiter, ProcessExitWaiter>();
+        // Piano 069, par. 5.3: adozione della shell con un solo handle (percorso, sessione e utente verificati su quello).
+        services.AddSingleton<IProcessInspector, NativeProcessInspector>();
         // Piano 054: PID della shell avviata o adottata dal supervisore, l'unico accettato sulla pipe.
         services.AddSingleton<SupervisedShellProcess>();
         services.AddHostedService(sp => sp.GetRequiredService<ClientSessionTracker>());

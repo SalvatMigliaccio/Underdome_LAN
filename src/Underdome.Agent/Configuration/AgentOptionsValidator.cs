@@ -335,7 +335,9 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
 
     /// <summary>
     /// Piano 054, par. 5.1 (Q92): elenco delle variabili dell'utente ammesse nell'ambiente dei processi del cliente. Vuoto, nomi
-    /// malformati, prefissi vietati o nomi di <see cref="Launching.ChildEnvironment.ForbiddenUserVariables"/> → errore.
+    /// malformati, prefissi vietati o nomi di <see cref="Launching.ChildEnvironment.ForbiddenUserVariables"/> → errore. Piano 070:
+    /// i nomi di <see cref="Launching.ChildEnvironment.ProfileDerivedVariables"/> sono validi (si ignorano; <c>Information</c>
+    /// all'avvio da <see cref="Launching.ChildEnvironmentPolicy"/>).
     /// </summary>
     // Req: NF-09, SC-01, SC-04
     internal static void CheckChildEnvironment(AgentOptions options, List<string> failures)

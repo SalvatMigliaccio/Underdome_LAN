@@ -56,8 +56,16 @@ internal sealed class RecordingUserLauncher : IUserProcessLauncher
 
     public bool Fail { get; set; }
 
+    /// <summary>Vero: l'avvio fallisce con <see cref="ProfileUnavailableException"/> (piano 070).</summary>
+    public bool ProfileUnavailable { get; set; }
+
     public Task<LaunchedProcess> StartAsync(ClientSession session, string executablePath, string? arguments, string? workingDirectory, CancellationToken cancellationToken)
     {
+        if (ProfileUnavailable)
+        {
+            throw new ProfileUnavailableException();
+        }
+
         if (Fail)
         {
             throw new UserProcessStartException(2, new FileNotFoundException("finto"));
@@ -66,6 +74,9 @@ internal sealed class RecordingUserLauncher : IUserProcessLauncher
         Starts.Enqueue((executablePath, arguments, session.SessionId));
         return Task.FromResult(new LaunchedProcess(4242, AgentUnit.T0));
     }
+
+    public Task<LaunchedProcess> StartShellAsync(ClientSession session, string executablePath, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Le voci del catalogo non passano dall'avvio della shell.");
 }
 
 /// <summary>Registro finto: comandi dei gestori in HKLM e, separati, in HKCU (mai letti dall'agente).</summary>

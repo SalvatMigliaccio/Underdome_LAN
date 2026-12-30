@@ -67,11 +67,13 @@ internal static class NativeSessions
     public static string? TryGetProcessUserSid(int processId)
     {
         using var process = Kernel32.OpenProcess(processId, ProcessAccessRight.QueryLimitedInformation);
-        if (process.IsInvalid)
-        {
-            return null;
-        }
+        return process.IsInvalid ? null : TryGetProcessUserSid(process);
+    }
 
+    /// <summary>SID dell'utente del token di un processo gia' aperto con <c>PROCESS_QUERY_LIMITED_INFORMATION</c> (piano 069, par. 5.3).</summary>
+    public static string? TryGetProcessUserSid(SafeProcessHandle process)
+    {
+        ArgumentNullException.ThrowIfNull(process);
         if (!AdvApi32.OpenProcessToken(process, AdvApi32.TokenQuery, out var token))
         {
             token.Dispose();
@@ -83,6 +85,13 @@ internal static class NativeSessions
             return ReadTokenUserSid(token);
         }
     }
+
+    /// <summary>
+    /// Apertura per l'adozione della shell (piano 069, par. 5.3): un solo handle con <c>PROCESS_QUERY_LIMITED_INFORMATION</c> e
+    /// <c>SYNCHRONIZE</c>, su cui si leggono percorso, utente e si attende l'uscita. Handle non valido se non apribile.
+    /// </summary>
+    public static SafeProcessHandle OpenForInspection(int processId) =>
+        Kernel32.OpenProcess(processId, ProcessAccessRight.QueryLimitedInformation | ProcessAccessRight.Synchronize);
 
     private static string? ReadTokenUserSid(SafeKernelHandle token)
     {
@@ -111,14 +120,16 @@ internal static class NativeSessions
     }
 
     /// <summary>Percorso completo dell'immagine con solo <c>PROCESS_QUERY_LIMITED_INFORMATION</c>; accesso negato → <see langword="null"/>.</summary>
-    public static unsafe string? TryGetImagePath(int processId)
+    public static string? TryGetImagePath(int processId)
     {
         using var process = Kernel32.OpenProcess(processId, ProcessAccessRight.QueryLimitedInformation);
-        if (process.IsInvalid)
-        {
-            return null;
-        }
+        return process.IsInvalid ? null : TryGetImagePath(process);
+    }
 
+    /// <summary>Percorso completo dell'immagine di un processo gia' aperto (piano 069, par. 5.3), o <see langword="null"/>.</summary>
+    public static unsafe string? TryGetImagePath(SafeProcessHandle process)
+    {
+        ArgumentNullException.ThrowIfNull(process);
         var buffer = new char[1024];
         var size = (uint)buffer.Length;
         fixed (char* pointer = buffer)
@@ -134,14 +145,18 @@ internal static class NativeSessions
     /// nessuna modifica al processo dopo la creazione. L'ambiente dell'utente passa sempre da
     /// <paramref name="environmentFilter"/> (piano 051, par. 5.1) prima di arrivare al processo. Lancia
     /// <see cref="Win32Exception"/> con il codice dell'errore, <see cref="InvalidDataException"/> se il blocco d'ambiente non
-    /// e' leggibile.
+    /// e' leggibile. Piano 069, par. 5.2-5.3: con <paramref name="security"/> il processo e il thread iniziale nascono con quei
+    /// descrittori (<c>SECURITY_ATTRIBUTES</c>, handle non ereditabili); con <paramref name="keepHandle"/> l'handle del processo
+    /// restituito da <c>CreateProcessAsUserW</c> passa al chiamante invece di essere chiuso (quello del thread si chiude sempre).
     /// </summary>
-    public static unsafe int StartProcessAsSessionUser(
+    public static unsafe SessionProcessStart StartProcessAsSessionUser(
         int sessionId,
         string executablePath,
         string commandLine,
         string workingDirectory,
-        Func<IReadOnlyList<KeyValuePair<string, string>>, IReadOnlyList<KeyValuePair<string, string>>> environmentFilter)
+        Func<IReadOnlyList<KeyValuePair<string, string>>, IReadOnlyList<KeyValuePair<string, string>>> environmentFilter,
+        ProcessSecurity? security,
+        bool keepHandle)
     {
         ArgumentNullException.ThrowIfNull(environmentFilter);
         if (!WtsApi32.WTSQueryUserToken((uint)sessionId, out var userToken))
@@ -194,13 +209,28 @@ internal static class NativeSessions
                     fixed (char* line = mutableCommandLine)
                     fixed (char* directory = workingDirectory)
                     fixed (char* environmentBlock = filteredBlock)
+                    fixed (byte* processDescriptor = security?.ProcessDescriptor)
+                    fixed (byte* threadDescriptor = security?.ThreadDescriptor)
                     {
+                        // Piano 069: descrittori fissati in memoria per la sola durata della chiamata.
+                        var processAttributes = new AdvApi32.SecurityAttributes
+                        {
+                            Length = sizeof(AdvApi32.SecurityAttributes),
+                            SecurityDescriptor = (IntPtr)processDescriptor,
+                            InheritHandle = 0,
+                        };
+                        var threadAttributes = new AdvApi32.SecurityAttributes
+                        {
+                            Length = sizeof(AdvApi32.SecurityAttributes),
+                            SecurityDescriptor = (IntPtr)threadDescriptor,
+                            InheritHandle = 0,
+                        };
                         created = AdvApi32.CreateProcessAsUser(
                             primary,
                             application,
                             line,
-                            IntPtr.Zero,
-                            IntPtr.Zero,
+                            security is null ? IntPtr.Zero : (IntPtr)(&processAttributes),
+                            security is null ? IntPtr.Zero : (IntPtr)(&threadAttributes),
                             inheritHandles: false,
                             AdvApi32.CreateUnicodeEnvironment,
                             (IntPtr)environmentBlock,
@@ -214,9 +244,15 @@ internal static class NativeSessions
                         throw new Win32Exception(Marshal.GetLastPInvokeError());
                     }
 
-                    using var processHandle = new SafeKernelHandle(info.Process);
                     using var threadHandle = new SafeKernelHandle(info.Thread);
-                    return info.ProcessId;
+                    if (keepHandle)
+                    {
+                        // Piano 069, par. 5.3: la sorveglianza si costruisce su questo handle, senza riaprire il processo per PID.
+                        return new SessionProcessStart(info.ProcessId, new SafeProcessHandle(info.Process, ownsHandle: true));
+                    }
+
+                    using var processHandle = new SafeKernelHandle(info.Process);
+                    return new SessionProcessStart(info.ProcessId, null);
                 }
                 finally
                 {

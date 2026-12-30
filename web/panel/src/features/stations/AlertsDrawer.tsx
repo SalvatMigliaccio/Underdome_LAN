@@ -1,10 +1,11 @@
-// Pannello/drawer avvisi aperti con riconoscimento e link diretto risoluzione buchi (PN-05, TR-06).
+// Pannello/drawer avvisi aperti con riconoscimento, motivo dal codice e link diretto risoluzione buchi (PN-05, TR-06, SC-10).
 
 import { Button, IconAlert, IconBell, Modal } from '@underdome/design-system';
 import { AlertType } from '../../api/types';
 import type { AlertView } from '../../api/types';
 import { it } from '../../i18n/it';
 import { formatTimeRome } from '../../lib/format';
+import { getAlertReason, getAlertTypeDescription } from './alertDetails';
 import { formatStationNumber } from './liveEstimate';
 
 export interface AlertsDrawerProps {
@@ -14,37 +15,6 @@ export interface AlertsDrawerProps {
   onClose: () => void;
   onAcknowledge: (alert: AlertView) => void;
   onOpenSessionBill?: (sessionId: string) => void;
-}
-
-function getAlertDescription(type: AlertType): string {
-  switch (type) {
-    case AlertType.StationOffline:
-      return it.stations.alerts.types.stationOffline;
-    case AlertType.WakeFailed:
-      return it.stations.alerts.types.wakeFailed;
-    case AlertType.CleanupFailed:
-      return it.stations.alerts.types.cleanupFailed;
-    case AlertType.StaffCall:
-      return it.stations.alerts.types.staffCall;
-    case AlertType.SessionGap:
-      return it.stations.alerts.types.sessionGap;
-    case AlertType.SessionHourly:
-      return it.stations.alerts.types.sessionHourly;
-    case AlertType.ClockSkew:
-      return it.stations.alerts.types.clockSkew;
-    case AlertType.EventAfterClose:
-      return it.stations.alerts.types.eventAfterClose;
-    case AlertType.BackupFailed:
-      return it.stations.alerts.types.backupFailed;
-    case AlertType.BackupDestinationMissing:
-      return it.stations.alerts.types.backupDestinationMissing;
-    case AlertType.CertificateExpiring:
-      return it.stations.alerts.types.certificateExpiring;
-    case AlertType.AgentError:
-      return it.stations.alerts.types.agentError;
-    default:
-      return it.stations.alerts.types.agentError;
-  }
 }
 
 export function AlertsDrawer({
@@ -75,6 +45,7 @@ export function AlertsDrawer({
               alert.stationNumber !== null
                 ? it.stations.alerts.stationPrefix(formatStationNumber(alert.stationNumber))
                 : null;
+            const reason = getAlertReason(alert);
 
             return (
               <li key={alert.id} className="stations-alerts__item">
@@ -88,7 +59,8 @@ export function AlertsDrawer({
                     ) : null}
                     <span className="stations-alerts__time">{formatTimeRome(alert.createdAt)}</span>
                   </div>
-                  <p className="stations-alerts__message">{getAlertDescription(alert.type)}</p>
+                  <p className="stations-alerts__message">{getAlertTypeDescription(alert.type)}</p>
+                  {reason !== null ? <p className="stations-alerts__reason">{reason}</p> : null}
                 </div>
                 <div className="stations-alerts__actions">
                   {gapSessionId !== null && onOpenSessionBill !== undefined ? (

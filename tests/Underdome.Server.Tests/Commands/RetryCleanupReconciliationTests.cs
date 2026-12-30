@@ -20,6 +20,13 @@ public sealed class RetryCleanupReconciliationTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>Piano 074: servizio di scadenza dei comandi di fatto fermo (giro ogni ora), cosi' i comandi oltre
+    /// <c>ExpiresAt</c> restano <c>Pending</c>/<c>Delivered</c> come prima del passaggio di <c>ExpireDueAsync</c>.</summary>
+    private static readonly Dictionary<string, string?> NoExpirySweep = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Commands:SweepIntervalSeconds"] = "3600",
+    };
+
     private sealed class Scenario : IAsyncDisposable
     {
         private long _sequence;
@@ -42,10 +49,10 @@ public sealed class RetryCleanupReconciliationTests
 
         public Guid OperatorId { get; } = Guid.CreateVersion7(TestData.T0);
 
-        public static async Task<Scenario> BlockedAsync()
+        public static async Task<Scenario> BlockedAsync(IDictionary<string, string?>? settings = null)
         {
             var time = new TimerTimeProvider(TestData.T0);
-            var factory = AgentTestHost.Create(time);
+            var factory = AgentTestHost.Create(time, settings);
             var enrolled = await FakeAgent.EnrollAsync(factory, 1);
             using (var scope = factory.Services.CreateScope())
             {
@@ -83,6 +90,31 @@ public sealed class RetryCleanupReconciliationTests
                 await scope.ServiceProvider.GetRequiredService<ICommandService>().ExpireDueAsync(Ct);
             }
 
+            var agent = await FakeAgent.ConnectAsync(factory, enrolled.Token);
+            await agent.HelloAsync();
+            return (new Scenario(time, factory, agent, enrolled.StationId), commandId);
+        }
+
+        /// <summary>Piano 074: postazione Bloccata e non in linea; il "Riprova pulizia" resta Pending e l'orologio passa
+        /// la scadenza senza che <c>ExpireDueAsync</c> giri (servizio di scadenza fermo); solo dopo l'agente si collega.</summary>
+        public static async Task<(Scenario Scenario, Guid CommandId)> BlockedWithOverduePendingRetryAsync()
+        {
+            var time = new TimerTimeProvider(TestData.T0);
+            var factory = AgentTestHost.Create(time, NoExpirySweep);
+            var enrolled = await FakeAgent.EnrollAsync(factory, 1);
+            var operatorId = Guid.CreateVersion7(TestData.T0);
+            Guid commandId;
+            using (var scope = factory.Services.CreateScope())
+            {
+                var state = scope.ServiceProvider.GetRequiredService<IStationStateService>();
+                await CommandValidationTests.TransitionToAsync(state, enrolled.StationId, StationState.Blocked, Ct);
+                var issued = await scope.ServiceProvider.GetRequiredService<ICommandService>()
+                    .IssueAsync(enrolled.StationId, CommandType.RetryCleanup, null, Actor.Operator(operatorId), Ct);
+                Assert.True(issued.IsIssued);
+                commandId = issued.CommandId!.Value;
+            }
+
+            time.Advance(TimeSpan.FromSeconds(31));
             var agent = await FakeAgent.ConnectAsync(factory, enrolled.Token);
             await agent.HelloAsync();
             return (new Scenario(time, factory, agent, enrolled.StationId), commandId);
@@ -450,5 +482,75 @@ public sealed class RetryCleanupReconciliationTests
             Assert.Empty(await s.AuditAsync(AuditActions.RetryCleanupReconciled));
             Assert.Equal(RetryCleanupCorrelation.ReasonExpiredTooLate, Assert.Single(s.CleanupStartedWhileBlockedReasons()));
         }
+    }
+
+    // ------------------------------------------------------------------ Piano 074 (N-8)
+
+    [Fact]
+    [Trait("Req", "D-22")]
+    [Trait("Req", "SC-10")]
+    public async Task OverduePendingNeverDelivered_WithoutExpirySweep_NotCorrelated_ReasonExpiredNotDelivered()
+    {
+        var (s, commandId) = await Scenario.BlockedWithOverduePendingRetryAsync();
+        await using var _ = s;
+
+        var command = await s.CommandAsync(commandId);
+        Assert.Equal(CommandStatus.Pending, command.Status);
+        Assert.Null(command.DeliveredAt);
+        Assert.True(s.Time.GetUtcNow() > command.ExpiresAt);
+        var eventsBefore = (await s.StateEventsAsync()).Count;
+
+        var started = s.NextEvent(AgentEventType.CleanupStarted);
+        var succeeded = s.NextEvent(AgentEventType.CleanupSucceeded);
+        var ack = await s.Agent.ReportEventsAsync(started, succeeded);
+
+        Assert.Equal(succeeded.Sequence, ack.LastSequence);
+        var rejected = Assert.Single(ack.Rejected);
+        Assert.Equal(succeeded.EventId, rejected.EventId);
+        Assert.Equal(EventRejectionReason.TransitionNotAllowed, rejected.Reason);
+        Assert.Equal(StationState.Blocked, await s.StateAsync());
+        Assert.Equal(eventsBefore, (await s.StateEventsAsync()).Count);
+        Assert.Empty(await s.AuditAsync(AuditActions.RetryCleanupReconciled));
+        Assert.DoesNotContain(await s.AuditAsync(AuditActions.CommandCompleted), a => a.TargetId == commandId.ToString());
+        Assert.Equal(RetryCleanupCorrelation.ReasonExpiredNotDelivered, Assert.Single(s.CleanupStartedWhileBlockedReasons()));
+
+        // Lo stato salvato non cambia qui: lo porta a Expired ExpireDueAsync (piano 074, par. 5.2).
+        Assert.Equal(CommandStatus.Pending, (await s.CommandAsync(commandId)).Status);
+    }
+
+    [Fact]
+    [Trait("Req", "CV-02")]
+    [Trait("Req", "SC-10")]
+    public async Task OverdueDelivered_WithoutExpirySweep_EventsWithinLimit_Ready_ReconciledAudit_StatusUnchanged()
+    {
+        await using var s = await Scenario.BlockedAsync(NoExpirySweep);
+        var commandId = await s.IssueRetryCleanupAsync();
+        var issued = await s.CommandAsync(commandId);
+        Assert.Equal(CommandStatus.Delivered, issued.Status);
+        Assert.NotNull(issued.DeliveredAt);
+
+        await s.AdvanceOnlineAsync(issued.ExpiresAt + TimeSpan.FromSeconds(10) - s.Time.GetUtcNow());
+        Assert.Equal(CommandStatus.Delivered, (await s.CommandAsync(commandId)).Status);
+
+        var started = s.NextEvent(AgentEventType.CleanupStarted);
+        var succeeded = s.NextEvent(AgentEventType.CleanupSucceeded);
+        var ack = await s.Agent.ReportEventsAsync(started, succeeded);
+
+        Assert.Equal(succeeded.Sequence, ack.LastSequence);
+        Assert.Empty(ack.Rejected);
+        Assert.Equal(StationState.Ready, await s.StateAsync());
+        Assert.Empty(s.CleanupStartedWhileBlockedReasons());
+
+        var reconciled = Assert.Single(await s.AuditAsync(AuditActions.RetryCleanupReconciled));
+        Assert.Contains(commandId.ToString(), reconciled.DetailsJson, StringComparison.Ordinal);
+        Assert.Contains("\"commandStatus\":\"Delivered\"", reconciled.DetailsJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(await s.AuditAsync(AuditActions.CommandCompleted), a => a.TargetId == commandId.ToString());
+
+        // Comando scaduto: non si chiude come Succeeded; lo stato salvato resta finche' passa ExpireDueAsync.
+        Assert.Equal(CommandStatus.Delivered, (await s.CommandAsync(commandId)).Status);
+
+        var correlated = Assert.Single(await s.StateEventsAsync(), e => e.Reason == CorrelatedReason);
+        Assert.Equal(ActorType.Operator, correlated.ActorType);
+        Assert.Equal(s.OperatorId, correlated.ActorId);
     }
 }

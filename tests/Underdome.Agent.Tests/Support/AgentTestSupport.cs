@@ -249,12 +249,8 @@ internal static class TestCertificates
 /// <summary>Host di prova dell'agente: configurazione in memoria, ambiente scelto, log in memoria.</summary>
 internal static class AgentTestHost
 {
-    /// <summary>Elenco ammesso predefinito di appsettings.json (piano 054).</summary>
-    public static readonly string[] DefaultUserVariables =
-    [
-        "USERNAME", "USERDOMAIN", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
-        "TEMP", "TMP", "PUBLIC", "SESSIONNAME", "LOGONSERVER", "OneDrive",
-    ];
+    /// <summary>Elenco ammesso predefinito di appsettings.json (piano 054; piano 070: le variabili ricavate dal profilo non servono).</summary>
+    public static readonly string[] DefaultUserVariables = ["SESSIONNAME"];
 
     /// <summary>
     /// Piano 054 (Q94): <c>ProgramData</c> finto per gli host con le cartelle in <c>%TEMP%</c>: il padre della radice dei dati

@@ -20,6 +20,7 @@ import { BillModal } from './BillModal';
 import { DailyKpiStrip } from './DailyKpiStrip';
 import { EndAndShutdownModal } from './EndAndShutdownModal';
 import { GroupCommandBar } from './GroupCommandBar';
+import { getLatestCleanupFailedReason } from './alertDetails';
 import { StationActionsModal } from './StationActionsModal';
 import { StationCard } from './StationCard';
 import type { StationPrimaryActionKind } from './StationCard';
@@ -529,6 +530,7 @@ export function StationsPage({ onNavigateTab, onBadgeCountChange }: StationsPage
               syncedAtMs={syncedAtByStation[station.id] ?? nowMs}
               nowMs={nowMs}
               busy={busyStationId === station.id}
+              blockedReason={getLatestCleanupFailedReason(alerts, station.id)}
               onPrimaryAction={handlePrimaryAction}
               onOpenActions={(target) => {
                 setModalError(null);
@@ -552,6 +554,9 @@ export function StationsPage({ onNavigateTab, onBadgeCountChange }: StationsPage
 
       <StationActionsModal
         station={selectedStation}
+        blockedReason={
+          selectedStation !== null ? getLatestCleanupFailedReason(alerts, selectedStation.id) : null
+        }
         busy={selectedStation !== null && busyStationId === selectedStation.id}
         error={modalError}
         onClose={() => {

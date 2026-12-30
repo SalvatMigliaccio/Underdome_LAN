@@ -1,8 +1,9 @@
 // Test criterio 1: griglia dinamica delle postazioni, stati, etichette, importi, SignalR e onReconnected (PN-01, PN-16, NF-09).
 
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it as test, vi } from 'vitest';
-import { ConnectivityState, StationState } from '../../api/types';
+import { AlertType, ConnectivityState, StationState } from '../../api/types';
 import { apiClient } from '../../api/client';
 import { it } from '../../i18n/it';
 import { RealtimeContext } from '../../state/useRealtime';
@@ -153,5 +154,98 @@ describe('StationsPage griglia dinamica, SignalR e onReconnected (PN-01, PN-16, 
     await waitFor(() => {
       expect(stationsFetchCount).toBeGreaterThan(beforeReconnect);
     });
+  });
+
+  test('postazione Bloccata: motivo del più recente CleanupFailed aperto su card e finestra azioni, poi testo generico dopo il riconoscimento (piano 075 criteri 4 e 5, SC-10, PN-01, D-22)', async () => {
+    const user = userEvent.setup();
+    const realtime = createFakeRealtime();
+    const baseAlert = {
+      type: AlertType.CleanupFailed,
+      stationId: 'st-9',
+      stationNumber: 9,
+      sessionId: null,
+      acknowledgedBy: null,
+      acknowledgedAt: null,
+    };
+    const alerts = [
+      {
+        ...baseAlert,
+        id: 'al-old',
+        createdAt: '2026-12-30T10:00:00Z',
+        detailsJson: '{"errorCode":"step-timeout","message":"testo agente"}',
+      },
+      {
+        ...baseAlert,
+        id: 'al-new',
+        createdAt: '2026-12-30T10:05:00Z',
+        detailsJson: '{"errorCode":"profile-redirected","message":"testo agente"}',
+      },
+    ];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === '/api/stations') {
+        return Promise.resolve(
+          jsonResponse([
+            makeStation(9, { state: StationState.Blocked, openAlertsCount: 2 }),
+            makeStation(4, { state: StationState.Ready }),
+          ]),
+        );
+      }
+      if (url === '/api/alerts?open=true') {
+        return Promise.resolve(jsonResponse(alerts));
+      }
+      if (url === '/api/reports/daily') {
+        return Promise.resolve(jsonResponse(makeDailyReport()));
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+
+    render(
+      <RealtimeContext.Provider value={realtime.value}>
+        <StationsPage onNavigateTab={vi.fn()} />
+      </RealtimeContext.Provider>,
+    );
+
+    const redirectedText = it.stations.details.blockedCleanupReason(
+      'Cartelle del cliente spostate fuori dal profilo: controllare la postazione',
+    );
+    const timeoutText = it.stations.details.blockedCleanupReason(
+      'Un passo della pulizia non è terminato in tempo',
+    );
+
+    const cardDetail = await screen.findByText(redirectedText);
+    expect(cardDetail).toHaveClass('station-card__detail');
+    expect(cardDetail).toHaveAttribute('title', redirectedText);
+    expect(screen.queryByText(/testo agente/)).not.toBeInTheDocument();
+
+    // Finestra delle azioni: motivo completo.
+    await user.click(screen.getByRole('button', { name: it.stations.moreActionsAria('09') }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(redirectedText)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: it.stations.closeModal }));
+
+    // Riconosciuto il più recente: torna il motivo del vecchio.
+    act(() => {
+      realtime.emit('AlertAcknowledged', {
+        alertId: 'al-new',
+        acknowledgedBy: 'op-max',
+        acknowledgedAt: '2026-12-30T10:10:00Z',
+      });
+    });
+    expect(screen.getByText(timeoutText)).toBeInTheDocument();
+    expect(screen.queryByText(redirectedText)).not.toBeInTheDocument();
+
+    // Riconosciuto anche il vecchio: testo generico.
+    act(() => {
+      realtime.emit('AlertAcknowledged', {
+        alertId: 'al-old',
+        acknowledgedBy: 'op-max',
+        acknowledgedAt: '2026-12-30T10:11:00Z',
+      });
+    });
+    expect(screen.getByText(it.stations.details.blockedCleanup)).toBeInTheDocument();
+    expect(screen.queryByText(timeoutText)).not.toBeInTheDocument();
+    expect(screen.queryByText(/testo agente/)).not.toBeInTheDocument();
   });
 });

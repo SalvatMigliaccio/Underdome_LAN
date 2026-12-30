@@ -558,6 +558,9 @@
           "Underdome.Contracts": "[1.0.0, )"
         }
       },
+      "underdome.sessionhost": {
+        "type": "Project"
+      },
       "Microsoft.AspNetCore.SignalR.Client": {
         "type": "CentralTransitive",
         "requested": "[10.0.16, )",

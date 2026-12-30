@@ -1,4 +1,4 @@
-// Card singola postazione fedele a Gestore.dc.html (PN-01, PN-16, piano 024 par. 5.2).
+// Card singola postazione fedele a Gestore.dc.html (PN-01, PN-16, piano 024 par. 5.2; motivo del blocco piano 075, SC-10).
 
 import { Button, Card, IconMore, StatusBadge } from '@underdome/design-system';
 import type { CardBorder, StatusTone } from '@underdome/design-system';
@@ -29,7 +29,10 @@ export interface StationPresentation {
   pulseRing: boolean;
 }
 
-function getStationPresentation(station: PanelStationView): StationPresentation {
+function getStationPresentation(
+  station: PanelStationView,
+  blockedReason: string | null,
+): StationPresentation {
   const isOnline = station.connectivity === ConnectivityState.Online;
   const isOffline = station.connectivity === ConnectivityState.Offline;
   const isWakingUp = station.connectivity === ConnectivityState.WakingUp;
@@ -157,7 +160,10 @@ function getStationPresentation(station: PanelStationView): StationPresentation 
       return {
         tone: 'hazard',
         label: it.stations.states.blocked,
-        detail: it.stations.details.blockedCleanup,
+        detail:
+          blockedReason !== null
+            ? it.stations.details.blockedCleanupReason(blockedReason)
+            : it.stations.details.blockedCleanup,
         primaryAction: 'retryCleanup',
         primaryLabel: it.stations.primaryActions.retryCleanup,
         primaryDisabled: !isOnline,
@@ -211,6 +217,8 @@ export interface StationCardProps {
   busy: boolean;
   onPrimaryAction: (station: PanelStationView, action: StationPrimaryActionKind) => void;
   onOpenActions: (station: PanelStationView) => void;
+  /** Motivo del più recente avviso CleanupFailed aperto, mostrato solo se la postazione è Bloccata (piano 075). */
+  blockedReason?: string | null;
 }
 
 export function StationCard({
@@ -220,9 +228,10 @@ export function StationCard({
   busy,
   onPrimaryAction,
   onOpenActions,
+  blockedReason = null,
 }: StationCardProps) {
   const num = formatStationNumber(station.number);
-  const presentation = getStationPresentation(station);
+  const presentation = getStationPresentation(station, blockedReason);
 
   const isOfflineInActiveState =
     station.connectivity === ConnectivityState.Offline &&
@@ -285,7 +294,9 @@ export function StationCard({
           </div>
         ) : null}
 
-        <p className="station-card__detail">{presentation.detail}</p>
+        <p className="station-card__detail" title={presentation.detail}>
+          {presentation.detail}
+        </p>
 
         <div className="station-card__metrics">
           <span className="station-card__time">{timeText}</span>

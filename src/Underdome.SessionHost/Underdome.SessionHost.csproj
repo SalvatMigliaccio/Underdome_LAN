@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Piano 069, par. 5.1 (Q112 = A): segnaposto avviato da Winlogon come shell dell'utente cliente (impostato dal 072).
+       Non fa nulla e resta aperto fino al logout: nessuna finestra, nessun file, rete, registro, configurazione o log.
+       La shell vera (Underdome.Shell) la avvia sempre l'agente, Q93 invariata. Nessun riferimento ad altri progetti, nessun
+       pacchetto NuGet, nessun P/Invoke, niente WPF/WinForms (verifica: SessionHostArchitectureTests, AG-11). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Underdome.SessionHost</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Come la shell (piano 051): nessun hook di avvio .NET. -->
+    <StartupHookSupport>false</StartupHookSupport>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

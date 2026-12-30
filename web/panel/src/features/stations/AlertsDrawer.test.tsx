@@ -8,6 +8,7 @@ import { apiClient } from '../../api/client';
 import { it } from '../../i18n/it';
 import * as sound from '../../lib/sound';
 import { RealtimeContext } from '../../state/useRealtime';
+import { AlertsDrawer } from './AlertsDrawer';
 import { StationsPage } from './StationsPage';
 import { createFakeRealtime, makeDailyReport, makeStation } from './testFixtures';
 
@@ -137,5 +138,62 @@ describe('AlertsDrawer + KPI AVVISI APERTI + AlertAcknowledged (PN-05, Q41)', ()
 
     expect(playAlertSpy).toHaveBeenCalledTimes(1);
     expect(screen.getByText(it.stations.alerts.types.cleanupFailed)).toBeInTheDocument();
+  });
+
+  test('mostra il motivo sotto il tipo e mai il message dell\u2019agente (piano 075 criteri 3 e 5, PN-05, SC-10, NF-10)', () => {
+    render(
+      <AlertsDrawer
+        open
+        busyAlertId={null}
+        onClose={vi.fn()}
+        onAcknowledge={vi.fn()}
+        alerts={[
+          {
+            id: 'al-cf',
+            type: AlertType.CleanupFailed,
+            stationId: 'st-9',
+            stationNumber: 9,
+            sessionId: null,
+            createdAt: '2026-12-30T10:00:00Z',
+            acknowledgedBy: null,
+            acknowledgedAt: null,
+            detailsJson: '{"errorCode":"profile-delete-failed"}',
+          },
+          {
+            id: 'al-ag',
+            type: AlertType.AgentError,
+            stationId: 'st-2',
+            stationNumber: 2,
+            sessionId: null,
+            createdAt: '2026-12-30T10:01:00Z',
+            acknowledgedBy: null,
+            acknowledgedAt: null,
+            detailsJson: '{"code":"nuovo-codice","message":"testo agente"}',
+          },
+          {
+            id: 'al-nc',
+            type: AlertType.StaffCall,
+            stationId: 'st-4',
+            stationNumber: 4,
+            sessionId: null,
+            createdAt: '2026-12-30T10:02:00Z',
+            acknowledgedBy: null,
+            acknowledgedAt: null,
+            detailsJson: '{"message":"testo agente"}',
+          },
+        ]}
+      />,
+    );
+
+    const reason = screen.getByText('Profilo del cliente non eliminato');
+    expect(reason).toHaveClass('stations-alerts__reason');
+    expect(screen.getByText(it.stations.alerts.types.cleanupFailed)).toBeInTheDocument();
+    expect(
+      screen.getByText(`${it.stations.alerts.types.agentError} (codice: nuovo-codice)`),
+    ).toBeInTheDocument();
+    expect(screen.getByText(it.stations.alerts.types.staffCall)).toBeInTheDocument();
+    // Un solo motivo per gli avvisi con codice; nessuno per quello senza codice.
+    expect(document.querySelectorAll('.stations-alerts__reason')).toHaveLength(2);
+    expect(screen.queryByText(/testo agente/)).not.toBeInTheDocument();
   });
 });

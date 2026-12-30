@@ -89,7 +89,8 @@ internal static class RepoFiles
         }
     }
 
-    public static string[] StationProjects => ["Underdome.Agent", "Underdome.Shell"];
+    /// <summary>Progetti del pacchetto della postazione; <c>Underdome.SessionHost</c> dal piano 069 (shell di Winlogon).</summary>
+    public static string[] StationProjects => ["Underdome.Agent", "Underdome.Shell", "Underdome.SessionHost"];
 
     public static List<string> StationSourceFiles(params string[] extensions)
     {

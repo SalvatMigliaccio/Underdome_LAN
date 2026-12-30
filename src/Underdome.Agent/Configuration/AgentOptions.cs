@@ -237,6 +237,13 @@ public sealed class AgentShellOptions
     /// </summary>
     public int ForeignShellExitTimeoutMilliseconds { get; set; }
 
+    /// <summary>
+    /// Piano 069, par. 5.2 (Q114): in <c>Wts</c> la shell nasce con il descrittore ristretto di processo e thread (predefinito
+    /// <see langword="true"/>). <see langword="false"/> solo come ripiego da <c>appsettings.Local.json</c> se WebView2 non parte:
+    /// <c>Warning</c> e avviso <c>shell-unrestricted</c> una volta per avvio dell'agente.
+    /// </summary>
+    public bool RestrictProcessAccess { get; set; } = true;
+
     /// <summary>Percorso con le variabili d'ambiente espanse.</summary>
     public string ExpandedExecutablePath =>
         string.IsNullOrWhiteSpace(ExecutablePath) ? string.Empty : Environment.ExpandEnvironmentVariables(ExecutablePath.Trim());
