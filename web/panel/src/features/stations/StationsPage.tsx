@@ -20,7 +20,7 @@ import { BillModal } from './BillModal';
 import { DailyKpiStrip } from './DailyKpiStrip';
 import { EndAndShutdownModal } from './EndAndShutdownModal';
 import { GroupCommandBar } from './GroupCommandBar';
-import { getLatestCleanupFailedReason } from './alertDetails';
+import { getLatestCleanupFailedCode, getLatestCleanupFailedReason } from './alertDetails';
 import { StationActionsModal } from './StationActionsModal';
 import { StationCard } from './StationCard';
 import type { StationPrimaryActionKind } from './StationCard';
@@ -37,6 +37,7 @@ import {
   pauseSession,
   rejectAccessRequest,
   resumeSession,
+  retryCleanupSkippingRedirectionCheck,
   sendStationMessage,
   wakeStation,
 } from './stationsApi';
@@ -270,6 +271,32 @@ export function StationsPage({ onNavigateTab, onBadgeCountChange }: StationsPage
         if (err instanceof ApiError && err.code === 'session_open_confirm_required') {
           setSelectedStationId(null);
           setEndShutdownStationId(station.id);
+          return;
+        }
+        const message = err instanceof ApiError ? err.message : it.errors.generic;
+        setModalError(message);
+        showError(err);
+      } finally {
+        setBusyStationId(null);
+      }
+    },
+    [showInfo, showError],
+  );
+
+  // Piano 081 (SC-06, D-22, NF-10): salto del controllo cartelle; il 409 skip_not_applicable usa il testo delle risorse.
+  const handleRetryCleanupSkipRedirection = useCallback(
+    async (station: PanelStationView) => {
+      setBusyStationId(station.id);
+      setModalError(null);
+      try {
+        await retryCleanupSkippingRedirectionCheck(station.id);
+        setSelectedStationId(null);
+        showInfo(
+          it.stations.actionsModal.retryCleanupSkipSent(formatStationNumber(station.number)),
+        );
+      } catch (err: unknown) {
+        if (err instanceof ApiError && err.code === 'skip_not_applicable') {
+          setModalError(it.stations.actionsModal.retryCleanupSkipNotApplicable);
           return;
         }
         const message = err instanceof ApiError ? err.message : it.errors.generic;
@@ -557,6 +584,12 @@ export function StationsPage({ onNavigateTab, onBadgeCountChange }: StationsPage
         blockedReason={
           selectedStation !== null ? getLatestCleanupFailedReason(alerts, selectedStation.id) : null
         }
+        lastCleanupFailedCode={
+          selectedStation !== null ? getLatestCleanupFailedCode(alerts, selectedStation.id) : null
+        }
+        onRetryCleanupSkipRedirection={(s) => {
+          void handleRetryCleanupSkipRedirection(s);
+        }}
         busy={selectedStation !== null && busyStationId === selectedStation.id}
         error={modalError}
         onClose={() => {

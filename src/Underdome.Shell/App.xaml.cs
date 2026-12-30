@@ -11,7 +11,7 @@ namespace Underdome.Shell;
 
 /// <summary>
 /// Avvio della shell (piano 042, par. 5.1): istanza singola per sessione (mutex <c>Local\Underdome.Shell</c>, la seconda esce
-/// con codice 0), configurazione da <c>appsettings.json</c> accanto all'eseguibile (in Release l'unica fonte, piano 051),
+/// con codice 0, anche se il mutex non e' apribile per la DACL ristretta, piano 077), configurazione da <c>appsettings.json</c> accanto all'eseguibile (in Release l'unica fonte, piano 051),
 /// log nel registro eventi (sorgente <c>Underdome.Shell</c>). Gira come utente standard, senza manifest di elevazione (SC-01).
 /// </summary>
 // Req: AG-06, AG-08, SC-01, NF-09
@@ -36,7 +36,8 @@ public sealed partial class App : Application, IDisposable
         _logger = _host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Underdome.Shell");
         DispatcherUnhandledException += OnDispatcherUnhandledException;
 
-        _instanceMutex = InstanceMutex.TryAcquire(() => new Mutex(initiallyOwned: true, InstanceMutexName, out var createdNew) is var m ? (m, createdNew) : default);
+        // Piano 077, par. 5.3: mutex gia' creato o non apribile (DACL predefinita ristretta) = istanza gia' presente.
+        _instanceMutex = InstanceMutex.TryAcquire(CreateInstanceMutex);
         if (_instanceMutex is null)
         {
             ShellLog.SecondInstance(_logger);
@@ -60,6 +61,12 @@ public sealed partial class App : Application, IDisposable
         var window = new MainWindow(options, environment.IsDevelopment(), _host.Services.GetRequiredService<ILoggerFactory>());
         MainWindow = window;
         window.Show();
+    }
+
+    private static (Mutex Mutex, bool CreatedNew) CreateInstanceMutex()
+    {
+        var mutex = new Mutex(initiallyOwned: true, InstanceMutexName, out var createdNew);
+        return (mutex, createdNew);
     }
 
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)

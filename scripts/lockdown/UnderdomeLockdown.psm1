@@ -2586,8 +2586,13 @@ function New-UnderdomeAppLockerPolicyXml {
 function Get-UdlAppLockerPolicyProblem {
     <#
     .SYNOPSIS
-      Controlli sul criterio generato prima di applicarlo (par. 5.2 "lo convalida", criterio 2). Elenco dei problemi,
-      vuoto se il criterio è conforme.
+      Controlli sul criterio generato prima di applicarlo (piano 073, par. 5.2, criterio 2; piano 079, par. 5.2 e 5.4).
+      Elenco dei problemi, vuoto se il criterio è conforme.
+    .DESCRIPTION
+      Regole solo per Administrators, per il gruppo dei manutentori (S-1-5-21-..., diverso dai clienti) e per il gruppo dei
+      clienti; regola '*' per Administrators e per i manutentori in tutte e cinque le raccolte. Regole Deny solo per il
+      gruppo dei clienti, per editore Microsoft (MicrosoftPublisherName), prodotto '*', BinaryName preciso presente in
+      DeniedMicrosoftBinaries per quella raccolta (Exe o Dll), senza eccezioni; ogni voce dell'elenco deve avere la sua.
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
@@ -2595,6 +2600,7 @@ function Get-UdlAppLockerPolicyProblem {
         [Parameter(Mandatory)][string]$Xml,
         [Parameter(Mandatory)][ValidateSet('Audit', 'Enforce')][string]$Mode,
         [Parameter(Mandatory)][string]$ClientGroupSid,
+        [Parameter(Mandatory)][string]$MaintainerGroupSid,
         [Parameter(Mandatory)][hashtable]$Settings
     )
     $problems = [System.Collections.Generic.List[string]]::new()
@@ -2609,6 +2615,10 @@ function Get-UdlAppLockerPolicyProblem {
     }
     $expectedMode = if ($Mode -eq 'Enforce') { 'Enabled' } else { 'AuditOnly' }
     $admin = [string]$Settings.AdministratorsSid
+    if (-not (Test-UdlAppLockerGroupSid -Sid $MaintainerGroupSid -Settings $Settings) -or $MaintainerGroupSid -eq $ClientGroupSid) {
+        $problems.Add("SID del gruppo dei manutentori non ammesso: $MaintainerGroupSid")
+    }
+    $everythingSids = @(@{ Sid = $admin; Label = 'Administrators' }, @{ Sid = $MaintainerGroupSid; Label = 'il gruppo dei manutentori' })
     $collections = @($document.DocumentElement.SelectNodes('RuleCollection'))
     foreach ($type in $script:UdlAppLockerCollections) {
         $matching = @($collections | Where-Object { $_.GetAttribute('Type') -eq $type })
@@ -2620,14 +2630,16 @@ function Get-UdlAppLockerPolicyProblem {
         if ($collection.GetAttribute('EnforcementMode') -ne $expectedMode) {
             $problems.Add("raccolta ${type}: modalità '$($collection.GetAttribute('EnforcementMode'))' invece di '$expectedMode'")
         }
-        $adminCondition = if ($type -eq 'Appx') {
-            "FilePublisherRule[@UserOrGroupSid='$admin' and @Action='Allow']/Conditions/FilePublisherCondition[@PublisherName='*']"
-        }
-        else {
-            "FilePathRule[@UserOrGroupSid='$admin' and @Action='Allow']/Conditions/FilePathCondition[@Path='*']"
-        }
-        if ($null -eq $collection.SelectSingleNode($adminCondition)) {
-            $problems.Add("raccolta ${type}: manca la regola '*' per Administrators")
+        foreach ($item in $everythingSids) {
+            $condition = if ($type -eq 'Appx') {
+                "FilePublisherRule[@UserOrGroupSid='$($item.Sid)' and @Action='Allow']/Conditions/FilePublisherCondition[@PublisherName='*']"
+            }
+            else {
+                "FilePathRule[@UserOrGroupSid='$($item.Sid)' and @Action='Allow']/Conditions/FilePathCondition[@Path='*']"
+            }
+            if ($null -eq $collection.SelectSingleNode($condition)) {
+                $problems.Add("raccolta ${type}: manca la regola '*' per $($item.Label)")
+            }
         }
     }
     foreach ($collection in $collections) {
@@ -2635,22 +2647,38 @@ function Get-UdlAppLockerPolicyProblem {
             $problems.Add("raccolta inattesa '$($collection.GetAttribute('Type'))'")
         }
     }
+    $foundDenied = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($rule in @($document.SelectNodes('/AppLockerPolicy/RuleCollection/*'))) {
         $type = $rule.ParentNode.GetAttribute('Type')
         $sid = $rule.GetAttribute('UserOrGroupSid')
         $label = "$type '$($rule.GetAttribute('Name'))'"
+        $action = $rule.GetAttribute('Action')
         if (@($Settings.ForbiddenRuleSids) -contains $sid) {
             $problems.Add("${label}: regola per il SID vietato $sid")
             continue
         }
-        if ($sid -ne $admin -and $sid -ne $ClientGroupSid) {
+        if ($sid -ne $admin -and $sid -ne $MaintainerGroupSid -and $sid -ne $ClientGroupSid) {
             $problems.Add("${label}: SID inatteso $sid")
             continue
         }
-        if ($rule.GetAttribute('Action') -ne 'Allow') {
-            $problems.Add("${label}: azione '$($rule.GetAttribute('Action'))'")
-        }
         if ($sid -ne $ClientGroupSid) {
+            if ($action -ne 'Allow') {
+                $problems.Add("${label}: azione '$action'")
+            }
+            continue
+        }
+        if ($action -eq 'Deny') {
+            $denied = Get-UdlAppLockerDenyRuleProblem -Rule $rule -Settings $Settings
+            if ($null -ne $denied.Problem) {
+                $problems.Add("${label}: $($denied.Problem)")
+            }
+            else {
+                $null = $foundDenied.Add("$type|$($denied.BinaryName)")
+            }
+            continue
+        }
+        if ($action -ne 'Allow') {
+            $problems.Add("${label}: azione '$action'")
             continue
         }
         if ($type -in @('Script', 'Msi')) {
@@ -2693,8 +2721,62 @@ function Get-UdlAppLockerPolicyProblem {
             }
         }
     }
+    foreach ($entry in @($Settings.DeniedMicrosoftBinaries)) {
+        foreach ($type in @($entry.Collections)) {
+            if (-not $foundDenied.Contains("$type|$($entry.BinaryName)")) {
+                $problems.Add("raccolta ${type}: manca la regola Deny per editore di '$($entry.BinaryName)'")
+            }
+        }
+    }
     # Elenco srotolato: nessun problema = nessun output (@() dà 0 elementi).
     $problems.ToArray()
+}
+
+function Get-UdlAppLockerDenyRuleProblem {
+    <#
+    .SYNOPSIS
+      Controlla una regola Deny del gruppo dei clienti (piano 079, par. 5.2): Problem ($null se ammessa) e BinaryName.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][System.Xml.XmlElement]$Rule,
+        [Parameter(Mandatory)][hashtable]$Settings
+    )
+    $type = $Rule.ParentNode.GetAttribute('Type')
+    $result = { param($problem, $binary) [pscustomobject]@{ Problem = $problem; BinaryName = $binary } }
+    if ($type -notin @('Exe', 'Dll')) {
+        return (& $result "regola Deny nella raccolta $type (solo Exe o Dll)" '')
+    }
+    if ($Rule.LocalName -ne 'FilePublisherRule') {
+        return (& $result "regola Deny $($Rule.LocalName) (solo per editore)" '')
+    }
+    if ($null -ne $Rule.SelectSingleNode('Exceptions')) {
+        return (& $result 'regola Deny con eccezioni' '')
+    }
+    $conditions = @($Rule.SelectNodes('Conditions/*'))
+    if ($conditions.Count -ne 1 -or $conditions[0].LocalName -ne 'FilePublisherCondition') {
+        return (& $result 'condizione della regola Deny non valida' '')
+    }
+    $condition = $conditions[0]
+    $publisher = [string]$condition.GetAttribute('PublisherName')
+    if (-not [string]::Equals($publisher, [string]$Settings.MicrosoftPublisherName, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return (& $result "regola Deny per l'editore '$publisher' invece di quello Microsoft" '')
+    }
+    if ([string]$condition.GetAttribute('ProductName') -ne '*') {
+        return (& $result "regola Deny con prodotto '$($condition.GetAttribute('ProductName'))' invece di '*'" '')
+    }
+    $binary = [string]$condition.GetAttribute('BinaryName')
+    if ([string]::IsNullOrWhiteSpace($binary) -or $binary.Contains('*') -or $binary.Contains('?')) {
+        return (& $result "regola Deny con nome binario '$binary'" '')
+    }
+    $listed = @($Settings.DeniedMicrosoftBinaries | Where-Object {
+            [string]::Equals([string]$_.BinaryName, $binary, [System.StringComparison]::OrdinalIgnoreCase) -and @($_.Collections) -contains $type
+        })
+    if ($listed.Count -eq 0) {
+        return (& $result "regola Deny per '$binary' non presente in DeniedMicrosoftBinaries ($type)" '')
+    }
+    & $result $null $binary
 }
 
 function ConvertTo-UdlCanonicalXmlElement {
@@ -2890,11 +2972,7 @@ function Get-UdlClientGroupSid {
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)][hashtable]$Settings)
-    $group = Get-LocalGroup -Name $Settings.ClientGroupName -ErrorAction SilentlyContinue
-    if ($null -eq $group) {
-        return ''
-    }
-    [string]$group.SID
+    Get-UdlLocalGroupSid -Name $Settings.ClientGroupName
 }
 
 function Get-UdlAppLockerFilePath {
@@ -3118,6 +3196,165 @@ function Invoke-UdlAppLockerBackupArchive {
     }
 }
 
+# --- Verifica dei nomi dei divieti per editore (Test-UnderdomeAppLockerDenyList.ps1, piano 079, par. 5.3) ---------------
+# Sola lettura: cerca i file dell'elenco DeniedMicrosoftBinaries e ne legge editore e nome binario originale con
+# Get-AppLockerFileInformation (wrapper Get-UdlAppLockerFileInformation, simulato nei test).
+
+function ConvertFrom-UdlAppLockerPathVariable {
+    <#
+    .SYNOPSIS
+      Percorsi reali di un percorso di AppLocker: %WINDIR%, %SYSTEM32% (System32 e SysWOW64), %PROGRAMFILES% (Program Files
+      e Program Files (x86)), %OSDRIVE%. Gli altri restano come sono.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)][string]$Path)
+    $windows = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::Windows)
+    $expansions = [ordered]@{
+        '%WINDIR%'       = @($windows)
+        '%SYSTEM32%'     = @((Join-Path -Path $windows -ChildPath 'System32'), (Join-Path -Path $windows -ChildPath 'SysWOW64'))
+        '%PROGRAMFILES%' = @([System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::ProgramFiles), [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::ProgramFilesX86))
+        '%OSDRIVE%'      = @([System.IO.Path]::GetPathRoot($windows).TrimEnd('\'))
+    }
+    foreach ($variable in $expansions.Keys) {
+        if ($Path.StartsWith($variable, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $rest = $Path.Substring($variable.Length)
+            return , @($expansions[$variable] | Where-Object { -not [string]::IsNullOrEmpty($_) } | ForEach-Object { "$_$rest" } | Select-Object -Unique)
+        }
+    }
+    , @($Path)
+}
+
+function Get-UdlDenyListSearchFolder {
+    <#
+    .SYNOPSIS
+      Cartelle esistenti di DenyListSearchFolders (variabili d'ambiente di Windows espanse, '*' risolto). Sola lettura.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)][hashtable]$Settings)
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $folders = [System.Collections.Generic.List[string]]::new()
+    foreach ($pattern in @($Settings.DenyListSearchFolders)) {
+        $expanded = [System.Environment]::ExpandEnvironmentVariables([string]$pattern)
+        $candidates = if ($expanded.Contains('*')) {
+            @(Get-Item -Path $expanded -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer } | ForEach-Object { $_.FullName })
+        }
+        elseif (Test-Path -LiteralPath $expanded -PathType Container) {
+            @($expanded)
+        }
+        else {
+            @()
+        }
+        foreach ($candidate in $candidates) {
+            if ($seen.Add($candidate)) {
+                $folders.Add($candidate)
+            }
+        }
+    }
+    , $folders.ToArray()
+}
+
+function Find-UdlDenyListFile {
+    <#
+    .SYNOPSIS
+      File con quel nome nelle cartelle indicate e nei percorsi di DeniedWindowsToolPaths che finiscono con quel nome.
+      Sola lettura; senza doppioni.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Folders,
+        [Parameter(Mandatory)][string]$FileName
+    )
+    $candidates = [System.Collections.Generic.List[string]]::new()
+    foreach ($folder in $Folders) {
+        $candidates.Add((Join-Path -Path $folder -ChildPath $FileName))
+    }
+    foreach ($toolPath in @($Settings.DeniedWindowsToolPaths)) {
+        if ([string]::Equals((Split-Path -Leaf ([string]$toolPath)), $FileName, [System.StringComparison]::OrdinalIgnoreCase)) {
+            foreach ($path in (ConvertFrom-UdlAppLockerPathVariable -Path ([string]$toolPath))) {
+                $candidates.Add($path)
+            }
+        }
+    }
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $found = [System.Collections.Generic.List[string]]::new()
+    foreach ($candidate in $candidates) {
+        if ($seen.Add($candidate) -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            $found.Add($candidate)
+        }
+    }
+    , $found.ToArray()
+}
+
+function Get-UdlAppLockerFileInformation {
+    <#
+    .SYNOPSIS
+      Editore e nome binario originale di un file come li vede AppLocker (Get-AppLockerFileInformation). Signed = $false se
+      il file non è firmato. Sola lettura.
+    .DESCRIPTION
+      DA VERIFICARE SUL PC PILOTA: il modulo AppLocker in PowerShell 7 (se serve, Import-Module AppLocker -UseWindowsPowerShell).
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][string]$Path)
+    $info = Get-AppLockerFileInformation -Path $Path -ErrorAction Stop
+    $publisher = $info.Publisher
+    if ($null -eq $publisher) {
+        return [pscustomobject]@{ Signed = $false; PublisherName = ''; BinaryName = '' }
+    }
+    [pscustomobject]@{ Signed = $true; PublisherName = [string]$publisher.PublisherName; BinaryName = [string]$publisher.BinaryName }
+}
+
+function Get-UdlDenyListReport {
+    <#
+    .SYNOPSIS
+      Tabella di verifica dei divieti per editore: per ogni file trovato OK (editore e nome binario uguali al psd1) o KO
+      (con il valore letto); ASSENTE se nessun file ha quel nome. Colonne Voce, Raccolta, Esito, File, Letto, Dettaglio.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject[]])]
+    param([Parameter(Mandatory)][hashtable]$Settings)
+    $folders = @(Get-UdlDenyListSearchFolder -Settings $Settings)
+    $expectedPublisher = [string]$Settings.MicrosoftPublisherName
+    foreach ($entry in @($Settings.DeniedMicrosoftBinaries)) {
+        $binary = [string]$entry.BinaryName
+        $fileName = if ($entry.ContainsKey('FileName') -and -not [string]::IsNullOrWhiteSpace([string]$entry.FileName)) { [string]$entry.FileName } else { $binary }
+        $collections = @($entry.Collections) -join ', '
+        $files = @(Find-UdlDenyListFile -Settings $Settings -Folders $folders -FileName $fileName)
+        if ($files.Count -eq 0) {
+            [pscustomobject]@{ Voce = $binary; Raccolta = $collections; Esito = (Get-UdlStatus -Name 'Absent'); File = ''; Letto = ''; Dettaglio = (Get-UdlAppLockerMessage -Key 'DenyListAbsent' -Arguments $fileName) }
+            continue
+        }
+        foreach ($file in $files) {
+            $problems = [System.Collections.Generic.List[string]]::new()
+            $read = ''
+            try {
+                $info = Get-UdlAppLockerFileInformation -Path $file
+                if (-not $info.Signed) {
+                    $problems.Add((Get-UdlAppLockerMessage -Key 'DenyListUnsigned'))
+                }
+                else {
+                    $read = "$($info.PublisherName) | $($info.BinaryName)"
+                    if (-not [string]::Equals($info.PublisherName, $expectedPublisher, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $problems.Add((Get-UdlAppLockerMessage -Key 'DenyListPublisherMismatch' -Arguments $info.PublisherName, $expectedPublisher))
+                    }
+                    if (-not [string]::Equals($info.BinaryName, $binary, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $problems.Add((Get-UdlAppLockerMessage -Key 'DenyListBinaryMismatch' -Arguments $info.BinaryName, $binary))
+                    }
+                }
+            }
+            catch {
+                $problems.Add((Get-UdlAppLockerMessage -Key 'DenyListUnreadable' -Arguments $_.Exception.Message))
+            }
+            $status = if ($problems.Count -eq 0) { 'Ok' } else { 'Ko' }
+            [pscustomobject]@{ Voce = $binary; Raccolta = $collections; Esito = (Get-UdlStatus -Name $status); File = $file; Letto = $read; Dettaglio = ($problems -join '; ') }
+        }
+    }
+}
+
 # --- Rapporto degli eventi AppLocker (Get-UnderdomeAppLockerReport.ps1) ---------------------------------------------------
 
 function Get-UdlAppLockerEvent {
@@ -3301,6 +3538,7 @@ Export-ModuleMember -Function @(
     'Get-UdlSetting', 'Get-UdlMessage', 'Get-UdlStatus'
     'Test-UdlIsAdministrator', 'Get-UdlInstalledSessionMode', 'Test-UdlDefaultHiveMounted', 'Assert-UdlPrerequisite'
     'Get-UdlClientUser', 'Test-UdlLocalGroupMember', 'Test-UdlClientUserIsAdministrator', 'New-UdlClientPassword'
+    'Get-UdlLocalGroupSid', 'Get-UdlMaintainerAdministrator', 'Get-UdlMaintainerPlan', 'Invoke-UdlMaintainerGroupStep', 'Get-UdlMaintainerReportRow'
     'Get-UdlUserProfile', 'Get-UdlWindowsEdition'
     'Initialize-UdlLsaInterop', 'Set-LsaDefaultPassword', 'Clear-LsaDefaultPassword', 'Test-LsaDefaultPassword'
     'ConvertTo-UdlProviderPath', 'Get-UdlRegistryValue', 'ConvertTo-UdlRegistryData', 'Set-UdlRegistryValue', 'Remove-UdlRegistryValue'
@@ -3317,10 +3555,12 @@ Export-ModuleMember -Function @(
     'Restore-UdlRegistryBackupEntry', 'Restore-UdlKeyAclBackupEntry', 'Invoke-UdlRestore', 'Invoke-UdlAutoLogonRemoval', 'Invoke-UdlClientUserRemoval', 'Invoke-UdlBackupArchive'
     'New-UdlReportRow', 'Get-UdlRegistryReportRow', 'Get-UdlLockdownReport'
     'Get-UdlAppLockerSetting', 'Get-UdlAppLockerMessage', 'Get-UdlAppLockerPathProblem', 'New-UdlAppLockerRuleId', 'Get-UdlAppLockerWindowsException'
-    'Add-UdlAppLockerRule', 'Get-UdlAppLockerClientFolder', 'Assert-UdlAppLockerPublisher', 'New-UnderdomeAppLockerPolicyXml', 'Get-UdlAppLockerPolicyProblem'
+    'Add-UdlAppLockerRule', 'Get-UdlAppLockerClientFolder', 'Assert-UdlAppLockerPublisher', 'Assert-UdlAppLockerDeniedBinary', 'Assert-UdlAppLockerSetting'
+    'Test-UdlAppLockerGroupSid', 'New-UnderdomeAppLockerPolicyXml', 'Get-UdlAppLockerPolicyProblem', 'Get-UdlAppLockerDenyRuleProblem'
     'ConvertTo-UdlCanonicalXmlElement', 'ConvertTo-UdlAppLockerCanonical', 'Test-UdlAppLockerPolicyEqual', 'Complete-UdlAppLockerRestorePolicy'
     'Assert-UdlAppLockerEdition', 'Test-UdlAppLockerAvailable', 'Get-UdlLocalAppLockerPolicyXml', 'Set-UdlLocalAppLockerPolicy', 'Invoke-UdlScExe', 'ConvertTo-UdlScStartType'
     'Get-UdlAppIdService', 'Get-UdlClientGroupSid', 'Get-UdlAppLockerFilePath', 'Read-UdlAppLockerBackup', 'Save-UdlAppLockerBackupOnce', 'Write-UdlLockdownFile'
     'Invoke-UdlAppLockerPolicyStep', 'Invoke-UdlAppIdServiceStep', 'Invoke-UdlAppLockerRestore', 'Invoke-UdlAppLockerBackupArchive'
+    'ConvertFrom-UdlAppLockerPathVariable', 'Get-UdlDenyListSearchFolder', 'Find-UdlDenyListFile', 'Get-UdlAppLockerFileInformation', 'Get-UdlDenyListReport'
     'Get-UdlAppLockerEvent', 'ConvertFrom-UdlAppLockerEvent', 'Resolve-UdlAccountName', 'Get-UdlAppLockerSuggestion', 'Group-UdlAppLockerEvent'
 )

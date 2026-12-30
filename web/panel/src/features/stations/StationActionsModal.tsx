@@ -1,4 +1,5 @@
-// Menu azioni touch-friendly per singola postazione (PN-03, TR-05, D-20, D-22, D-28; motivo del blocco piano 075, SC-10).
+// Menu azioni touch-friendly per singola postazione (PN-03, TR-05, D-20, D-22, D-28; motivo del blocco piano 075, SC-10;
+// "Riprova senza controllo cartelle" con conferma piano 081, SC-06).
 
 import {
   Button,
@@ -38,9 +39,18 @@ export interface StationActionsModalProps {
   onRequestEndAndShutdown: (station: PanelStationView) => void;
   /** Motivo del più recente avviso CleanupFailed aperto, mostrato solo se la postazione è Bloccata (piano 075). */
   blockedReason?: string | null;
+  /** Codice del più recente avviso CleanupFailed, riconosciuto o no (piano 081 par. 5.1). */
+  lastCleanupFailedCode?: string | null;
+  /**
+   * Invocata solo dopo la conferma esplicita del salto del controllo cartelle (piano 081, SC-06).
+   * Senza callback il pulsante non compare.
+   */
+  onRetryCleanupSkipRedirection?: (station: PanelStationView) => void;
 }
 
-type PendingConfirmation = 'endSession' | 'shutdown' | 'restart' | null;
+type PendingConfirmation = 'endSession' | 'shutdown' | 'restart' | 'retryCleanupSkip' | null;
+
+const PROFILE_REDIRECTED_CODE = 'profile-redirected';
 
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -60,6 +70,8 @@ export function StationActionsModal({
   onWake,
   onRequestEndAndShutdown,
   blockedReason = null,
+  lastCleanupFailedCode = null,
+  onRetryCleanupSkipRedirection,
 }: StationActionsModalProps) {
   const [showMessageForm, setShowMessageForm] = useState(false);
   const [messageText, setMessageText] = useState('');
@@ -101,6 +113,10 @@ export function StationActionsModal({
     isOnline && (station.state === StationState.Ready || station.state === StationState.Blocked);
   const canExitMaintenance = isOnline && station.state === StationState.Maintenance;
   const canRetryCleanup = isOnline && station.state === StationState.Blocked;
+  const canRetryCleanupSkip =
+    onRetryCleanupSkipRedirection !== undefined &&
+    canRetryCleanup &&
+    lastCleanupFailedCode === PROFILE_REDIRECTED_CODE;
 
   const handleClose = () => {
     setShowMessageForm(false);
@@ -131,8 +147,40 @@ export function StationActionsModal({
       onSingleCommand(station, 'Shutdown');
     } else if (target === 'restart') {
       onSingleCommand(station, 'Restart');
+    } else if (target === 'retryCleanupSkip') {
+      onRetryCleanupSkipRedirection?.(station);
     }
   };
+
+  const confirmTexts = (() => {
+    const texts = it.stations.actionsModal;
+    switch (confirmation) {
+      case 'endSession':
+        return {
+          title: texts.confirmEndTitle,
+          body: texts.confirmEndBody(num),
+          submit: texts.confirmEndSubmit,
+        };
+      case 'shutdown':
+        return {
+          title: texts.confirmShutdownTitle,
+          body: texts.confirmShutdownBody(num),
+          submit: texts.confirmShutdownSubmit,
+        };
+      case 'retryCleanupSkip':
+        return {
+          title: texts.confirmRetryCleanupSkipTitle,
+          body: texts.confirmRetryCleanupSkipBody(num),
+          submit: texts.confirmRetryCleanupSkipSubmit,
+        };
+      default:
+        return {
+          title: texts.confirmRestartTitle,
+          body: texts.confirmRestartBody(num),
+          submit: texts.confirmRestartSubmit,
+        };
+    }
+  })();
 
   return (
     <Modal
@@ -164,20 +212,8 @@ export function StationActionsModal({
 
         {confirmation !== null ? (
           <div className="stations-confirm-box" role="region" aria-live="polite">
-            <h3 className="stations-confirm-box__title">
-              {confirmation === 'endSession'
-                ? it.stations.actionsModal.confirmEndTitle
-                : confirmation === 'shutdown'
-                  ? it.stations.actionsModal.confirmShutdownTitle
-                  : it.stations.actionsModal.confirmRestartTitle}
-            </h3>
-            <p className="stations-modal-copy">
-              {confirmation === 'endSession'
-                ? it.stations.actionsModal.confirmEndBody(num)
-                : confirmation === 'shutdown'
-                  ? it.stations.actionsModal.confirmShutdownBody(num)
-                  : it.stations.actionsModal.confirmRestartBody(num)}
-            </p>
+            <h3 className="stations-confirm-box__title">{confirmTexts.title}</h3>
+            <p className="stations-modal-copy">{confirmTexts.body}</p>
             <div className="stations-confirm-box__actions">
               <Button
                 variant="ghost"
@@ -189,11 +225,7 @@ export function StationActionsModal({
                 {it.stations.cancel}
               </Button>
               <Button variant="danger" loading={busy} onClick={handleConfirmPending}>
-                {confirmation === 'endSession'
-                  ? it.stations.actionsModal.confirmEndSubmit
-                  : confirmation === 'shutdown'
-                    ? it.stations.actionsModal.confirmShutdownSubmit
-                    : it.stations.actionsModal.confirmRestartSubmit}
+                {confirmTexts.submit}
               </Button>
             </div>
           </div>
@@ -355,6 +387,18 @@ export function StationActionsModal({
             >
               {it.stations.actionsModal.retryCleanup}
             </Button>
+
+            {canRetryCleanupSkip ? (
+              <Button
+                variant="danger"
+                disabled={busy}
+                onClick={() => {
+                  setConfirmation('retryCleanupSkip');
+                }}
+              >
+                {it.stations.actionsModal.retryCleanupSkip}
+              </Button>
+            ) : null}
 
             <Button
               variant="subtle"

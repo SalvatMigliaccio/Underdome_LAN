@@ -230,10 +230,14 @@ public sealed class UserProcessLauncherTests
         Assert.False(calls[1].KeepHandle);
 
         // Il descrittore passato e' quello di ShellProcessSecurity per il SID della sessione.
-        var expected = ShellProcessSecurity.Create(Session.UserSid);
+        var expected = ShellProcessSecurity.Create(Session.UserSid, restrictDefaultDacl: true);
         Assert.Equal(expected.ProcessDescriptor, shellSecurity.ProcessDescriptor);
         Assert.Equal(expected.ThreadDescriptor, shellSecurity.ThreadDescriptor);
         Assert.NotNull(new RawSecurityDescriptor(shellSecurity.ProcessDescriptor, 0).DiscretionaryAcl);
+
+        // Piano 077, criterio 1: con le opzioni predefinite anche la DACL predefinita del token, solo per la shell.
+        Assert.NotNull(shellSecurity.DefaultDacl);
+        Assert.Equal(expected.DefaultDacl, shellSecurity.DefaultDacl);
 
         Assert.Null(alerts.Peek());
         Assert.Empty(logger.Collector.GetSnapshot());
@@ -278,6 +282,116 @@ public sealed class UserProcessLauncherTests
     public void Options_RestrictProcessAccess_DefaultsToTrue()
     {
         Assert.True(new AgentShellOptions().RestrictProcessAccess);
+    }
+
+    // Req: Q114, NF-09, AG-04 - piano 077, par. 5.1, criterio 2: ripiego RestrictDefaultDacl = false, mai silenzioso.
+    [Fact]
+    [Trait("Req", "Q114")]
+    [Trait("Req", "NF-09")]
+    [Trait("Req", "AG-04")]
+    public async Task Wts_RestrictDefaultDaclFalse_DescriptorsWithoutDefaultDacl_WarningAndOneAlertPerRun()
+    {
+        var calls = new List<ProcessSecurity?>();
+        var alerts = NewAlerts();
+        var logger = new FakeLogger<WtsUserProcessLauncher>();
+        var launcher = Launcher(
+            (_, _, _, _, _, security, _) =>
+            {
+                calls.Add(security);
+                return new SessionProcessStart(79, new SafeProcessHandle(new IntPtr(79), ownsHandle: false));
+            },
+            configure: o => o.Shell.RestrictDefaultDacl = false,
+            alerts: alerts,
+            logger: logger);
+
+        await launcher.StartShellAsync(Session, @"C:\Program Files\Underdome\Shell\Underdome.Shell.exe", TestContext.Current.CancellationToken);
+        await launcher.StartShellAsync(Session, @"C:\Program Files\Underdome\Shell\Underdome.Shell.exe", TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, calls.Count);
+        var expected = ShellProcessSecurity.Create(Session.UserSid, restrictDefaultDacl: false);
+        Assert.All(calls, security =>
+        {
+            Assert.NotNull(security);
+            Assert.Equal(expected.ProcessDescriptor, security.ProcessDescriptor);
+            Assert.Equal(expected.ThreadDescriptor, security.ThreadDescriptor);
+            Assert.Null(security.DefaultDacl);
+        });
+        var warning = Assert.Single(logger.Collector.GetSnapshot());
+        Assert.Equal("ShellDefaultDaclUnrestricted", warning.Id.Name);
+        Assert.Equal(1764, warning.Id.Id);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        var alert = alerts.Peek();
+        Assert.NotNull(alert);
+        Assert.Equal(AgentAlertType.AgentError, alert.Type);
+        Assert.Equal("shell-default-dacl-unrestricted", alert.Code);
+        alerts.Remove(alert);
+        Assert.Null(alerts.Peek());
+    }
+
+    // Req: Q114 - piano 077, criterio 2: con RestrictProcessAccess = false comportamento del 069 invariato (nessuna DACL, solo shell-unrestricted).
+    [Fact]
+    [Trait("Req", "Q114")]
+    public async Task Wts_RestrictProcessAccessFalse_IgnoresRestrictDefaultDacl_OnlyShellUnrestricted()
+    {
+        var calls = new List<ProcessSecurity?>();
+        var alerts = NewAlerts();
+        var logger = new FakeLogger<WtsUserProcessLauncher>();
+        var launcher = Launcher(
+            (_, _, _, _, _, security, _) =>
+            {
+                calls.Add(security);
+                return new SessionProcessStart(80, new SafeProcessHandle(new IntPtr(80), ownsHandle: false));
+            },
+            configure: o =>
+            {
+                o.Shell.RestrictProcessAccess = false;
+                o.Shell.RestrictDefaultDacl = false;
+            },
+            alerts: alerts,
+            logger: logger);
+
+        await launcher.StartShellAsync(Session, @"C:\Program Files\Underdome\Shell\Underdome.Shell.exe", TestContext.Current.CancellationToken);
+        await launcher.StartShellAsync(Session, @"C:\Program Files\Underdome\Shell\Underdome.Shell.exe", TestContext.Current.CancellationToken);
+
+        Assert.All(calls, Assert.Null);
+        Assert.Equal("ShellProcessAccessUnrestricted", Assert.Single(logger.Collector.GetSnapshot()).Id.Name);
+        var alert = alerts.Peek();
+        Assert.NotNull(alert);
+        Assert.Equal("shell-unrestricted", alert.Code);
+        alerts.Remove(alert);
+        Assert.Null(alerts.Peek());
+    }
+
+    // Req: SC-01 - piano 077, criterio 3: errore di SetTokenInformation (simulato dall'avvio nativo finto) = shell non avviata.
+    [Fact]
+    [Trait("Req", "SC-01")]
+    public async Task Wts_DefaultDaclNotApplied_ShellStartFails_NoProcess()
+    {
+        var started = 0;
+        var launcher = Launcher((_, _, _, _, _, security, _) =>
+        {
+            if (security?.DefaultDacl is not null)
+            {
+                // Come NativeSessions.StartProcessAsSessionUser: SetTokenInformation fallito prima di CreateProcessAsUserW.
+                throw new Win32Exception(87);
+            }
+
+            started++;
+            return new SessionProcessStart(81, null);
+        });
+
+        var ex = await Assert.ThrowsAsync<UserProcessStartException>(() =>
+            launcher.StartShellAsync(Session, @"C:\Program Files\Underdome\Shell\Underdome.Shell.exe", TestContext.Current.CancellationToken));
+
+        Assert.Equal(87, ex.Win32Error);
+        Assert.Equal(0, started);
+    }
+
+    [Fact]
+    [Trait("Req", "NF-09")]
+    public void Options_RestrictDefaultDacl_DefaultsToTrue()
+    {
+        Assert.True(new AgentShellOptions().RestrictDefaultDacl);
     }
 
     [Fact]

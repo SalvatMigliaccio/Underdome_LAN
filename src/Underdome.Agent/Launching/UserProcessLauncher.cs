@@ -113,6 +113,9 @@ internal delegate SessionProcessStart SessionProcessStarter(
 /// un <c>Warning</c> e un avviso <c>shell-unrestricted</c> per avvio dell'agente (Q114). Piano 070, par. 5.2: prima di ogni avvio
 /// si cerca il profilo registrato del cliente (<see cref="IClientProfileLocator"/>), da cui si ricavano le variabili di identita'
 /// e cartelle; senza profilo valido, o con un profilo temporaneo, nessun avvio (<see cref="ProfileUnavailableException"/>).
+/// Piano 077, par. 5.1: con <c>RestrictProcessAccess</c> la shell riceve anche la DACL predefinita del token
+/// (<see cref="ProcessSecurity.DefaultDacl"/>), salvo <c>Agent:Shell:RestrictDefaultDacl = false</c> (<c>Warning</c> e avviso
+/// <c>shell-default-dacl-unrestricted</c> una volta per avvio); le voci del catalogo mai.
 /// </summary>
 // Req: SC-01, SC-03, SC-04, SC-07, SC-12, AG-07, NF-09
 internal sealed class WtsUserProcessLauncher : IUserProcessLauncher

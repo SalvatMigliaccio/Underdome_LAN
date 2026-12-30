@@ -101,6 +101,18 @@ export function closeStationApp(
   );
 }
 
+/** RetryCleanup con salto del controllo cartelle (piano 081, SC-06, D-22): il server ricontrolla la condizione. */
+export function retryCleanupSkippingRedirectionCheck(
+  stationId: string,
+  client: ApiClient = apiClient,
+): Promise<CommandIssuedResponse> {
+  return issueStationCommand(
+    stationId,
+    { type: 'RetryCleanup', payload: { skipRedirectionCheck: true } },
+    client,
+  );
+}
+
 export function wakeStation(
   stationId: string,
   client: ApiClient = apiClient,

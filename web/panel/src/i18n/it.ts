@@ -192,6 +192,16 @@ export const it = {
       enterMaintenance: 'Manutenzione',
       exitMaintenance: 'Esci manutenzione',
       retryCleanup: 'Riprova pulizia',
+      // Piano 081 (I-3, SC-06, D-22): salto del controllo cartelle con conferma esplicita.
+      retryCleanupSkip: 'Riprova senza controllo cartelle',
+      confirmRetryCleanupSkipTitle: 'Ripetere la pulizia senza controllare le cartelle?',
+      confirmRetryCleanupSkipBody: (num: string) =>
+        `Postazione ${num}: il cliente ha spostato cartelle o variabili fuori dal profilo. La pulizia eliminerà il profilo, ma i file scritti in quelle cartelle resteranno sul disco: controllali e cancellali a mano. L'operazione viene registrata.`,
+      confirmRetryCleanupSkipSubmit: 'Riprova senza controllo',
+      retryCleanupSkipSent: (num: string) =>
+        `Pulizia senza controllo cartelle inviata alla postazione ${num}`,
+      retryCleanupSkipNotApplicable:
+        "Il salto del controllo vale solo se l'ultima pulizia è fallita per cartelle spostate.",
       confirmEndTitle: 'TERMINA SESSIONE',
       confirmEndBody: (num: string) =>
         `Confermi la chiusura della sessione sulla postazione ${num}? Si aprirà il riepilogo del conto.`,
@@ -308,6 +318,11 @@ export const it = {
         'pipe-client-rejected': "Rifiutato un programma che cercava di parlare con l'agente",
         'profile-unavailable': 'Profilo del cliente non valido: shell e giochi non avviabili',
         'unsafe-cache-directory': 'Cartella delle immagini non sicura: copertine disattivate',
+        // Piano 081 (revisione M6, I-2 e I-1).
+        'client-account-rejected':
+          'Utente cliente non valido (amministratore o fuori dal gruppo dei clienti): pulizia non eseguita',
+        'shell-default-dacl-unrestricted':
+          'Protezione dei thread della shell disattivata in configurazione',
       } as Readonly<Record<string, string>>,
       unknownReason: (typeText: string, code: string) => `${typeText} (codice: ${code})`,
     },

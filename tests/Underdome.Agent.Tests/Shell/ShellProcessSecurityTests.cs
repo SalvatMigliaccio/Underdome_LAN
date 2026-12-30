@@ -13,7 +13,7 @@ public sealed class ShellProcessSecurityTests
     [Trait("Req", "SC-01")]
     public void ProcessDescriptor_SddlIsExactlyTheTable()
     {
-        var security = ShellProcessSecurity.Create(ClientSid);
+        var security = ShellProcessSecurity.Create(ClientSid, restrictDefaultDacl: true);
         var descriptor = new RawSecurityDescriptor(security.ProcessDescriptor, 0);
 
         Assert.Equal($"D:P(A;;0x1fffff;;;SY)(A;;0x101000;;;{ClientSid})(A;;0x101000;;;OW)", descriptor.GetSddlForm(AccessControlSections.All));
@@ -23,7 +23,7 @@ public sealed class ShellProcessSecurityTests
     [Trait("Req", "SC-01")]
     public void ThreadDescriptor_SddlIsExactlyTheTable()
     {
-        var security = ShellProcessSecurity.Create(ClientSid);
+        var security = ShellProcessSecurity.Create(ClientSid, restrictDefaultDacl: true);
         var descriptor = new RawSecurityDescriptor(security.ThreadDescriptor, 0);
 
         Assert.Equal($"D:P(A;;0x1fffff;;;SY)(A;;0x100800;;;{ClientSid})(A;;0x100800;;;OW)", descriptor.GetSddlForm(AccessControlSections.All));
@@ -35,7 +35,7 @@ public sealed class ShellProcessSecurityTests
     [InlineData(false, 0x0010_0800)]
     public void Descriptors_ProtectedDacl_ThreeAllowAces_NoOwnerNoGroup_BinaryRoundTrip(bool process, int clientMask)
     {
-        var security = ShellProcessSecurity.Create(ClientSid);
+        var security = ShellProcessSecurity.Create(ClientSid, restrictDefaultDacl: true);
         var binary = process ? security.ProcessDescriptor : security.ThreadDescriptor;
 
         var descriptor = new RawSecurityDescriptor(binary, 0);
@@ -80,11 +80,48 @@ public sealed class ShellProcessSecurityTests
         Assert.Equal(0, ShellProcessSecurity.ClientProcessRights & right);
     }
 
+    // Req: SC-01, AG-11 - piano 077, par. 5.1, criterio 1: DACL predefinita del token della shell.
+    [Fact]
+    [Trait("Req", "SC-01")]
+    [Trait("Req", "AG-11")]
+    public void DefaultDacl_IsExactlyTheTable_BinaryRoundTrip()
+    {
+        var security = ShellProcessSecurity.Create(ClientSid, restrictDefaultDacl: true);
+        var binary = Assert.IsType<byte[]>(security.DefaultDacl);
+
+        var acl = new RawAcl(binary, 0);
+        var copy = new byte[acl.BinaryLength];
+        acl.GetBinaryForm(copy, 0);
+        Assert.Equal(binary, copy);
+
+        var descriptor = new RawSecurityDescriptor(ControlFlags.DiscretionaryAclPresent, null, null, null, acl);
+        Assert.Equal($"D:(A;;GA;;;SY)(A;;0x100000;;;{ClientSid})(A;;0x100000;;;OW)", descriptor.GetSddlForm(AccessControlSections.Access));
+
+        var aces = acl.Cast<CommonAce>().ToList();
+        Assert.Equal(3, aces.Count);
+        Assert.All(aces, ace => Assert.Equal(AceFlags.None, ace.AceFlags));
+        Assert.Equal(0x1000_0000, aces[0].AccessMask);
+        Assert.Equal(0x0010_0000, aces[1].AccessMask);
+        Assert.Equal(0x0010_0000, aces[2].AccessMask);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-01")]
+    public void DefaultDacl_ProcessAndThreadDescriptorsUnchanged_AndAbsentWhenNotRequested()
+    {
+        var restricted = ShellProcessSecurity.Create(ClientSid, restrictDefaultDacl: true);
+        var plain = ShellProcessSecurity.Create(ClientSid, restrictDefaultDacl: false);
+
+        Assert.Null(plain.DefaultDacl);
+        Assert.Equal(plain.ProcessDescriptor, restricted.ProcessDescriptor);
+        Assert.Equal(plain.ThreadDescriptor, restricted.ThreadDescriptor);
+    }
+
     [Fact]
     [Trait("Req", "SC-01")]
     public void Create_InvalidSid_Throws()
     {
-        Assert.ThrowsAny<ArgumentException>(() => ShellProcessSecurity.Create("non-un-sid"));
-        Assert.ThrowsAny<ArgumentException>(() => ShellProcessSecurity.Create(" "));
+        Assert.ThrowsAny<ArgumentException>(() => ShellProcessSecurity.Create("non-un-sid", restrictDefaultDacl: true));
+        Assert.ThrowsAny<ArgumentException>(() => ShellProcessSecurity.Create(" ", restrictDefaultDacl: true));
     }
 }

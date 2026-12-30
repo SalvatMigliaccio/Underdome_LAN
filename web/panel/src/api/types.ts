@@ -278,7 +278,18 @@ export interface CloseAppCommandPayload {
   catalogItemId: string;
 }
 
-export type SingleCommandPayload = ShowMessageCommandPayload | CloseAppCommandPayload;
+/**
+ * Payload di RetryCleanup per saltare il controllo dei reindirizzamenti (piano 076 par. 5.2, piano 081).
+ * Il server accetta `{ skipRedirectionCheck: boolean }` senza discriminatore; il pannello invia solo `true`.
+ */
+export interface RetryCleanupCommandPayload {
+  skipRedirectionCheck: true;
+}
+
+export type SingleCommandPayload =
+  | ShowMessageCommandPayload
+  | CloseAppCommandPayload
+  | RetryCleanupCommandPayload;
 
 export interface SingleCommandRequest {
   type: SingleCommandType;

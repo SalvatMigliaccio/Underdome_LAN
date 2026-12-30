@@ -53,6 +53,20 @@ internal sealed class FakeWtsSessions : IWtsSessions
     }
 }
 
+/// <summary>Gruppi del cliente finti (piano 077): esito scelto dal test, chiamate registrate (SID e sessione).</summary>
+internal sealed class FakeClientGroupMembership : IClientGroupMembership
+{
+    public Func<SecurityIdentifier, int?, ClientGroupCheck> Result { get; set; } = (_, _) => ClientGroupCheck.Allowed;
+
+    public List<(SecurityIdentifier Sid, int? SessionId)> Calls { get; } = [];
+
+    public ClientGroupCheck Check(SecurityIdentifier clientSid, int? sessionId)
+    {
+        Calls.Add((clientSid, sessionId));
+        return Result(clientSid, sessionId);
+    }
+}
+
 /// <summary><c>DeleteProfileW</c> finto: codici scelti dal test per tentativo, azione eseguita al successo (es. cancella la cartella).</summary>
 internal sealed class FakeProfileApi : IProfileApi
 {
@@ -158,7 +172,7 @@ internal sealed class CleanupStepKit : IDisposable
             configure?.Invoke(o);
         });
         Folders = new SystemFolders(Temp.Combine("ProgramData"), Temp.Combine("Windows"), Temp.Combine("Program Files"), Temp.Combine("Program Files (x86)"), Temp.Combine("Users"));
-        Guard = new ClientSidGuard(Accounts, new FakeMachineDomain(MachineDomain), GuardLogger);
+        Guard = NewGuard(Accounts);
     }
 
     public TempDirectory Temp { get; }
@@ -189,7 +203,13 @@ internal sealed class CleanupStepKit : IDisposable
 
     public FakeLogCollector Logs { get; } = new();
 
-    public void UseAccounts(SecurityIdentifier? sid) => Guard = new ClientSidGuard(new FakeAccounts(sid), new FakeMachineDomain(MachineDomain), GuardLogger);
+    /// <summary>Piano 077: gruppi del cliente finti (predefinito: ammesso).</summary>
+    public FakeClientGroupMembership Groups { get; } = new();
+
+    public void UseAccounts(SecurityIdentifier? sid) => Guard = NewGuard(new FakeAccounts(sid));
+
+    private ClientSidGuard NewGuard(IClientAccountResolver accounts) =>
+        new(accounts, new FakeMachineDomain(MachineDomain), Groups, Wts, Options, GuardLogger);
 
     public InspectProfileRedirectionsStep Inspect() => new(
         Guard, Hive, Locator, new TrustedEnvironment(new Dictionary<string, string?> { ["SystemRoot"] = Folders.Windows }), Folders, Options,

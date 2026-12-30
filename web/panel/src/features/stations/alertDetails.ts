@@ -114,3 +114,23 @@ export function getLatestCleanupFailedReason(
   }
   return latest === null ? null : getAlertReason(latest);
 }
+
+/**
+ * Codice del più recente avviso CleanupFailed della postazione, riconosciuto o no (piano 081 par. 5.1,
+ * stessa regola del server nel piano 076 par. 5.3), o `null` se non c'è o il codice non è valido.
+ */
+export function getLatestCleanupFailedCode(
+  alerts: readonly AlertView[],
+  stationId: string,
+): string | null {
+  let latest: AlertView | null = null;
+  for (const alert of alerts) {
+    if (alert.type !== AlertType.CleanupFailed || alert.stationId !== stationId) {
+      continue;
+    }
+    if (latest === null || createdAtMs(alert) > createdAtMs(latest)) {
+      latest = alert;
+    }
+  }
+  return latest === null ? null : getAlertCode(latest);
+}
