@@ -33,6 +33,12 @@ Describe 'AG-13: voci di criteri e registro del par. 5.4 nel psd1 (criterio 8)' 
         @{ Scope = 'DefaultUser'; Path = 'Software\Microsoft\Windows\CurrentVersion\Run'; Name = 'OneDriveSetup'; Value = $null }
         @{ Scope = 'Machine'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Name = 'EnableFirstLogonAnimation'; Value = 0 }
         @{ Scope = 'Machine'; Path = 'SOFTWARE\Policies\Microsoft\Windows\OOBE'; Name = 'DisablePrivacyExperience'; Value = 1 }
+        # Piano 080, M-3
+        @{ Scope = 'Machine'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Name = 'ShutdownWithoutLogon'; Value = 0 }
+        @{ Scope = 'Machine'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Name = 'DontDisplayLastUserName'; Value = 1 }
+        @{ Scope = 'Machine'; Path = 'SOFTWARE\Policies\Microsoft\Windows\System'; Name = 'EnumerateLocalUsers'; Value = 0 }
+        @{ Scope = 'Machine'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'; Name = 'NoDriveTypeAutoRun'; Value = 255 }
+        @{ Scope = 'Machine'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'; Name = 'NoAutorun'; Value = 1 }
     ) {
         $found = @($script:settings.RegistryEntries | Where-Object { $_.Scope -eq $Scope -and $_.Path -eq $Path -and $_.Name -eq $Name })
         $found.Count | Should -Be 1
@@ -247,5 +253,112 @@ Describe 'D-15: funzioni di sola lettura del modulo' -Tag 'D-15' {
         Mock -ModuleName UnderdomeLockdown reg.exe { throw 'Test: reg.exe reale vietato.' }
         { Invoke-UdlRegExe -Arguments @('add', 'HKLM\X') } | Should -Throw -ExpectedMessage '*solo load e unload*'
         Should -Invoke -ModuleName UnderdomeLockdown reg.exe -Times 0 -Exactly
+    }
+}
+
+Describe 'AG-13 / SC-02 / SC-04: voci del piano 080 nel psd1 (criterio 1)' -Tag 'AG-13', 'SC-02', 'SC-04' {
+    It '<Name>: Machine, DWord <Value>, Req <Req>' -ForEach @(
+        @{ Name = 'ShutdownWithoutLogon'; Value = 0; Req = 'AG-13' }
+        @{ Name = 'DontDisplayLastUserName'; Value = 1; Req = 'SC-02' }
+        @{ Name = 'EnumerateLocalUsers'; Value = 0; Req = 'SC-02' }
+        @{ Name = 'NoDriveTypeAutoRun'; Value = 255; Req = 'SC-04' }
+        @{ Name = 'NoAutorun'; Value = 1; Req = 'SC-04' }
+    ) {
+        $entry = @($script:settings.RegistryEntries | Where-Object { $_.Name -eq $Name })
+        $entry.Count | Should -Be 1
+        $entry[0].Scope | Should -Be 'Machine'
+        $entry[0].Type | Should -Be 'DWord'
+        $entry[0].Value | Should -Be $Value
+        @($entry[0].Req) | Should -Be @($Req)
+    }
+}
+
+Describe 'SC-02: soglia di blocco degli account, dati e funzioni pure (piano 080, criterio 2)' -Tag 'SC-02' {
+    It 'psd1: 10 tentativi, 10 minuti, 10 minuti, Req SC-02, valori convalidati' {
+        $script:settings.AccountLockout.LockoutBadCount | Should -Be 10
+        $script:settings.AccountLockout.LockoutDuration | Should -Be 10
+        $script:settings.AccountLockout.ResetLockoutCount | Should -Be 10
+        @($script:settings.AccountLockoutReq) | Should -Be @('SC-02')
+        $values = Get-UdlAccountLockoutSetting -Settings $script:settings
+        @($values.Keys) | Should -Be @('LockoutBadCount', 'ResetLockoutCount', 'LockoutDuration')
+    }
+
+    It '<Case> → errore' -ForEach @(
+        @{ Case = 'ResetLockoutCount > LockoutDuration'; Value = @{ LockoutBadCount = 10; LockoutDuration = 10; ResetLockoutCount = 11 }; Message = '*maggiore di LockoutDuration*' }
+        @{ Case = 'chiave mancante'; Value = @{ LockoutBadCount = 10; LockoutDuration = 10 }; Message = '*ResetLockoutCount mancante*' }
+        @{ Case = 'valore non intero'; Value = @{ LockoutBadCount = '10'; LockoutDuration = 10; ResetLockoutCount = 10 }; Message = '*LockoutBadCount mancante o non intero*' }
+        @{ Case = 'soglia fuori intervallo'; Value = @{ LockoutBadCount = 1000; LockoutDuration = 10; ResetLockoutCount = 10 }; Message = '*fuori dall''intervallo*' }
+        @{ Case = 'azzeramento 0'; Value = @{ LockoutBadCount = 10; LockoutDuration = 10; ResetLockoutCount = 0 }; Message = '*fuori dall''intervallo*' }
+    ) {
+        $settings = $script:settings.Clone()
+        $settings['AccountLockout'] = $Value
+        { Get-UdlAccountLockoutSetting -Settings $settings } | Should -Throw -ExpectedMessage $Message
+    }
+
+    It 'LockoutDuration = 0 (fino allo sblocco) ammette qualunque azzeramento' {
+        $settings = $script:settings.Clone()
+        $settings['AccountLockout'] = @{ LockoutBadCount = 10; LockoutDuration = 0; ResetLockoutCount = 30 }
+        { Get-UdlAccountLockoutSetting -Settings $settings } | Should -Not -Throw
+    }
+
+    It 'ConvertFrom-UdlSeceditInf: solo la sezione [System Access], chiavi assenti = $null' {
+        $lines = @('[Unicode]', 'Unicode=yes', '[System Access]', 'MinimumPasswordAge = 0', 'LockoutBadCount = 0', '[Event Audit]', 'ResetLockoutCount = 99', '[Version]', 'signature="$CHICAGO$"')
+        $values = ConvertFrom-UdlSeceditInf -Lines $lines -Section 'System Access'
+        $values['LockoutBadCount'] | Should -Be 0
+        $values['ResetLockoutCount'] | Should -BeNullOrEmpty
+        $values['LockoutDuration'] | Should -BeNullOrEmpty
+        @($values.Keys) | Should -Be @('LockoutBadCount', 'ResetLockoutCount', 'LockoutDuration')
+    }
+
+    It 'ConvertTo-UdlSeceditInf: [Unicode], [System Access] con le sole chiavi non nulle, [Version]' {
+        $inf = ConvertTo-UdlSeceditInf -Values ([ordered]@{ LockoutBadCount = 0; ResetLockoutCount = $null; LockoutDuration = $null }) -Section 'System Access'
+        $inf | Should -Match '^\[Unicode\]\r\nUnicode=yes\r\n\[System Access\]\r\nLockoutBadCount = 0\r\n\[Version\]\r\nsignature="\$CHICAGO\$"\r\nRevision=1$'
+    }
+
+    It 'Test-UdlAccountLockoutMatch: uguali, diversi, chiave assente, soglia attesa 0 confronta solo la soglia' {
+        $desired = [ordered]@{ LockoutBadCount = 10; ResetLockoutCount = 10; LockoutDuration = 10 }
+        Test-UdlAccountLockoutMatch -Current ([ordered]@{ LockoutBadCount = 10; ResetLockoutCount = 10; LockoutDuration = 10 }) -Desired $desired | Should -BeTrue
+        Test-UdlAccountLockoutMatch -Current ([ordered]@{ LockoutBadCount = 10; ResetLockoutCount = 30; LockoutDuration = 10 }) -Desired $desired | Should -BeFalse
+        Test-UdlAccountLockoutMatch -Current ([ordered]@{ LockoutBadCount = 10; ResetLockoutCount = $null; LockoutDuration = 10 }) -Desired $desired | Should -BeFalse
+        Test-UdlAccountLockoutMatch -Current ([ordered]@{ LockoutBadCount = 0; ResetLockoutCount = $null; LockoutDuration = $null }) -Desired ([ordered]@{ LockoutBadCount = 0; ResetLockoutCount = 30; LockoutDuration = 30 }) | Should -BeTrue
+    }
+
+    It 'Invoke-UdlSeceditExe rifiuta <Case> senza eseguire secedit' -ForEach @(
+        @{ Case = 'un''area diversa'; Arguments = @('/export', '/cfg', 'C:\x\export.inf', '/areas', 'USER_RIGHTS') }
+        @{ Case = 'tutte le aree'; Arguments = @('/export', '/cfg', 'C:\x\export.inf') }
+        @{ Case = '/import'; Arguments = @('/import', '/db', 'C:\x\a.sdb', '/cfg', 'C:\x\a.inf', '/areas', 'SECURITYPOLICY', '/quiet') }
+        @{ Case = 'un percorso relativo'; Arguments = @('/export', '/cfg', 'export.inf', '/areas', 'SECURITYPOLICY') }
+        @{ Case = '/configure senza /quiet'; Arguments = @('/configure', '/db', 'C:\x\a.sdb', '/cfg', 'C:\x\a.inf', '/areas', 'SECURITYPOLICY') }
+        @{ Case = '/configure con /overwrite'; Arguments = @('/configure', '/db', 'C:\x\a.sdb', '/cfg', 'C:\x\a.inf', '/areas', 'SECURITYPOLICY', '/overwrite') }
+    ) {
+        Mock -ModuleName UnderdomeLockdown secedit.exe { throw 'Test: secedit.exe reale vietato.' }
+        { Invoke-UdlSeceditExe -Arguments $Arguments } | Should -Throw -ExpectedMessage '*comando non ammesso*'
+        Should -Invoke -ModuleName UnderdomeLockdown secedit.exe -Times 0 -Exactly
+    }
+
+    It 'Invoke-UdlSeceditExe: forme ammesse passate a secedit (simulato); codice di uscita diverso da 0 → errore' {
+        Mock -ModuleName UnderdomeLockdown secedit.exe { $global:LASTEXITCODE = 0 }
+        Invoke-UdlSeceditExe -Arguments @('/export', '/cfg', 'C:\x\export.inf', '/areas', 'SECURITYPOLICY')
+        Invoke-UdlSeceditExe -Arguments @('/configure', '/db', 'C:\x\a.sdb', '/cfg', 'C:\x\a.inf', '/areas', 'SECURITYPOLICY', '/quiet')
+        Should -Invoke -ModuleName UnderdomeLockdown secedit.exe -Times 2 -Exactly
+
+        Mock -ModuleName UnderdomeLockdown secedit.exe { $global:LASTEXITCODE = 3; 'errore simulato' }
+        { Invoke-UdlSeceditExe -Arguments @('/export', '/cfg', 'C:\x\export.inf', '/areas', 'SECURITYPOLICY') } | Should -Throw -ExpectedMessage '*fallito con codice 3*'
+        $global:LASTEXITCODE = 0
+    }
+
+    It 'Remove-UdlSeceditWorkFolder cancella solo una cartella secedit-* della cartella del backup' {
+        $programData = Join-Path $TestDrive 'pd-secedit'
+        Mock -ModuleName UnderdomeLockdown Get-UdlProgramDataFolder { $programData }
+        $lockdown = Join-Path $programData 'Underdome\Lockdown'
+        $other = Join-Path $lockdown 'altro'
+        $null = New-Item -ItemType Directory -Path $other -Force
+        { Remove-UdlSeceditWorkFolder -Settings $script:settings -Path $other } | Should -Throw -ExpectedMessage '*inattesa*'
+        $other | Should -Exist
+        $work = Join-Path $lockdown 'secedit-0123'
+        $null = New-Item -ItemType Directory -Path $work -Force
+        Set-Content -LiteralPath (Join-Path $work 'configure.sdb') -Value 'x' -Encoding utf8NoBOM
+        Remove-UdlSeceditWorkFolder -Settings $script:settings -Path $work
+        $work | Should -Not -Exist
     }
 }

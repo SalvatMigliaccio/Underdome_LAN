@@ -8,8 +8,8 @@ BeforeAll {
 
     $script:settings = Get-TestAppLockerSetting
     $script:installRoot = 'C:\Program Files\Underdome'
-    $script:auditXml = New-UnderdomeAppLockerPolicyXml -Settings $script:settings -ClientGroupSid $script:ClientGroupSid -Mode Audit -InstallRoot $script:installRoot
-    $script:enforceXml = New-UnderdomeAppLockerPolicyXml -Settings $script:settings -ClientGroupSid $script:ClientGroupSid -Mode Enforce -InstallRoot $script:installRoot
+    $script:auditXml = New-UnderdomeAppLockerPolicyXml -Settings $script:settings -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Mode Audit -InstallRoot $script:installRoot
+    $script:enforceXml = New-UnderdomeAppLockerPolicyXml -Settings $script:settings -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Mode Enforce -InstallRoot $script:installRoot
     # Il token del cliente contiene anche Everyone, Users, Authenticated Users e Interactive: si valutano tutti insieme.
     $script:clientSids = @($script:ClientGroupSid) + @($script:settings.ForbiddenRuleSids)
 
@@ -31,7 +31,7 @@ Describe 'SC-03 / SC-02: struttura del criterio generato (criterio 2)' -Tag 'SC-
         foreach ($collection in $collections) {
             $collection.EnforcementMode | Should -Be $Expected -Because $collection.Type
         }
-        Get-UdlAppLockerPolicyProblem -Xml $xml -Mode $Mode -ClientGroupSid $script:ClientGroupSid -Settings $script:settings | Should -BeNullOrEmpty
+        Get-UdlAppLockerPolicyProblem -Xml $xml -Mode $Mode -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Settings $script:settings | Should -BeNullOrEmpty
     }
 
     It 'regola * per Administrators (S-1-5-32-544) in ogni raccolta' {
@@ -44,12 +44,12 @@ Describe 'SC-03 / SC-02: struttura del criterio generato (criterio 2)' -Tag 'SC-
             Should -Not -BeNullOrEmpty
     }
 
-    It 'nessuna regola per Everyone, Users, Authenticated Users, Interactive; solo Administrators e il gruppo dei clienti' {
+    It 'nessuna regola per Everyone, Users, Authenticated Users, Interactive; solo Administrators, manutentori e clienti' {
         $sids = @(([xml]$script:enforceXml).SelectNodes('/AppLockerPolicy/RuleCollection/*') | ForEach-Object { $_.GetAttribute('UserOrGroupSid') } | Sort-Object -Unique)
         foreach ($forbidden in 'S-1-1-0', 'S-1-5-32-545', 'S-1-5-11', 'S-1-5-4') {
             $sids | Should -Not -Contain $forbidden
         }
-        $sids | Should -Be @('S-1-5-21-1000-2000-3000-1010', 'S-1-5-32-544')
+        $sids | Should -Be @('S-1-5-21-1000-2000-3000-1010', 'S-1-5-21-1000-2000-3000-1020', 'S-1-5-32-544')
     }
 
     It 'nessuna regola del cliente con *, %OSDRIVE%\*, profilo, %TEMP% o ProgramData; nessuna per Script e Msi; nessun editore * in Appx' {
@@ -93,15 +93,15 @@ Describe 'SC-03 / SC-02: struttura del criterio generato (criterio 2)' -Tag 'SC-
             ([xml]$script:enforceXml).SelectSingleNode("/AppLockerPolicy/RuleCollection[@Type='$type']/FilePublisherRule[@UserOrGroupSid='$($script:ClientGroupSid)']/Conditions/FilePublisherCondition[starts-with(@PublisherName, 'O=DISCORD INC.')]") |
                 Should -Not -BeNullOrEmpty -Because $type
         }
-        $again = New-UnderdomeAppLockerPolicyXml -Settings $script:settings -ClientGroupSid $script:ClientGroupSid -Mode Enforce -InstallRoot $script:installRoot
+        $again = New-UnderdomeAppLockerPolicyXml -Settings $script:settings -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Mode Enforce -InstallRoot $script:installRoot
         $again | Should -BeExactly $script:enforceXml
         $ids = @(([xml]$script:enforceXml).SelectNodes('/AppLockerPolicy/RuleCollection/*') | ForEach-Object { $_.GetAttribute('Id') })
         ($ids | Sort-Object -Unique).Count | Should -Be $ids.Count
     }
 
     It 'il psd1 vero (senza modifiche) produce un criterio conforme' {
-        $xml = New-UnderdomeAppLockerPolicyXml -Settings $script:AppLockerSettings -ClientGroupSid $script:ClientGroupSid -Mode Audit -InstallRoot $script:installRoot
-        Get-UdlAppLockerPolicyProblem -Xml $xml -Mode Audit -ClientGroupSid $script:ClientGroupSid -Settings $script:AppLockerSettings | Should -BeNullOrEmpty
+        $xml = New-UnderdomeAppLockerPolicyXml -Settings $script:AppLockerSettings -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Mode Audit -InstallRoot $script:installRoot
+        Get-UdlAppLockerPolicyProblem -Xml $xml -Mode Audit -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Settings $script:AppLockerSettings | Should -BeNullOrEmpty
     }
 
     It 'SID del gruppo dei clienti riservato o non valido → errore (<Sid>)' -ForEach @(
@@ -110,7 +110,7 @@ Describe 'SC-03 / SC-02: struttura del criterio generato (criterio 2)' -Tag 'SC-
         @{ Sid = 'S-1-5-32-544' }
         @{ Sid = 'Cliente' }
     ) {
-        { New-UnderdomeAppLockerPolicyXml -Settings $script:settings -ClientGroupSid $Sid -Mode Audit -InstallRoot $script:installRoot } |
+        { New-UnderdomeAppLockerPolicyXml -Settings $script:settings -ClientGroupSid $Sid -MaintainerGroupSid $script:MaintainerGroupSid -Mode Audit -InstallRoot $script:installRoot } |
             Should -Throw -ExpectedMessage '*SID del gruppo dei clienti*'
     }
 
@@ -124,7 +124,7 @@ Describe 'SC-03 / SC-02: struttura del criterio generato (criterio 2)' -Tag 'SC-
     ) {
         $document = [xml]$script:enforceXml
         & $Edit $document
-        $problems = @(Get-UdlAppLockerPolicyProblem -Xml $document.OuterXml -Mode Enforce -ClientGroupSid $script:ClientGroupSid -Settings $script:settings)
+        $problems = @(Get-UdlAppLockerPolicyProblem -Xml $document.OuterXml -Mode Enforce -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Settings $script:settings)
         $problems.Count | Should -BeGreaterThan 0
         ($problems -join "`n") | Should -BeLike $Expected
     }
@@ -210,6 +210,9 @@ Describe 'SC-04 / SC-05 / SC-12: valutazione con Test-AppLockerPolicy (criterio 
         @{ Path = 'C:\Windows\regedit.exe'; Expected = 'Denied*' }
         @{ Path = 'C:\Windows\System32\conhost.exe'; Expected = 'Allowed' }
         @{ Path = 'C:\Windows\System32\kernel32.dll'; Expected = 'Allowed' }
+        # Piano 079 (I-4): strumenti nuovi vietati per editore e per percorso.
+        @{ Path = 'C:\Windows\System32\curl.exe'; Expected = 'Denied*' }
+        @{ Path = 'C:\Windows\System32\esentutl.exe'; Expected = 'Denied*' }
     ) {
         $file = Join-Path $TestDrive 'policy-enforce.xml'
         Set-Content -LiteralPath $file -Value $script:enforceXml -Encoding utf8NoBOM
@@ -255,7 +258,7 @@ Describe 'SC-03: dati di UnderdomeAppLocker.psd1 e controlli sui percorsi' -Tag 
     It 'libreria nel profilo nel psd1 → errore prima di generare il criterio' {
         $bad = Get-TestAppLockerSetting
         $bad.LibraryFolders = @('C:\Users\Cliente\Giochi\*')
-        { New-UnderdomeAppLockerPolicyXml -Settings $bad -ClientGroupSid $script:ClientGroupSid -Mode Audit -InstallRoot $script:installRoot } |
+        { New-UnderdomeAppLockerPolicyXml -Settings $bad -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Mode Audit -InstallRoot $script:installRoot } |
             Should -Throw -ExpectedMessage '*Percorso non ammesso*Libreria*'
     }
 
@@ -266,15 +269,15 @@ Describe 'SC-03: dati di UnderdomeAppLocker.psd1 e controlli sui percorsi' -Tag 
     ) {
         $bad = Get-TestAppLockerSetting
         & $Setup $bad
-        { New-UnderdomeAppLockerPolicyXml -Settings $bad -ClientGroupSid $script:ClientGroupSid -Mode Audit -InstallRoot $script:installRoot } | Should -Throw -ExpectedMessage $Expected
+        { New-UnderdomeAppLockerPolicyXml -Settings $bad -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Mode Audit -InstallRoot $script:installRoot } | Should -Throw -ExpectedMessage $Expected
     }
 
     It 'pacchetto consentito con editore preciso → regola Appx del cliente' {
         $good = Get-TestAppLockerSetting
         $good.AllowedPackages = @(@{ Name = 'Esempio'; PublisherName = 'CN=Esempio, O=Esempio, C=IT'; ProductName = 'Esempio.App'; BinaryName = '*'; Req = @('SC-03') })
-        $xml = New-UnderdomeAppLockerPolicyXml -Settings $good -ClientGroupSid $script:ClientGroupSid -Mode Audit -InstallRoot $script:installRoot
+        $xml = New-UnderdomeAppLockerPolicyXml -Settings $good -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Mode Audit -InstallRoot $script:installRoot
         ([xml]$xml).SelectSingleNode("/AppLockerPolicy/RuleCollection[@Type='Appx']/FilePublisherRule[@UserOrGroupSid='$($script:ClientGroupSid)']/Conditions/FilePublisherCondition[@ProductName='Esempio.App']") | Should -Not -BeNullOrEmpty
-        Get-UdlAppLockerPolicyProblem -Xml $xml -Mode Audit -ClientGroupSid $script:ClientGroupSid -Settings $good | Should -BeNullOrEmpty
+        Get-UdlAppLockerPolicyProblem -Xml $xml -Mode Audit -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Settings $good | Should -BeNullOrEmpty
     }
 
     It 'ogni voce con Req nel formato XX-NN e raccolte valide; strumenti del piano presenti; editori mai *' {
@@ -298,7 +301,7 @@ Describe 'SC-03: dati di UnderdomeAppLocker.psd1 e controlli sui percorsi' -Tag 
 
     It 'ogni testo usato dagli script e dal modulo esiste nel psd1 (NF-10)' {
         $keys = [System.Collections.Generic.List[string]]::new()
-        foreach ($file in @($script:LockdownModulePath, $script:SetAppLockerScript, $script:RemoveAppLockerScript, $script:ReportAppLockerScript)) {
+        foreach ($file in @($script:LockdownModulePath, $script:SetAppLockerScript, $script:RemoveAppLockerScript, $script:ReportAppLockerScript, $script:DenyListScript)) {
             $text = Get-Content -LiteralPath $file -Raw
             foreach ($match in [regex]::Matches($text, "Get-UdlAppLockerMessage -Key '([A-Za-z]+)'")) { $keys.Add($match.Groups[1].Value) }
         }
@@ -307,6 +310,162 @@ Describe 'SC-03: dati di UnderdomeAppLocker.psd1 e controlli sui percorsi' -Tag 
         foreach ($key in ($keys | Sort-Object -Unique)) {
             $script:AppLockerSettings.Messages.ContainsKey($key) | Should -BeTrue -Because "testo '$key'"
         }
+    }
+}
+
+Describe 'SC-03 / SC-04: divieti per editore degli strumenti Microsoft (piano 079, criterio 1)' -Tag 'SC-03', 'SC-04' {
+    BeforeAll {
+        # Nomi minimi di §5.1 del piano 079 (nome del file; nel psd1 il nome binario in maiuscolo).
+        $script:expectedExe = @(
+            'cmd', 'powershell', 'powershell_ise', 'pwsh', 'wscript', 'cscript', 'mshta', 'regedit', 'regedt32', 'reg', 'regsvr32', 'rundll32'
+            'msbuild', 'installutil', 'csc', 'certutil', 'bitsadmin', 'taskmgr', 'explorer', 'control', 'mmc', 'msiexec', 'schtasks', 'wmic'
+            'forfiles', 'setx', 'runas', 'cmstp', 'odbcconf', 'hh', 'pcalua', 'presentationhost', 'wsl', 'bash', 'openwith', 'notepad', 'write'
+            'msedge', 'iexplore'
+            'Microsoft.Workflow.Compiler', 'RegAsm', 'RegSvcs', 'vbc', 'jsc', 'ilasm', 'AddInProcess', 'AddInProcess32', 'AddInUtil'
+            'aspnet_compiler', 'dfsvc', 'mavinject', 'curl', 'tar', 'certreq', 'ftp', 'finger', 'SyncAppvPublishingServer', 'ScriptRunner'
+            'msdt', 'cmdl32', 'esentutl', 'expand', 'extrac32', 'xwizard', 'regini', 'resmon', 'perfmon', 'msconfig', 'winrs'
+            'InfDefaultInstall', 'dotnet', 'csi', 'rcsi', 'fsi', 'fsiAnyCpu', 'cdb', 'windbg', 'kd', 'ntkd', 'ntsd', 'dbghost', 'dbgsvc'
+            'wslconfig', 'wslhost', 'lxrun', 'runscripthelper', 'texttransform', 'visualuiaverifynative', 'wfc', 'bginfo', 'kill'
+            'dnx', 'powershellcustomhost', 'msxsl', 'ieexec', 'ttdinject', 'tttracer'
+        ) | ForEach-Object { "$_.exe" }
+        $script:expectedDll = @('System.Management.Automation.dll', 'Microsoft.Build.dll', 'Microsoft.Build.Framework.dll', 'MSBuild.dll', 'lxssmanager.dll')
+        $script:document = [xml]$script:enforceXml
+    }
+
+    It 'il psd1 contiene ogni nome del piano nella raccolta giusta, con editore Microsoft preciso' {
+        $script:AppLockerSettings.MicrosoftPublisherName | Should -Be 'O=MICROSOFT CORPORATION, L=REDMOND, S=WASHINGTON, C=US'
+        foreach ($pair in @(@{ Names = $script:expectedExe; Collection = 'Exe' }, @{ Names = $script:expectedDll; Collection = 'Dll' })) {
+            foreach ($name in $pair.Names) {
+                $entry = @($script:AppLockerSettings.DeniedMicrosoftBinaries | Where-Object { $_.BinaryName -eq $name.ToUpperInvariant() })
+                $entry.Count | Should -Be 1 -Because $name
+                @($entry[0].Collections) | Should -Be @($pair.Collection) -Because $name
+                $entry[0].Source | Should -BeIn @('Windows', 'LOLBAS', 'MS-block') -Because $name
+            }
+        }
+    }
+
+    It 'per ogni voce una FilePublisherRule Deny del gruppo dei clienti con editore Microsoft, prodotto *, nome binario e versioni *' {
+        foreach ($entry in $script:settings.DeniedMicrosoftBinaries) {
+            foreach ($type in $entry.Collections) {
+                $rules = @($script:document.SelectNodes("/AppLockerPolicy/RuleCollection[@Type='$type']/FilePublisherRule[@Action='Deny'][Conditions/FilePublisherCondition[@BinaryName='$($entry.BinaryName)']]"))
+                $rules.Count | Should -Be 1 -Because "$type $($entry.BinaryName)"
+                $rules[0].GetAttribute('UserOrGroupSid') | Should -Be $script:ClientGroupSid
+                $rules[0].GetAttribute('Description') | Should -Match 'SC-03, SC-04, SC-05'
+                $condition = $rules[0].SelectSingleNode('Conditions/FilePublisherCondition')
+                $condition.GetAttribute('PublisherName') | Should -Be $script:settings.MicrosoftPublisherName
+                $condition.GetAttribute('ProductName') | Should -Be '*'
+                $range = $condition.SelectSingleNode('BinaryVersionRange')
+                $range.GetAttribute('LowSection') | Should -Be '*'
+                $range.GetAttribute('HighSection') | Should -Be '*'
+                $rules[0].SelectSingleNode('Exceptions') | Should -BeNullOrEmpty
+            }
+        }
+        $denies = @($script:document.SelectNodes('/AppLockerPolicy/RuleCollection/*[@Action="Deny"]'))
+        $expectedCount = (@($script:settings.DeniedMicrosoftBinaries | ForEach-Object { @($_.Collections) }) | Measure-Object).Count
+        $denies.Count | Should -Be $expectedCount
+        @($denies | Where-Object { $_.GetAttribute('UserOrGroupSid') -ne $script:ClientGroupSid }) | Should -BeNullOrEmpty
+        @($denies | ForEach-Object { $_.ParentNode.GetAttribute('Type') } | Sort-Object -Unique) | Should -Be @('Dll', 'Exe')
+    }
+
+    It 'nuovi strumenti di %SYSTEM32% anche tra le eccezioni per percorso (doppia difesa)' {
+        $exe = $script:document.SelectSingleNode("/AppLockerPolicy/RuleCollection[@Type='Exe']/FilePathRule[@UserOrGroupSid='$($script:ClientGroupSid)'][Conditions/FilePathCondition[@Path='%WINDIR%\*']]")
+        $exceptions = @($exe.SelectNodes('Exceptions/FilePathCondition') | ForEach-Object { $_.GetAttribute('Path') })
+        foreach ($expected in '%SYSTEM32%\curl.exe', '%SYSTEM32%\esentutl.exe', '%SYSTEM32%\mavinject.exe', '%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe') {
+            $exceptions | Should -Contain $expected
+        }
+    }
+}
+
+Describe 'SC-02: regole "tutto" per il gruppo dei manutentori (piano 079, criterio 5)' -Tag 'SC-02' {
+    It 'regola * per il SID dei manutentori in tutte e cinque le raccolte (Appx per editore *), mai Deny' {
+        $document = [xml]$script:enforceXml
+        foreach ($type in 'Exe', 'Dll', 'Script', 'Msi') {
+            $document.SelectSingleNode("/AppLockerPolicy/RuleCollection[@Type='$type']/FilePathRule[@UserOrGroupSid='$($script:MaintainerGroupSid)' and @Action='Allow']/Conditions/FilePathCondition[@Path='*']") |
+                Should -Not -BeNullOrEmpty -Because $type
+        }
+        $document.SelectSingleNode("/AppLockerPolicy/RuleCollection[@Type='Appx']/FilePublisherRule[@UserOrGroupSid='$($script:MaintainerGroupSid)' and @Action='Allow']/Conditions/FilePublisherCondition[@PublisherName='*']") |
+            Should -Not -BeNullOrEmpty
+        @($document.SelectNodes("//*[@Action='Deny' and (@UserOrGroupSid='$($script:MaintainerGroupSid)' or @UserOrGroupSid='S-1-5-32-544')]")) | Should -BeNullOrEmpty
+    }
+
+    It 'manutentori: consentito tutto, anche cmd.exe firmato in una libreria (valutazione semplificata)' {
+        Get-TestAppLockerDecision -Xml $script:enforceXml -Sids @($script:MaintainerGroupSid) -Collection Exe -FilePath 'C:\Windows\System32\cmd.exe' -Publisher $script:settings.MicrosoftPublisherName -BinaryName 'CMD.EXE' | Should -Be 'Allowed'
+        Get-TestAppLockerDecision -Xml $script:enforceXml -Sids @($script:MaintainerGroupSid) -Collection Script -FilePath 'C:\Users\a\x.ps1' | Should -Be 'Allowed'
+    }
+
+    It 'SID dei manutentori non valido, riservato o uguale a quello dei clienti → errore (<Sid>)' -ForEach @(
+        @{ Sid = 'S-1-5-32-544' }
+        @{ Sid = 'S-1-1-0' }
+        @{ Sid = 'S-1-5-21-1000-2000-3000-1010' }
+        @{ Sid = 'UnderdomeMaintainers' }
+    ) {
+        { New-UnderdomeAppLockerPolicyXml -Settings $script:settings -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $Sid -Mode Audit -InstallRoot $script:installRoot } |
+            Should -Throw -ExpectedMessage '*gruppo dei manutentori*'
+    }
+}
+
+Describe 'SC-03: la convalida rifiuta le regole Deny non ammesse e segnala quelle mancanti (piano 079, criterio 2)' -Tag 'SC-03' {
+    BeforeAll {
+        function Get-DenyRule {
+            param($Document, [string]$Binary = 'CMD.EXE')
+            $Document.SelectSingleNode("//RuleCollection[@Type='Exe']/FilePublisherRule[@Action='Deny'][Conditions/FilePublisherCondition[@BinaryName='$Binary']]")
+        }
+    }
+
+    It '<Case> → problema' -ForEach @(
+        @{ Case = 'Deny per Administrators'; Edit = { param($d) (Get-DenyRule $d).SetAttribute('UserOrGroupSid', 'S-1-5-32-544') }; Expected = '*azione ''Deny''*' }
+        @{ Case = 'Deny per i manutentori'; Edit = { param($d) (Get-DenyRule $d).SetAttribute('UserOrGroupSid', 'S-1-5-21-1000-2000-3000-1020') }; Expected = '*azione ''Deny''*' }
+        @{ Case = 'Deny per un altro SID'; Edit = { param($d) (Get-DenyRule $d).SetAttribute('UserOrGroupSid', 'S-1-5-21-9-9-9-9') }; Expected = '*SID inatteso*' }
+        @{ Case = 'editore O=ALTRO'; Edit = { param($d) (Get-DenyRule $d).SelectSingleNode('Conditions/FilePublisherCondition').SetAttribute('PublisherName', 'O=ALTRO') }; Expected = '*O=ALTRO*' }
+        @{ Case = 'BinaryName *'; Edit = { param($d) (Get-DenyRule $d).SelectSingleNode('Conditions/FilePublisherCondition').SetAttribute('BinaryName', '*') }; Expected = '*nome binario ''`*''*' }
+        @{ Case = 'BinaryName vuoto'; Edit = { param($d) (Get-DenyRule $d).SelectSingleNode('Conditions/FilePublisherCondition').SetAttribute('BinaryName', '') }; Expected = '*nome binario ''''*' }
+        @{ Case = 'prodotto diverso da *'; Edit = { param($d) (Get-DenyRule $d).SelectSingleNode('Conditions/FilePublisherCondition').SetAttribute('ProductName', 'MICROSOFT WINDOWS') }; Expected = '*prodotto*' }
+        @{ Case = 'nome fuori elenco'; Edit = { param($d) (Get-DenyRule $d).SelectSingleNode('Conditions/FilePublisherCondition').SetAttribute('BinaryName', 'GIOCO.EXE') }; Expected = '*GIOCO.EXE*non presente*' }
+        @{ Case = 'Deny per percorso'; Edit = { param($d) $r = $d.SelectSingleNode("//RuleCollection[@Type='Exe']/FilePathRule[contains(@Name, 'Libreria')]"); $r.SetAttribute('Action', 'Deny') }; Expected = '*solo per editore*' }
+        @{ Case = 'Deny con eccezioni'; Edit = { param($d) $r = Get-DenyRule $d; $e = $d.CreateElement('Exceptions'); $c = $d.CreateElement('FilePathCondition'); $c.SetAttribute('Path', 'D:\Games\*'); $null = $e.AppendChild($c); $null = $r.AppendChild($e) }; Expected = '*eccezioni*' }
+        @{ Case = 'Deny nella raccolta Script'; Edit = { param($d) $r = (Get-DenyRule $d).CloneNode($true); $r.SetAttribute('Id', '22222222-2222-2222-2222-222222222222'); $null = $d.SelectSingleNode("//RuleCollection[@Type='Script']").AppendChild($r) }; Expected = '*raccolta Script*' }
+        @{ Case = 'voce del psd1 senza regola'; Edit = { param($d) $r = Get-DenyRule $d 'CURL.EXE'; $null = $r.ParentNode.RemoveChild($r) }; Expected = '*manca la regola Deny*CURL.EXE*' }
+        @{ Case = 'Dll senza regola'; Edit = { param($d) $r = $d.SelectSingleNode("//RuleCollection[@Type='Dll']/FilePublisherRule[@Action='Deny'][Conditions/FilePublisherCondition[@BinaryName='SYSTEM.MANAGEMENT.AUTOMATION.DLL']]"); $null = $r.ParentNode.RemoveChild($r) }; Expected = '*raccolta Dll: manca la regola Deny*SYSTEM.MANAGEMENT.AUTOMATION.DLL*' }
+        @{ Case = 'manca la regola * dei manutentori'; Edit = { param($d) $r = $d.SelectSingleNode("//RuleCollection[@Type='Script']/FilePathRule[@UserOrGroupSid='S-1-5-21-1000-2000-3000-1020']"); $null = $r.ParentNode.RemoveChild($r) }; Expected = '*Script: manca la regola ''`*'' per il gruppo dei manutentori*' }
+    ) {
+        $document = [xml]$script:enforceXml
+        & $Edit $document
+        $problems = @(Get-UdlAppLockerPolicyProblem -Xml $document.OuterXml -Mode Enforce -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Settings $script:settings)
+        $problems.Count | Should -BeGreaterThan 0
+        ($problems -join "`n") | Should -BeLike $Expected
+    }
+
+    It 'SID dei manutentori riservato passato alla convalida → problema' {
+        @(Get-UdlAppLockerPolicyProblem -Xml $script:enforceXml -Mode Enforce -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid 'S-1-5-32-545' -Settings $script:settings) -join "`n" |
+            Should -BeLike '*manutentori non ammesso*'
+    }
+
+    It 'dati del psd1 non validi → errore prima di generare (<Case>)' -ForEach @(
+        @{ Case = 'editore Microsoft *'; Setup = { param($s) $s.MicrosoftPublisherName = '*' } }
+        @{ Case = 'BinaryName *'; Setup = { param($s) $s.DeniedMicrosoftBinaries = @(@{ BinaryName = '*'; Collections = @('Exe'); Source = 'LOLBAS' }) } }
+        @{ Case = 'BinaryName vuoto'; Setup = { param($s) $s.DeniedMicrosoftBinaries = @(@{ BinaryName = ''; Collections = @('Exe'); Source = 'LOLBAS' }) } }
+        @{ Case = 'raccolta Script'; Setup = { param($s) $s.DeniedMicrosoftBinaries = @(@{ BinaryName = 'X.EXE'; Collections = @('Script'); Source = 'LOLBAS' }) } }
+        @{ Case = 'doppione'; Setup = { param($s) $s.DeniedMicrosoftBinaries = @(@{ BinaryName = 'X.EXE'; Collections = @('Exe'); Source = 'LOLBAS' }, @{ BinaryName = 'x.exe'; Collections = @('Exe'); Source = 'LOLBAS' }) } }
+    ) {
+        $bad = Get-TestAppLockerSetting
+        & $Setup $bad
+        { New-UnderdomeAppLockerPolicyXml -Settings $bad -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Mode Audit -InstallRoot $script:installRoot } |
+            Should -Throw -ExpectedMessage '*Divieto non valido*'
+    }
+}
+
+Describe 'SC-05 / SC-04: la Deny per editore vale anche nelle librerie (piano 079, criterio 3)' -Tag 'SC-05', 'SC-04' {
+    It '<Expected>: <Collection> <Path> (<Binary>)' -ForEach @(
+        @{ Collection = 'Exe'; Path = 'D:\Games\x\cmd.exe'; Binary = 'CMD.EXE'; Signed = $true; Expected = 'Denied' }
+        @{ Collection = 'Exe'; Path = 'D:\Games\x\gioco.exe'; Binary = ''; Signed = $false; Expected = 'Allowed' }
+        @{ Collection = 'Dll'; Path = 'D:\Games\x\System.Management.Automation.dll'; Binary = 'SYSTEM.MANAGEMENT.AUTOMATION.DLL'; Signed = $true; Expected = 'Denied' }
+        @{ Collection = 'Exe'; Path = 'C:\Windows\System32\curl.exe'; Binary = 'CURL.EXE'; Signed = $true; Expected = 'Denied' }
+        @{ Collection = 'Exe'; Path = 'C:\Windows\System32\conhost.exe'; Binary = 'CONHOST.EXE'; Signed = $true; Expected = 'Allowed' }
+        @{ Collection = 'Dll'; Path = 'C:\Windows\System32\kernel32.dll'; Binary = 'KERNEL32.DLL'; Signed = $true; Expected = 'Allowed' }
+        @{ Collection = 'Exe'; Path = 'D:\Games\x\cmd.exe'; Binary = 'CMD.EXE'; Signed = $false; Expected = 'Allowed' }
+    ) {
+        $publisher = if ($Signed) { $script:settings.MicrosoftPublisherName } else { '' }
+        Get-TestAppLockerDecision -Xml $script:enforceXml -Sids $script:clientSids -Collection $Collection -FilePath $Path -Publisher $publisher -BinaryName $Binary | Should -Be $Expected
     }
 }
 

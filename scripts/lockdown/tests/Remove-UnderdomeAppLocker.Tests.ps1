@@ -43,7 +43,7 @@ Describe 'NF-08: Remove- ripristina il criterio e il tipo d avvio salvati (crite
     }
 
     It 'senza backup: criterio vuoto con avviso, AppIDSvc non toccato' {
-        $script:Fake.LocalPolicy = New-UnderdomeAppLockerPolicyXml -Settings $script:AppLockerSettings -ClientGroupSid $script:ClientGroupSid -Mode Enforce -InstallRoot 'C:\Program Files\Underdome'
+        $script:Fake.LocalPolicy = New-UnderdomeAppLockerPolicyXml -Settings $script:AppLockerSettings -ClientGroupSid $script:ClientGroupSid -MaintainerGroupSid $script:MaintainerGroupSid -Mode Enforce -InstallRoot 'C:\Program Files\Underdome'
         $script:Fake.AppId.StartType = 'Automatic'
 
         Invoke-RemoveAppLocker
@@ -52,6 +52,17 @@ Describe 'NF-08: Remove- ripristina il criterio e il tipo d avvio salvati (crite
         @(([xml]$script:Fake.LocalPolicy).SelectNodes('/AppLockerPolicy/RuleCollection/*')).Count | Should -Be 0
         Should -Invoke -ModuleName UnderdomeLockdown Invoke-UdlScExe -Times 0 -Exactly
         $script:Fake.AppId.StartType | Should -Be 'Automatic'
+    }
+
+    It 'il gruppo UnderdomeMaintainers resta, con i suoi membri, e lo dice (piano 079, criterio 6)' -Tag 'SC-02' {
+        Invoke-SetAppLocker -Mode Enforce
+        Invoke-RemoveAppLocker
+
+        Should -Invoke -ModuleName UnderdomeLockdown Remove-LocalGroup -Times 0 -Exactly
+        Should -Invoke -ModuleName UnderdomeLockdown Remove-LocalGroupMember -Times 0 -Exactly
+        $script:Fake.MaintainerGroup | Should -Not -BeNullOrEmpty
+        $script:Fake.Members['UnderdomeMaintainers'].Count | Should -Be 1
+        ($script:Fake.Information -join "`n") | Should -Match 'UnderdomeMaintainers e i suoi membri restano'
     }
 
     It 'seconda esecuzione: nulla da cambiare' {

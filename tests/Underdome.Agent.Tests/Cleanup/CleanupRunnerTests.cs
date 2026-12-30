@@ -369,4 +369,115 @@ public sealed class CleanupRunnerTests
 
         Assert.Equal(CleanupStepNames.CanonicalOrder, calls);
     }
+
+    // ---- Piano 078, par. 5.2, criterio 4: salto del controllo dei reindirizzamenti per una sola pulizia. ----
+
+    /// <summary>
+    /// Percorso in <c>Wts</c> con il passo vero <c>InspectProfileRedirections</c> (hive finto con <c>TEMP</c> fuori dal profilo) che
+    /// condivide lo stato della pulizia con il percorso, seguito da un passo finto al posto del logout.
+    /// </summary>
+    private static async Task<(AgentUnit.Kit Kit, CleanupStepKit Steps)> StartWithInspectAsync(Func<CancellationToken, Task<CleanupStepResult>>? logoff = null)
+    {
+        var steps = new CleanupStepKit();
+        var profile = steps.Temp.Combine(@"Users\Cliente");
+        Directory.CreateDirectory(profile);
+        steps.Locator.Profile = () => CleanupStepKit.Profile(profile, T0);
+        steps.Hive.Values = [new UserHiveValue(InspectProfileRedirectionsStep.EnvironmentKey, "TEMP", @"D:\t")];
+        InspectProfileRedirectionsStep? inspect = null;
+        var inspectStep = new FakeCleanupStep(CleanupStepNames.InspectProfileRedirections, ct => inspect!.RunAsync(ct));
+        var logoffStep = new FakeCleanupStep(CleanupStepNames.LogoffClientSession, logoff ?? (_ => Task.FromResult(CleanupStepResult.Success)));
+        var kit = new AgentUnit.Kit(
+            T0,
+            o =>
+            {
+                o.SessionMode = Underdome.Agent.Configuration.AgentSessionMode.Wts;
+                o.Cleanup.PartialCleanupAcknowledged = true;
+                o.Cleanup.Steps.Add(CleanupStepNames.InspectProfileRedirections);
+                o.Cleanup.Steps.Add(CleanupStepNames.LogoffClientSession);
+            },
+            [inspectStep, logoffStep]);
+        inspect = steps.Inspect(kit.RunState);
+        await kit.Journal.InitializeAsync(TestContext.Current.CancellationToken);
+        await kit.Journal.SaveStateAsync(LocalStationState.Initial(T0) with { State = StationState.Cleaning }, TestContext.Current.CancellationToken);
+        return (kit, steps);
+    }
+
+    [Fact]
+    [Trait("Req", "D-22")]
+    public async Task Run_SkipRequested_OneCleanupOnly()
+    {
+        var (kit, steps) = await StartWithInspectAsync();
+        await using var _ = kit;
+        using var __ = steps;
+        kit.RunState.RequestRedirectionCheckSkip(Guid.NewGuid());
+
+        Assert.True(await kit.Cleanup.RunAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(0, steps.Hive.Calls);
+        Assert.Single(steps.Logs.GetSnapshot(), r => r.Id.Id == 1635);
+        Assert.Null(kit.RunState.RedirectionCheckSkipCommandId);
+
+        // Seconda pulizia senza nuovo comando: controllo attivo.
+        await kit.State.AlignAsync(
+            Underdome.Domain.Stations.StationTrigger.RetryCleanup, Underdome.Domain.Stations.ActorType.Operator, StationState.Cleaning, null,
+            new CommandOutcomeRecord(Guid.NewGuid(), CommandType.RetryCleanup, CommandOutcome.Succeeded, null, T0),
+            TestContext.Current.CancellationToken);
+        Assert.False(await kit.Cleanup.RunAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("profile-redirected", FailureCode(await kit.EventsAsync()));
+        Assert.Equal(1, steps.Hive.Calls);
+    }
+
+    [Fact]
+    [Trait("Req", "D-22")]
+    public async Task Run_SkipRequestedButStateNotCleaning_SkipDiscarded()
+    {
+        var (kit, steps) = await StartWithInspectAsync();
+        await using var _ = kit;
+        using var __ = steps;
+
+        // Prima pulizia (con controllo) fallita: Bloccata. Una richiesta di pulizia ora non parte e il salto si scarta.
+        Assert.False(await kit.Cleanup.RunAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(StationState.Blocked, (await kit.State.GetAsync(TestContext.Current.CancellationToken)).State);
+        kit.RunState.RequestRedirectionCheckSkip(Guid.NewGuid());
+        Assert.False(await kit.Cleanup.RunAsync(TestContext.Current.CancellationToken));
+
+        kit.RunState.BeginCleanup(T0);
+        Assert.Null(kit.RunState.RedirectionCheckSkipCommandId);
+        Assert.DoesNotContain(steps.Logs.GetSnapshot(), r => r.Id.Id == 1635);
+    }
+
+    [Fact]
+    [Trait("Req", "CV-02")]
+    [Trait("Req", "D-22")]
+    public async Task Run_SkipRequested_RestartAfterLogoff_RepeatedCleanupChecksAgain()
+    {
+        // Riavvio simulato a meta' del passo 3: l'arresto annulla il percorso; il salto non e' mai nel journal.
+        using var crash = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var (kit, steps) = await StartWithInspectAsync(async ct =>
+        {
+            await crash.CancelAsync();
+            ct.ThrowIfCancellationRequested();
+            return CleanupStepResult.Success;
+        });
+        await using var _ = kit;
+        using var __ = steps;
+        kit.RunState.RequestRedirectionCheckSkip(Guid.NewGuid());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => kit.Cleanup.RunAsync(crash.Token));
+        Assert.Equal(0, steps.Hive.Calls);
+        var pending = await kit.Journal.GetStateAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(StationState.Cleaning, pending!.State);
+        Assert.True(pending.CleanupPending);
+
+        // Nuovo processo: stato della pulizia nuovo, stesso journal; la pulizia ripetuta (CV-02) controlla di nuovo.
+        var restartedState = new CleanupRunState();
+        var inspect = steps.Inspect(restartedState);
+        var logoff = new FakeCleanupStep(CleanupStepNames.LogoffClientSession, _ => Task.FromResult(CleanupStepResult.Success));
+        using var restarted = new CleanupRunner(
+            kit.Journal, kit.State, kit.Clock, kit.Time, [inspect, logoff], kit.OptionsValue,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<CleanupRunner>.Instance, restartedState);
+
+        Assert.False(await restarted.RunAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(1, steps.Hive.Calls);
+        Assert.Equal("profile-redirected", FailureCode(await kit.EventsAsync()));
+    }
 }

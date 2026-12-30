@@ -359,6 +359,18 @@ internal static partial class AgentLog
         Message = "Passo di pulizia {Step}: account del cliente {Sid} non ammesso ({Reason}); nessuna operazione su sessioni o profilo (client-account-rejected).")]
     public static partial void CleanupClientAccountRejected(ILogger logger, string step, string sid, string reason);
 
+    [LoggerMessage(EventId = 1635, EventName = "ProfileRedirectionCheckSkipped", Level = LogLevel.Warning,
+        Message = "Controllo dei reindirizzamenti fuori dal profilo saltato su richiesta del gestore (comando {CommandId}, piano 078): i file del cliente fuori dal profilo non vengono controllati ne' cancellati.")]
+    public static partial void ProfileRedirectionCheckSkipped(ILogger logger, Guid commandId);
+
+    [LoggerMessage(EventId = 1636, EventName = "LauncherDataRootLinked", Level = LogLevel.Warning,
+        Message = "Pulizia dei file del launcher {Launcher}: la cartella del launcher o un suo antenato (profondita' {Depth}) e' un collegamento, non seguito (launcher-clean-failed).")]
+    public static partial void LauncherDataRootLinked(ILogger logger, string launcher, int depth);
+
+    [LoggerMessage(EventId = 1637, EventName = "LauncherDataClientSessionPresent", Level = LogLevel.Warning,
+        Message = "Pulizia dei file dei launcher non eseguita: {SessionCount} sessioni del cliente ancora presenti (piano 078, m4; launcher-clean-failed).")]
+    public static partial void LauncherDataClientSessionPresent(ILogger logger, int sessionCount);
+
     // 1650-1699: azioni del cliente (piano 038).
     [LoggerMessage(EventId = 1651, EventName = "ClientActionAccepted", Level = LogLevel.Information,
         Message = "Azione del cliente {Action} accettata.")]

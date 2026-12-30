@@ -248,4 +248,114 @@ describe('StationsPage griglia dinamica, SignalR e onReconnected (PN-01, PN-16, 
     expect(screen.queryByText(timeoutText)).not.toBeInTheDocument();
     expect(screen.queryByText(/testo agente/)).not.toBeInTheDocument();
   });
+
+  describe('Riprova senza controllo cartelle (piano 081 criteri 3 e 4, SC-06, D-22, NF-10)', () => {
+    const redirectedAlert = {
+      id: 'al-redirected',
+      type: AlertType.CleanupFailed,
+      stationId: 'st-9',
+      stationNumber: 9,
+      sessionId: null,
+      createdAt: '2026-12-30T10:05:00Z',
+      acknowledgedBy: null,
+      acknowledgedAt: null,
+      detailsJson: '{"errorCode":"profile-redirected"}',
+    };
+
+    function mockApi(commandResponse: () => Response) {
+      apiClient.setCsrfToken('csrf-test');
+      return vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url === '/api/stations') {
+          return Promise.resolve(
+            jsonResponse([makeStation(9, { state: StationState.Blocked, openAlertsCount: 1 })]),
+          );
+        }
+        if (url === '/api/alerts?open=true') {
+          return Promise.resolve(jsonResponse([redirectedAlert]));
+        }
+        if (url === '/api/reports/daily') {
+          return Promise.resolve(jsonResponse(makeDailyReport()));
+        }
+        if (url === '/api/stations/st-9/commands' && init?.method === 'POST') {
+          return Promise.resolve(commandResponse());
+        }
+        return Promise.resolve(new Response(null, { status: 404 }));
+      });
+    }
+
+    function commandBodies(fetchSpy: ReturnType<typeof mockApi>): unknown[] {
+      return fetchSpy.mock.calls
+        .filter(([u, init]) => u === '/api/stations/st-9/commands' && init?.method === 'POST')
+        .map(
+          ([, init]) => JSON.parse(typeof init?.body === 'string' ? init.body : 'null') as unknown,
+        );
+    }
+
+    async function openActions(user: ReturnType<typeof userEvent.setup>) {
+      render(
+        <RealtimeContext.Provider value={createFakeRealtime().value}>
+          <StationsPage onNavigateTab={vi.fn()} />
+        </RealtimeContext.Provider>,
+      );
+      expect(await screen.findByText('09')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: it.stations.moreActionsAria('09') }));
+      return screen.getByRole('dialog');
+    }
+
+    test('la conferma invia RetryCleanup con { skipRedirectionCheck: true }; Riprova pulizia normale senza payload', async () => {
+      const user = userEvent.setup();
+      const fetchSpy = mockApi(() => jsonResponse({ commandId: 'cmd-1' }, 202));
+
+      let dialog = await openActions(user);
+      await user.click(
+        within(dialog).getByRole('button', { name: it.stations.actionsModal.retryCleanupSkip }),
+      );
+      await user.click(
+        within(dialog).getByRole('button', {
+          name: it.stations.actionsModal.confirmRetryCleanupSkipSubmit,
+        }),
+      );
+
+      await waitFor(() => {
+        expect(commandBodies(fetchSpy)).toEqual([
+          { type: 'RetryCleanup', payload: { skipRedirectionCheck: true } },
+        ]);
+      });
+      expect(
+        await screen.findByText(it.stations.actionsModal.retryCleanupSkipSent('09')),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: it.stations.moreActionsAria('09') }));
+      dialog = screen.getByRole('dialog');
+      await user.click(
+        within(dialog).getByRole('button', { name: it.stations.actionsModal.retryCleanup }),
+      );
+
+      await waitFor(() => {
+        expect(commandBodies(fetchSpy)).toHaveLength(2);
+      });
+      expect(commandBodies(fetchSpy)[1]).toEqual({ type: 'RetryCleanup' });
+    });
+
+    test('409 skip_not_applicable: messaggio dalle risorse nella finestra, non quello del server', async () => {
+      const user = userEvent.setup();
+      mockApi(() => jsonResponse({ error: 'testo del server', code: 'skip_not_applicable' }, 409));
+
+      const dialog = await openActions(user);
+      await user.click(
+        within(dialog).getByRole('button', { name: it.stations.actionsModal.retryCleanupSkip }),
+      );
+      await user.click(
+        within(dialog).getByRole('button', {
+          name: it.stations.actionsModal.confirmRetryCleanupSkipSubmit,
+        }),
+      );
+
+      const alert = await within(screen.getByRole('dialog')).findByRole('alert');
+      expect(alert).toHaveTextContent(it.stations.actionsModal.retryCleanupSkipNotApplicable);
+      expect(screen.queryByText('testo del server')).not.toBeInTheDocument();
+    });
+  });
 });

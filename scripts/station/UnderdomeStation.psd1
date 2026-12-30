@@ -53,6 +53,16 @@
         MediaFolder      = 'media'
     }
 
+    # Backup del lockdown dentro -DataRoot (piano 080, M-7): con -RemoveData la disinstallazione si ferma, prima di
+    # qualunque modifica, se c'è uno di questi file. Solo i backup attivi: gli archivi <nome>-<data>.json non contano.
+    # Stessi nomi di BackupFolder/BackupFile (scripts/lockdown/UnderdomeLockdown.psd1) e BackupFile
+    # (scripts/lockdown/UnderdomeAppLocker.psd1); la coerenza la controlla Uninstall-UnderdomeStation.Tests.ps1.
+    LockdownBackup    = @{
+        Folder  = 'Lockdown'
+        Files   = @('backup.json', 'applocker-backup.json')
+        Message = 'Con -RemoveData la cartella dei dati contiene ancora il backup del lockdown (''{0}''): cancellarla renderebbe impossibile il ripristino. Esegui prima scripts/lockdown/Remove-UnderdomeAppLocker.ps1 e poi scripts/lockdown/Remove-UnderdomeLockdown.ps1 (archiviano il backup), oppure sposta il file a mano se è voluto. Nessuna modifica eseguita.'
+    }
+
     # Chiave del WebView2 Runtime Evergreen installato per la macchina (Q75).
     WebView2ClientKeys = @(
         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'

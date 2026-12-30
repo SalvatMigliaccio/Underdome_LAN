@@ -51,15 +51,15 @@ public sealed class ClientSidGuardTests
     [Theory]
     [Trait("Req", "SC-07")]
     [Trait("Req", "SC-01")]
-    [InlineData(ClientGroupCheck.Administrator, "administrator")]
-    [InlineData(ClientGroupCheck.ForbiddenGroup, "forbidden-group")]
-    [InlineData(ClientGroupCheck.NotInRequiredGroup, "not-in-required-group")]
-    [InlineData(ClientGroupCheck.Unknown, "unverifiable")]
-    [InlineData(ClientGroupCheck.Allowed, null)]
-    public void ResolveAllowedClientSid_GroupCheck_RejectedWithClientAccountRejected(ClientGroupCheck check, string? reason)
+    [InlineData(1, "administrator")]
+    [InlineData(2, "forbidden-group")]
+    [InlineData(3, "not-in-required-group")]
+    [InlineData(4, "unverifiable")]
+    [InlineData(0, null)]
+    public void ResolveAllowedClientSid_GroupCheck_RejectedWithClientAccountRejected(int check, string? reason)
     {
         using var kit = new CleanupStepKit();
-        kit.Groups.Result = (_, _) => check;
+        kit.Groups.Result = (_, _) => (ClientGroupCheck)check;
 
         var decision = kit.Guard.ResolveAllowedClientSid("LogoffClientSession");
 

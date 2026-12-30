@@ -250,14 +250,17 @@ function Get-UdlLocalGroupSid {
     [string]$group.SID
 }
 
-function Get-UdlMaintainerAdministrator {
+function Get-UdlMaintainerMemberReport {
     <#
     .SYNOPSIS
-      Membri del gruppo dei manutentori che sono utenti locali abilitati e membri diretti di Administrators (nomi).
-      Altri membri (gruppi, account di dominio o disabilitati) non contano. Se l'elenco non si legge: errore.
+      Classifica i membri del gruppo dei manutentori (piano 079, m1). Administrators: nomi degli utenti locali abilitati e
+      membri di Administrators. Issues: una descrizione (testo di UnderdomeLockdown.psd1) per ogni altro membro: SID ben
+      noti di cui fa parte anche il cliente (ForbiddenRuleSids di UnderdomeAppLocker.psd1: Everyone, Users, Authenticated
+      Users, INTERACTIVE), gruppi o account non locali, utenti disabilitati, utenti non amministratori. Sola lettura; se
+      l'elenco non si legge: errore.
     #>
     [CmdletBinding()]
-    [OutputType([string[]])]
+    [OutputType([pscustomobject])]
     param([Parameter(Mandatory)][string]$GroupName)
     try {
         $members = @(Get-LocalGroupMember -Name $GroupName -ErrorAction Stop)
@@ -265,21 +268,47 @@ function Get-UdlMaintainerAdministrator {
     catch {
         throw (Get-UdlMessage -Key 'GroupMembersUnreadable' -Arguments $GroupName, $_.Exception.Message)
     }
+    $wellKnown = @((Get-UdlAppLockerSetting).ForbiddenRuleSids)
     $names = [System.Collections.Generic.List[string]]::new()
+    $issues = [System.Collections.Generic.List[string]]::new()
     foreach ($member in $members) {
         $sid = [string]$member.SID
-        if ([string]::IsNullOrEmpty($sid)) {
+        $memberName = [string]$member.Name
+        if ($wellKnown -contains $sid) {
+            $issues.Add((Get-UdlMessage -Key 'MaintainerMemberWellKnown' -Arguments $memberName, $sid))
             continue
         }
-        $user = Get-LocalUser -SID $sid -ErrorAction SilentlyContinue
-        if ($null -eq $user -or -not [bool]$user.Enabled) {
+        $user = if ([string]::IsNullOrEmpty($sid)) { $null } else { Get-LocalUser -SID $sid -ErrorAction SilentlyContinue }
+        if ($null -eq $user) {
+            $issues.Add((Get-UdlMessage -Key 'MaintainerMemberNotLocalUser' -Arguments $memberName, $sid))
             continue
         }
-        if (Test-UdlClientUserIsAdministrator -Name ([string]$user.Name) -Sid $sid) {
-            $names.Add([string]$user.Name)
+        if (-not [bool]$user.Enabled) {
+            $issues.Add((Get-UdlMessage -Key 'MaintainerMemberDisabled' -Arguments ([string]$user.Name)))
+            continue
         }
+        if (-not (Test-UdlClientUserIsAdministrator -Name ([string]$user.Name) -Sid $sid)) {
+            $issues.Add((Get-UdlMessage -Key 'MaintainerMemberNotAdmin' -Arguments ([string]$user.Name)))
+            continue
+        }
+        $names.Add([string]$user.Name)
     }
-    , $names.ToArray()
+    [pscustomobject]@{
+        Administrators = $names.ToArray()
+        Issues         = $issues.ToArray()
+    }
+}
+
+function Get-UdlMaintainerAdministrator {
+    <#
+    .SYNOPSIS
+      Membri del gruppo dei manutentori che sono utenti locali abilitati e membri diretti di Administrators (nomi).
+      Gli altri membri sono segnalati da Get-UdlMaintainerMemberReport (Issues). Se l'elenco non si legge: errore.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)][string]$GroupName)
+    @((Get-UdlMaintainerMemberReport -GroupName $GroupName).Administrators)
 }
 
 function Get-UdlMaintainerPlan {
@@ -288,7 +317,9 @@ function Get-UdlMaintainerPlan {
       Controlli in sola lettura sul gruppo dei manutentori prima di qualunque modifica (piano 079, par. 5.4) e utenti da
       aggiungere. Errore se: un utente di -MaintainerUserName non è un utente locale, è il cliente o non è in
       Administrators; il cliente è già nel gruppo; con -Mode Enforce il gruppo, dopo le aggiunte, non avrebbe nessun
-      amministratore locale abilitato (protezione contro il blocco dell'amministratore). Con -Mode Audit solo un avviso.
+      amministratore locale abilitato (protezione contro il blocco dell'amministratore); con -Mode Enforce il gruppo contiene
+      un membro che non è un utente locale abilitato e amministratore (piano 079, m1: per esempio Users, INTERACTIVE,
+      Authenticated Users, Everyone, che darebbero al cliente le regole "tutto"). Con -Mode Audit solo avvisi.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -307,7 +338,9 @@ function Get-UdlMaintainerPlan {
         throw (Get-UdlMessage -Key 'MaintainerClientMember' -Arguments $Settings.ClientUserName, $groupName)
     }
 
-    $existing = if ($null -ne $group) { @(Get-UdlMaintainerAdministrator -GroupName $groupName) } else { @() }
+    $memberReport = if ($null -ne $group) { Get-UdlMaintainerMemberReport -GroupName $groupName } else { $null }
+    $existing = @(if ($null -ne $memberReport) { $memberReport.Administrators })
+    $memberIssues = @(if ($null -ne $memberReport) { $memberReport.Issues })
     $toAdd = [System.Collections.Generic.List[string]]::new()
     $enabledAdded = 0
     foreach ($name in @($MaintainerUserName | Select-Object -Unique)) {
@@ -339,6 +372,13 @@ function Get-UdlMaintainerPlan {
             throw (Get-UdlMessage -Key 'MaintainerGroupEmptyEnforce' -Arguments $groupName)
         }
         Write-Warning (Get-UdlMessage -Key 'MaintainerGroupEmptyAudit' -Arguments $groupName)
+    }
+    if ($memberIssues.Count -gt 0) {
+        $issueText = $memberIssues -join '; '
+        if ($Mode -eq 'Enforce') {
+            throw (Get-UdlMessage -Key 'MaintainerMembersInvalidEnforce' -Arguments $groupName, $issueText)
+        }
+        Write-Warning (Get-UdlMessage -Key 'MaintainerMembersInvalidAudit' -Arguments $groupName, $issueText)
     }
     [pscustomobject]@{
         GroupName   = $groupName
@@ -381,7 +421,8 @@ function Get-UdlMaintainerReportRow {
     <#
     .SYNOPSIS
       Righe di verifica del gruppo dei manutentori (Test-UnderdomeLockdown.ps1): gruppo esistente, almeno un amministratore
-      locale abilitato, cliente non membro.
+      locale abilitato, nessun membro che non sia un utente locale abilitato e amministratore (piano 079, m1), cliente non
+      membro.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject[]])]
@@ -394,17 +435,21 @@ function Get-UdlMaintainerReportRow {
     if ($null -eq $group) {
         New-UdlReportRow -Item "Gruppo $groupName" -Status 'Ko' -Req 'SC-02' -Detail (Get-UdlMessage -Key 'MaintainerGroupMissing' -Arguments $groupName)
         New-UdlReportRow -Item "Amministratori in $groupName" -Status 'NotChecked' -Req 'SC-02'
+        New-UdlReportRow -Item "Membri ammessi in $groupName" -Status 'NotChecked' -Req 'SC-01', 'SC-02'
         New-UdlReportRow -Item "Utente non in $groupName" -Status 'NotChecked' -Req 'SC-01', 'SC-02'
         return
     }
     New-UdlReportRow -Item "Gruppo $groupName" -Status 'Ok' -Req 'SC-02' -Detail ([string]$group.SID)
-    $admins = @(Get-UdlMaintainerAdministrator -GroupName $groupName)
+    $memberReport = Get-UdlMaintainerMemberReport -GroupName $groupName
+    $admins = @($memberReport.Administrators)
+    $issues = @($memberReport.Issues)
     if ($admins.Count -gt 0) {
         New-UdlReportRow -Item "Amministratori in $groupName" -Status 'Ok' -Req 'SC-02' -Detail ($admins -join ', ')
     }
     else {
         New-UdlReportRow -Item "Amministratori in $groupName" -Status 'Ko' -Req 'SC-02' -Detail (Get-UdlMessage -Key 'MaintainerNoAdmin' -Arguments $groupName)
     }
+    New-UdlReportRow -Item "Membri ammessi in $groupName" -Status $(if ($issues.Count -gt 0) { 'Ko' } else { 'Ok' }) -Req 'SC-01', 'SC-02' -Detail ($issues -join '; ')
     if ($null -eq $ClientUser) {
         New-UdlReportRow -Item "Utente non in $groupName" -Status 'NotChecked' -Req 'SC-01', 'SC-02'
         return
@@ -1094,6 +1139,10 @@ function Read-UdlBackup {
             $backup[$section] = @{}
         }
     }
+    # Soglia di blocco (piano 080): assente se mai cambiata; se c'è deve essere un oggetto.
+    if ($backup.Contains('AccountLockout') -and $null -ne $backup['AccountLockout'] -and $backup['AccountLockout'] -isnot [System.Collections.IDictionary]) {
+        throw (Get-UdlMessage -Key 'BackupUnreadable' -Arguments $Path, 'AccountLockout')
+    }
     $backup
 }
 
@@ -1614,6 +1663,424 @@ function Invoke-UdlServiceStep {
     $changed
 }
 
+# --- Soglia di blocco degli account con secedit (piano 080, M-3; SC-02) ---------------------------------------------------
+
+function Get-UdlAccountLockoutKey {
+    <#
+    .SYNOPSIS
+      Chiavi della sezione [System Access] gestite dal lockdown, nell'ordine in cui le scrive secedit /export.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param()
+    @('LockoutBadCount', 'ResetLockoutCount', 'LockoutDuration')
+}
+
+function Get-UdlAccountLockoutSetting {
+    <#
+    .SYNOPSIS
+      Valori desiderati della soglia di blocco (AccountLockout del psd1), convalidati: interi negli intervalli di Windows
+      e ResetLockoutCount <= LockoutDuration (salvo LockoutDuration = 0, blocco fino allo sblocco). Errore se non validi.
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param([Parameter(Mandatory)][hashtable]$Settings)
+    $source = if ($Settings.ContainsKey('AccountLockout')) { $Settings['AccountLockout'] } else { $null }
+    if ($source -isnot [System.Collections.IDictionary]) {
+        throw (Get-UdlMessage -Key 'AccountLockoutInvalid' -Arguments 'sezione assente')
+    }
+    # Intervalli ammessi da Windows (secpol.msc): soglia 0-999, durata 0-99999, azzeramento 1-99999 minuti.
+    $limits = @{ LockoutBadCount = @(0, 999); ResetLockoutCount = @(1, 99999); LockoutDuration = @(0, 99999) }
+    $values = [ordered]@{}
+    foreach ($key in Get-UdlAccountLockoutKey) {
+        if (-not $source.Contains($key) -or $source[$key] -isnot [int]) {
+            throw (Get-UdlMessage -Key 'AccountLockoutInvalid' -Arguments "$key mancante o non intero")
+        }
+        $value = [int]$source[$key]
+        if ($value -lt $limits[$key][0] -or $value -gt $limits[$key][1]) {
+            throw (Get-UdlMessage -Key 'AccountLockoutInvalid' -Arguments "$key = $value fuori dall'intervallo $($limits[$key][0])-$($limits[$key][1])")
+        }
+        $values[$key] = $value
+    }
+    if ($values['LockoutDuration'] -ne 0 -and $values['ResetLockoutCount'] -gt $values['LockoutDuration']) {
+        throw (Get-UdlMessage -Key 'AccountLockoutInvalid' -Arguments "ResetLockoutCount ($($values['ResetLockoutCount'])) maggiore di LockoutDuration ($($values['LockoutDuration']))")
+    }
+    $values
+}
+
+function Format-UdlAccountLockout {
+    <#
+    .SYNOPSIS
+      Testo leggibile dei valori della soglia di blocco ('(assente)' per una chiave non presente).
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][System.Collections.IDictionary]$Values)
+    (@(Get-UdlAccountLockoutKey | ForEach-Object {
+                $value = if ($Values.Contains($_) -and $null -ne $Values[$_]) { [string]$Values[$_] } else { '(assente)' }
+                "$_ = $value"
+            }) -join ', ')
+}
+
+function ConvertFrom-UdlSeceditInf {
+    <#
+    .SYNOPSIS
+      Legge da un INF di secedit /export solo le tre chiavi della soglia di blocco nella sezione indicata. Una chiave
+      assente vale $null (Windows può ometterle quando la soglia è 0).
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][AllowEmptyString()][string[]]$Lines,
+        [Parameter(Mandatory)][string]$Section
+    )
+    $keys = @(Get-UdlAccountLockoutKey)
+    $values = [ordered]@{}
+    foreach ($key in $keys) {
+        $values[$key] = $null
+    }
+    $inSection = $false
+    foreach ($line in $Lines) {
+        $text = $line.Trim()
+        if ($text -match '^\[(.+)\]$') {
+            $inSection = [string]::Equals($Matches[1].Trim(), $Section, [System.StringComparison]::OrdinalIgnoreCase)
+            continue
+        }
+        if ($inSection -and $text -match '^([A-Za-z]+)\s*=\s*(-?\d+)$') {
+            $name = $Matches[1]
+            $number = [int]$Matches[2]
+            $key = @($keys | Where-Object { [string]::Equals($_, $name, [System.StringComparison]::OrdinalIgnoreCase) })
+            if ($key.Count -eq 1) {
+                $values[$key[0]] = $number
+            }
+        }
+    }
+    $values
+}
+
+function ConvertTo-UdlSeceditInf {
+    <#
+    .SYNOPSIS
+      INF minimo per secedit /configure: [Unicode], la sezione con le sole chiavi non nulle, [Version].
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Values,
+        [Parameter(Mandatory)][string]$Section
+    )
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $lines.Add('[Unicode]')
+    $lines.Add('Unicode=yes')
+    $lines.Add("[$Section]")
+    foreach ($key in Get-UdlAccountLockoutKey) {
+        if ($Values.Contains($key) -and $null -ne $Values[$key]) {
+            $lines.Add("$key = $([int]$Values[$key])")
+        }
+    }
+    $lines.Add('[Version]')
+    $lines.Add('signature="$CHICAGO$"')
+    $lines.Add('Revision=1')
+    $lines -join "`r`n"
+}
+
+function Test-UdlAccountLockoutMatch {
+    <#
+    .SYNOPSIS
+      Vero se i valori attuali coincidono con quelli attesi. Con una soglia attesa di 0 (blocco disattivato) conta solo la
+      soglia: durata e azzeramento non si applicano e Windows può ometterli. Le chiavi attese nulle non si confrontano.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Current,
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Desired
+    )
+    $keys = @(Get-UdlAccountLockoutKey)
+    if ($Desired.Contains('LockoutBadCount') -and $null -ne $Desired['LockoutBadCount'] -and [int]$Desired['LockoutBadCount'] -eq 0) {
+        $keys = @('LockoutBadCount')
+    }
+    foreach ($key in $keys) {
+        if (-not $Desired.Contains($key) -or $null -eq $Desired[$key]) {
+            continue
+        }
+        if (-not $Current.Contains($key) -or $null -eq $Current[$key] -or [int]$Current[$key] -ne [int]$Desired[$key]) {
+            return $false
+        }
+    }
+    $true
+}
+
+function Invoke-UdlSeceditExe {
+    <#
+    .SYNOPSIS
+      Esegue secedit.exe solo con '/export /cfg <file> /areas SECURITYPOLICY' o
+      '/configure /db <file> /cfg <file> /areas SECURITYPOLICY /quiet' (percorsi assoluti) e si ferma se il codice di
+      uscita non è 0. La conferma ShouldProcess la chiede il chiamante.
+    .DESCRIPTION
+      DA VERIFICARE SUL PC PILOTA: codici di uscita di secedit (0 = riuscito) e assenza di richieste interattive con /quiet.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string[]]$Arguments)
+    $isPath = { param($value) -not [string]::IsNullOrWhiteSpace($value) -and -not $value.StartsWith('/') -and [System.IO.Path]::IsPathFullyQualified($value) }
+    $export = $Arguments.Count -eq 5 -and $Arguments[0] -eq '/export' -and $Arguments[1] -eq '/cfg' -and (& $isPath $Arguments[2]) -and
+    $Arguments[3] -eq '/areas' -and $Arguments[4] -eq 'SECURITYPOLICY'
+    $configure = $Arguments.Count -eq 8 -and $Arguments[0] -eq '/configure' -and $Arguments[1] -eq '/db' -and (& $isPath $Arguments[2]) -and
+    $Arguments[3] -eq '/cfg' -and (& $isPath $Arguments[4]) -and $Arguments[5] -eq '/areas' -and $Arguments[6] -eq 'SECURITYPOLICY' -and $Arguments[7] -eq '/quiet'
+    if (-not ($export -or $configure)) {
+        throw (Get-UdlMessage -Key 'SeceditRejected' -Arguments ($Arguments -join ' '))
+    }
+    $output = & secedit.exe @Arguments 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw (Get-UdlMessage -Key 'SeceditFailed' -Arguments $Arguments[0], $LASTEXITCODE, (($output | Out-String).Trim()))
+    }
+}
+
+function New-UdlSeceditWorkFolder {
+    <#
+    .SYNOPSIS
+      Cartella temporanea per i file di secedit dentro la cartella protetta del lockdown (creata con le regole del 055 se
+      manca): <ProgramData>\Underdome\Lockdown\secedit-<casuale>. La conferma la chiede il chiamante.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'La conferma la chiede il chiamante con il $PSCmdlet dello script (parametro Cmdlet).')]
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][hashtable]$Settings)
+    $folder = Split-Path -Parent (Get-UdlBackupPath -Settings $Settings)
+    $problem = Get-UdlDirectoryProblem -Path $folder -TrustedOwnerSids $Settings.BackupTrustedOwnerSids
+    if ($null -ne $problem) {
+        throw (Get-UdlMessage -Key 'BackupFolderUnsafe' -Arguments $folder, $problem)
+    }
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+        New-UdlProtectedDirectory -Path $folder -OwnerSid $Settings.BackupOwnerSid -FullControlSids $Settings.BackupFullControlSids
+    }
+    $work = Join-Path -Path $folder -ChildPath "$($Settings.SeceditWorkFolderPrefix)$([guid]::NewGuid().ToString('N'))"
+    $null = New-Item -ItemType Directory -Path $work
+    $work
+}
+
+function Remove-UdlSeceditWorkFolder {
+    <#
+    .SYNOPSIS
+      Cancella la cartella temporanea di secedit (anche i file del database creati da /configure). Solo una cartella
+      secedit-* direttamente dentro la cartella del lockdown; se la cancellazione fallisce, avviso con il percorso.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Pulizia in finally della cartella temporanea creata dallo stesso passo, già confermato.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][string]$Path
+    )
+    $folder = Split-Path -Parent (Get-UdlBackupPath -Settings $Settings)
+    $parent = Split-Path -Parent $Path
+    $leaf = Split-Path -Leaf $Path
+    if (-not [string]::Equals($parent, $folder, [System.StringComparison]::OrdinalIgnoreCase) -or
+        -not $leaf.StartsWith([string]$Settings.SeceditWorkFolderPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Cartella temporanea di secedit inattesa: '$Path'."
+    }
+    if (-not (Test-Path -LiteralPath $Path)) {
+        return
+    }
+    try {
+        Remove-Item -LiteralPath $Path -Recurse -Force
+    }
+    catch {
+        Write-Warning "Cartella temporanea di secedit non cancellata ('$Path'): $($_.Exception.Message). Cancellala a mano."
+    }
+}
+
+function Read-UdlAccountLockout {
+    <#
+    .SYNOPSIS
+      Soglia di blocco attuale: secedit /export della sola area SECURITYPOLICY nella cartella temporanea, poi lettura
+      delle tre chiavi di [System Access] (file Unicode scritto da secedit).
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][string]$WorkFolder
+    )
+    $file = Join-Path -Path $WorkFolder -ChildPath 'export.inf'
+    Invoke-UdlSeceditExe -Arguments @('/export', '/cfg', $file, '/areas', 'SECURITYPOLICY')
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        throw (Get-UdlMessage -Key 'SeceditExportMissing' -Arguments $file)
+    }
+    $lines = @(Get-Content -LiteralPath $file -Encoding Unicode)
+    ConvertFrom-UdlSeceditInf -Lines $lines -Section $Settings.SeceditSection
+}
+
+function Write-UdlAccountLockout {
+    <#
+    .SYNOPSIS
+      Scrive la soglia di blocco: INF minimo nella cartella temporanea, poi secedit /configure con un database temporaneo
+      e la sola area SECURITYPOLICY. La conferma la chiede il chiamante.
+    .DESCRIPTION
+      DA VERIFICARE SUL PC PILOTA: secedit applica le tre chiavi insieme (ResetLockoutCount <= LockoutDuration anche
+      quando i valori precedenti erano più piccoli di quelli nuovi).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][string]$WorkFolder,
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Values
+    )
+    $inf = Join-Path -Path $WorkFolder -ChildPath 'configure.inf'
+    $database = Join-Path -Path $WorkFolder -ChildPath 'configure.sdb'
+    Set-Content -LiteralPath $inf -Value (ConvertTo-UdlSeceditInf -Values $Values -Section $Settings.SeceditSection) -Encoding Unicode
+    Invoke-UdlSeceditExe -Arguments @('/configure', '/db', $database, '/cfg', $inf, '/areas', 'SECURITYPOLICY', '/quiet')
+}
+
+function Invoke-UdlAccountLockoutStep {
+    <#
+    .SYNOPSIS
+      Soglia di blocco degli account (piano 080, M-3; SC-02): lettura con secedit e scrittura solo se diversa, con il
+      backup dei valori precedenti la prima volta (tipo di voce AccountLockout). File temporanei sempre cancellati.
+      Restituisce 1 se ha scritto, altrimenti 0.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'ShouldProcess del $PSCmdlet dello script chiamante (parametro Cmdlet): -WhatIf e -Confirm dello script valgono qui.')]
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory)][System.Management.Automation.PSCmdlet]$Cmdlet,
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Backup,
+        [Parameter(Mandatory)][string]$BackupPath
+    )
+    $desired = Get-UdlAccountLockoutSetting -Settings $Settings
+    $target = 'Criterio di sicurezza locale: blocco degli account'
+    $summary = Format-UdlAccountLockout -Values $desired
+    $req = ($Settings.AccountLockoutReq -join ', ')
+    if (-not $Cmdlet.ShouldProcess($target, "Lettura con secedit /export (file temporanei nella cartella del backup) e, se diversa, impostazione a $summary [$req]")) {
+        return 0
+    }
+    $work = New-UdlSeceditWorkFolder -Settings $Settings
+    try {
+        $current = Read-UdlAccountLockout -Settings $Settings -WorkFolder $work
+        if (Test-UdlAccountLockoutMatch -Current $current -Desired $desired) {
+            return 0
+        }
+        if (-not $Cmdlet.ShouldProcess($target, "Impostazione con secedit /configure: $summary (prima: $(Format-UdlAccountLockout -Values $current)) [$req]")) {
+            return 0
+        }
+        if (-not $Backup.Contains('AccountLockout') -or $null -eq $Backup['AccountLockout']) {
+            $previous = [ordered]@{}
+            foreach ($key in Get-UdlAccountLockoutKey) {
+                $previous[$key] = $current[$key]
+            }
+            $Backup['AccountLockout'] = $previous
+            Save-UdlBackup -Backup $Backup -Path $BackupPath -Settings $Settings
+        }
+        Write-UdlAccountLockout -Settings $Settings -WorkFolder $work -Values $desired
+        1
+    }
+    finally {
+        Remove-UdlSeceditWorkFolder -Settings $Settings -Path $work
+    }
+}
+
+function Get-UdlAccountLockoutReportRow {
+    <#
+    .SYNOPSIS
+      Tre righe OK/KO (una per chiave) della soglia di blocco, lette con secedit /export (sola lettura; la cartella
+      temporanea si crea solo con la conferma del chiamante, altrimenti NON VERIFICATO). Un errore di secedit dà KO.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'ShouldProcess del $PSCmdlet dello script chiamante (parametro Cmdlet): -WhatIf e -Confirm dello script valgono qui.')]
+    [CmdletBinding()]
+    [OutputType([pscustomobject[]])]
+    param(
+        [Parameter(Mandatory)][System.Management.Automation.PSCmdlet]$Cmdlet,
+        [Parameter(Mandatory)][hashtable]$Settings
+    )
+    $desired = Get-UdlAccountLockoutSetting -Settings $Settings
+    $req = @($Settings.AccountLockoutReq)
+    if (-not $Cmdlet.ShouldProcess('Criterio di sicurezza locale: blocco degli account', 'Lettura temporanea con secedit /export per la verifica')) {
+        foreach ($key in Get-UdlAccountLockoutKey) {
+            New-UdlReportRow -Item "Blocco degli account: $key" -Status 'NotChecked' -Req $req
+        }
+        return
+    }
+    $current = $null
+    $failure = ''
+    $work = $null
+    try {
+        $work = New-UdlSeceditWorkFolder -Settings $Settings
+        $current = Read-UdlAccountLockout -Settings $Settings -WorkFolder $work
+    }
+    catch {
+        $failure = $_.Exception.Message
+    }
+    finally {
+        if ($null -ne $work) {
+            Remove-UdlSeceditWorkFolder -Settings $Settings -Path $work
+        }
+    }
+    $disabled = [int]$desired['LockoutBadCount'] -eq 0
+    foreach ($key in Get-UdlAccountLockoutKey) {
+        $item = "Blocco degli account: $key"
+        if ($null -eq $current) {
+            New-UdlReportRow -Item $item -Status 'Ko' -Req $req -Detail $failure
+            continue
+        }
+        $actual = if ($null -ne $current[$key]) { [string]$current[$key] } else { '(assente)' }
+        if ($disabled -and $key -ne 'LockoutBadCount') {
+            New-UdlReportRow -Item $item -Status 'Info' -Req $req -Detail "$actual (soglia 0: non si applica)"
+            continue
+        }
+        $ok = $null -ne $current[$key] -and [int]$current[$key] -eq [int]$desired[$key]
+        $detail = if ($ok) { $actual } else { "$actual, atteso $($desired[$key])" }
+        New-UdlReportRow -Item $item -Status $(if ($ok) { 'Ok' } else { 'Ko' }) -Req $req -Detail $detail
+    }
+}
+
+function Restore-UdlAccountLockout {
+    <#
+    .SYNOPSIS
+      Riporta la soglia di blocco ai valori del backup (Remove-UnderdomeLockdown.ps1): Restored se già uguali o riscritti,
+      Skipped se rifiutato con -Confirm o -WhatIf. Con una soglia precedente di 0 si riscrive solo la soglia.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Usa ShouldProcess del $PSCmdlet dello script chiamante.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'ShouldProcess del $PSCmdlet dello script chiamante (parametro Cmdlet): -WhatIf e -Confirm dello script valgono qui.')]
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][System.Management.Automation.PSCmdlet]$Cmdlet,
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Item
+    )
+    $target = [ordered]@{}
+    foreach ($key in Get-UdlAccountLockoutKey) {
+        $target[$key] = if ($Item.Contains($key) -and $null -ne $Item[$key]) { [int]$Item[$key] } else { $null }
+    }
+    if ($null -ne $target['LockoutBadCount'] -and $target['LockoutBadCount'] -eq 0) {
+        $target['ResetLockoutCount'] = $null
+        $target['LockoutDuration'] = $null
+    }
+    if (@($target.Values | Where-Object { $null -ne $_ }).Count -eq 0) {
+        return 'Restored'
+    }
+    $name = 'Criterio di sicurezza locale: blocco degli account'
+    $summary = Format-UdlAccountLockout -Values $target
+    if (-not $Cmdlet.ShouldProcess($name, "Lettura con secedit /export e, se diversa, ripristino dei valori precedenti ($summary)")) {
+        return 'Skipped'
+    }
+    $work = New-UdlSeceditWorkFolder -Settings $Settings
+    try {
+        $current = Read-UdlAccountLockout -Settings $Settings -WorkFolder $work
+        if (Test-UdlAccountLockoutMatch -Current $current -Desired $target) {
+            return 'Restored'
+        }
+        if (-not $Cmdlet.ShouldProcess($name, "Ripristino con secedit /configure: $summary")) {
+            return 'Skipped'
+        }
+        Write-UdlAccountLockout -Settings $Settings -WorkFolder $work -Values $target
+        'Restored'
+    }
+    finally {
+        Remove-UdlSeceditWorkFolder -Settings $Settings -Path $work
+    }
+}
+
 # --- Browser (SC-12, Q124 = A) ----------------------------------------------------------------------------------------
 
 function Get-UdlUninstallDisplayName {
@@ -1775,16 +2242,34 @@ function Write-UdlExistingProfileWarning {
 
 # --- Ripristino (Remove-UnderdomeLockdown.ps1) -----------------------------------------------------------------------
 
+function New-UdlRestoreOutcome {
+    <#
+    .SYNOPSIS
+      Esito del ripristino di una voce (piano 080, M-4): Key (chiave della voce, mai il valore), Outcome (Restored |
+      Skipped | Failed).
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Crea solo un oggetto in memoria.')]
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][string]$Key,
+        [Parameter(Mandatory)][ValidateSet('Restored', 'Skipped', 'Failed')][string]$Outcome
+    )
+    [pscustomobject]@{ Key = $Key; Outcome = $Outcome }
+}
+
 function Restore-UdlRegistryBackupEntry {
     <#
     .SYNOPSIS
-      Riporta una voce al valore salvato nel backup, o la elimina se prima non c'era. Le voci sensibili esistenti
-      non si ripristinano (il dato non è nel backup): solo un avviso. Vero se ha scritto.
+      Riporta una voce al valore salvato nel backup, o la elimina se prima non c'era. Restituisce Restored (già al valore
+      salvato o riscritta) o Skipped (rifiutata con -Confirm o -WhatIf); un errore di scrittura si propaga al chiamante.
+      Le voci sensibili esistenti non si possono ripristinare (il dato non è nel backup): avviso ed esito Restored, così
+      non bloccano l'archiviazione del backup.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Usa ShouldProcess del $PSCmdlet dello script chiamante.')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'ShouldProcess del $PSCmdlet dello script chiamante (parametro Cmdlet): -WhatIf e -Confirm dello script valgono qui.')]
     [CmdletBinding()]
-    [OutputType([bool])]
+    [OutputType([string])]
     param(
         [Parameter(Mandatory)][System.Management.Automation.PSCmdlet]$Cmdlet,
         [Parameter(Mandatory)][hashtable]$Settings,
@@ -1794,7 +2279,7 @@ function Restore-UdlRegistryBackupEntry {
     $name = [string]$Item['Name']
     if ([bool]$Item['Existed'] -and [bool]$Item['Sensitive']) {
         Write-Warning (Get-UdlMessage -Key 'SensitiveNotRestored' -Arguments $name)
-        return $false
+        return 'Restored'
     }
     $current = Get-UdlRegistryValue -Path $path -Name $name
     if ([bool]$Item['Existed']) {
@@ -1802,33 +2287,34 @@ function Restore-UdlRegistryBackupEntry {
         $value = ConvertFrom-UdlBackupData -Value $Item['Value'] -Kind $kind
         $target = [pscustomobject]@{ Ensure = 'Present'; Type = $kind; Value = $value }
         if (Test-UdlRegistryValueMatch -Current $current -Entry $target) {
-            return $false
+            return 'Restored'
         }
         if (-not $Cmdlet.ShouldProcess("$path\$name", "Ripristino del valore precedente '$(Format-UdlRegistryValue -Value $value -Kind $kind)' ($kind)")) {
-            return $false
+            return 'Skipped'
         }
         Set-UdlRegistryValue -Path $path -Name $name -Kind $kind -Value $value
-        return $true
+        return 'Restored'
     }
     if (-not $current.Exists) {
-        return $false
+        return 'Restored'
     }
     if (-not $Cmdlet.ShouldProcess("$path\$name", 'Eliminazione del valore creato dal lockdown')) {
-        return $false
+        return 'Skipped'
     }
     Remove-UdlRegistryValue -Path $path -Name $name
-    $true
+    'Restored'
 }
 
 function Restore-UdlKeyAclBackupEntry {
     <#
     .SYNOPSIS
-      Riapplica l'SDDL salvato di una chiave dei criteri, se la chiave esiste e l'ACL è diversa. Vero se ha scritto.
+      Riapplica l'SDDL salvato di una chiave dei criteri, se la chiave esiste e l'ACL è diversa. Restored o Skipped; un
+      errore si propaga al chiamante.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Usa ShouldProcess del $PSCmdlet dello script chiamante.')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'ShouldProcess del $PSCmdlet dello script chiamante (parametro Cmdlet): -WhatIf e -Confirm dello script valgono qui.')]
     [CmdletBinding()]
-    [OutputType([bool])]
+    [OutputType([string])]
     param(
         [Parameter(Mandatory)][System.Management.Automation.PSCmdlet]$Cmdlet,
         [Parameter(Mandatory)][hashtable]$Settings,
@@ -1837,98 +2323,203 @@ function Restore-UdlKeyAclBackupEntry {
     $path = ConvertTo-UdlProviderPath -Scope $Item['Scope'] -Path $Item['Path'] -MountName $Settings.DefaultHiveMountName
     $current = Get-UdlRegistryKeySddl -Path $path
     if ($null -eq $current -or $current -eq [string]$Item['Sddl']) {
-        return $false
+        return 'Restored'
     }
     if (-not $Cmdlet.ShouldProcess($path, 'Ripristino dell''ACL precedente')) {
-        return $false
+        return 'Skipped'
     }
     Set-UdlRegistryKeySddl -Path $path -Sddl ([string]$Item['Sddl'])
-    $true
+    'Restored'
+}
+
+function Restore-UdlServiceBackupEntry {
+    <#
+    .SYNOPSIS
+      Riporta un servizio al tipo d'avvio salvato. Restored (già uguale, riscritto o servizio non più presente) o
+      Skipped; un errore si propaga al chiamante.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Usa ShouldProcess del $PSCmdlet dello script chiamante.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'ShouldProcess del $PSCmdlet dello script chiamante (parametro Cmdlet): -WhatIf e -Confirm dello script valgono qui.')]
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][System.Management.Automation.PSCmdlet]$Cmdlet,
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Item
+    )
+    $previous = [string]$Item['StartType']
+    $service = Get-Service -Name $Name -ErrorAction SilentlyContinue
+    if ($null -eq $service -or [string]$service.StartType -eq $previous) {
+        return 'Restored'
+    }
+    if (-not $Cmdlet.ShouldProcess($Name, "Tipo d'avvio precedente $previous")) {
+        return 'Skipped'
+    }
+    Set-Service -Name $Name -StartupType $previous
+    'Restored'
+}
+
+function Invoke-UdlRestoreItem {
+    <#
+    .SYNOPSIS
+      Ripristina una voce del backup (Registry, KeyAcl, Service, AccountLockout) e ne restituisce l'esito; un errore
+      diventa Failed con un avviso che riporta la chiave e il messaggio (mai il valore salvato).
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'ShouldProcess del $PSCmdlet dello script chiamante (parametro Cmdlet): -WhatIf e -Confirm dello script valgono qui.')]
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][System.Management.Automation.PSCmdlet]$Cmdlet,
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][ValidateSet('Registry', 'KeyAcl', 'Service', 'AccountLockout')][string]$Kind,
+        [Parameter(Mandatory)][string]$Key,
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Item
+    )
+    try {
+        $outcome = switch ($Kind) {
+            'Registry' { Restore-UdlRegistryBackupEntry -Cmdlet $Cmdlet -Settings $Settings -Item $Item }
+            'KeyAcl' { Restore-UdlKeyAclBackupEntry -Cmdlet $Cmdlet -Settings $Settings -Item $Item }
+            'Service' { Restore-UdlServiceBackupEntry -Cmdlet $Cmdlet -Name $Key -Item $Item }
+            'AccountLockout' { Restore-UdlAccountLockout -Cmdlet $Cmdlet -Settings $Settings -Item $Item }
+        }
+        New-UdlRestoreOutcome -Key "${Kind}:$Key" -Outcome ([string]$outcome)
+    }
+    catch {
+        Write-Warning (Get-UdlMessage -Key 'RestoreEntryFailed' -Arguments "${Kind}:$Key", $_.Exception.Message)
+        New-UdlRestoreOutcome -Key "${Kind}:$Key" -Outcome 'Failed'
+    }
 }
 
 function Invoke-UdlRestore {
     <#
     .SYNOPSIS
       Ripristina dal backup tutte le voci di registro (HKLM e hive predefinito, smontato in finally), le ACL delle
-      chiavi dei criteri e i tipi d'avvio dei servizi (NF-08). AutoAdminLogon non si ripristina: lo imposta a 0 lo script.
-      Restituisce il numero di modifiche.
+      chiavi dei criteri, i tipi d'avvio dei servizi e la soglia di blocco degli account (NF-08). AutoAdminLogon non si
+      ripristina: lo imposta a 0 lo script.
+    .DESCRIPTION
+      Piano 080, M-4: restituisce l'esito di ogni voce (New-UdlRestoreOutcome): Restored, Skipped (rifiutata con
+      -Confirm o -WhatIf) o Failed (errore, con avviso). Un errore su una voce non ferma le altre. Se l'hive non si monta,
+      tutte le voci dell'hive sono Failed; se non si smonta, c'è un esito Failed in più con la chiave dell'hive.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'ShouldProcess del $PSCmdlet dello script chiamante (parametro Cmdlet): -WhatIf e -Confirm dello script valgono qui.')]
     [CmdletBinding()]
-    [OutputType([int])]
+    [OutputType([pscustomobject[]])]
     param(
         [Parameter(Mandatory)][System.Management.Automation.PSCmdlet]$Cmdlet,
         [Parameter(Mandatory)][hashtable]$Settings,
         [Parameter(Mandatory)][System.Collections.IDictionary]$Backup
     )
-    $changed = 0
+    $outcomes = [System.Collections.Generic.List[object]]::new()
     $autoAdminKey = Get-UdlBackupKey -Scope 'Machine' -Path $Settings.Winlogon.Path -Name 'AutoAdminLogon'
     $machine = @($Backup['Registry'].Keys | Sort-Object | Where-Object { $Backup['Registry'][$_]['Scope'] -eq 'Machine' -and $_ -ne $autoAdminKey })
     foreach ($key in $machine) {
-        if (Restore-UdlRegistryBackupEntry -Cmdlet $Cmdlet -Settings $Settings -Item $Backup['Registry'][$key]) {
-            $changed++
-        }
+        $outcomes.Add((Invoke-UdlRestoreItem -Cmdlet $Cmdlet -Settings $Settings -Kind 'Registry' -Key $key -Item $Backup['Registry'][$key]))
     }
+
     $defaultUser = @($Backup['Registry'].Keys | Sort-Object | Where-Object { $Backup['Registry'][$_]['Scope'] -eq 'DefaultUser' })
     $acl = @($Backup['KeyAcl'].Keys | Sort-Object)
-    if (($defaultUser.Count + $acl.Count) -gt 0 -and
-        $Cmdlet.ShouldProcess("HKU\$($Settings.DefaultHiveMountName)", "Montaggio temporaneo dell'hive del profilo predefinito e ripristino di $($defaultUser.Count) valori e $($acl.Count) ACL")) {
-        Mount-UdlDefaultUserHive -Settings $Settings
-        try {
-            foreach ($key in $defaultUser) {
-                if (Restore-UdlRegistryBackupEntry -Cmdlet $Cmdlet -Settings $Settings -Item $Backup['Registry'][$key]) {
-                    $changed++
+    if (($defaultUser.Count + $acl.Count) -gt 0) {
+        $hiveKeys = @($defaultUser | ForEach-Object { "Registry:$_" }) + @($acl | ForEach-Object { "KeyAcl:$_" })
+        if ($Cmdlet.ShouldProcess("HKU\$($Settings.DefaultHiveMountName)", "Montaggio temporaneo dell'hive del profilo predefinito e ripristino di $($defaultUser.Count) valori e $($acl.Count) ACL")) {
+            $mounted = $false
+            try {
+                Mount-UdlDefaultUserHive -Settings $Settings
+                $mounted = $true
+            }
+            catch {
+                Write-Warning (Get-UdlMessage -Key 'RestoreEntryFailed' -Arguments "HKU\$($Settings.DefaultHiveMountName)", $_.Exception.Message)
+                foreach ($hiveKey in $hiveKeys) {
+                    $outcomes.Add((New-UdlRestoreOutcome -Key $hiveKey -Outcome 'Failed'))
                 }
             }
-            foreach ($key in $acl) {
-                if (Restore-UdlKeyAclBackupEntry -Cmdlet $Cmdlet -Settings $Settings -Item $Backup['KeyAcl'][$key]) {
-                    $changed++
+            if ($mounted) {
+                try {
+                    foreach ($key in $defaultUser) {
+                        $outcomes.Add((Invoke-UdlRestoreItem -Cmdlet $Cmdlet -Settings $Settings -Kind 'Registry' -Key $key -Item $Backup['Registry'][$key]))
+                    }
+                    foreach ($key in $acl) {
+                        $outcomes.Add((Invoke-UdlRestoreItem -Cmdlet $Cmdlet -Settings $Settings -Kind 'KeyAcl' -Key $key -Item $Backup['KeyAcl'][$key]))
+                    }
+                }
+                finally {
+                    try {
+                        Dismount-UdlDefaultUserHive -Settings $Settings
+                    }
+                    catch {
+                        Write-Warning $_.Exception.Message
+                        $outcomes.Add((New-UdlRestoreOutcome -Key "HKU\$($Settings.DefaultHiveMountName)" -Outcome 'Failed'))
+                    }
                 }
             }
         }
-        finally {
-            Dismount-UdlDefaultUserHive -Settings $Settings
+        else {
+            foreach ($hiveKey in $hiveKeys) {
+                $outcomes.Add((New-UdlRestoreOutcome -Key $hiveKey -Outcome 'Skipped'))
+            }
         }
     }
+
     foreach ($name in @($Backup['Services'].Keys | Sort-Object)) {
-        $previous = [string]$Backup['Services'][$name]['StartType']
-        $service = Get-Service -Name $name -ErrorAction SilentlyContinue
-        if ($null -ne $service -and [string]$service.StartType -ne $previous -and
-            $Cmdlet.ShouldProcess($name, "Tipo d'avvio precedente $previous")) {
-            Set-Service -Name $name -StartupType $previous
-            $changed++
-        }
+        $outcomes.Add((Invoke-UdlRestoreItem -Cmdlet $Cmdlet -Settings $Settings -Kind 'Service' -Key $name -Item $Backup['Services'][$name]))
     }
-    $changed
+
+    if ($Backup.Contains('AccountLockout') -and $Backup['AccountLockout'] -is [System.Collections.IDictionary]) {
+        $outcomes.Add((Invoke-UdlRestoreItem -Cmdlet $Cmdlet -Settings $Settings -Kind 'AccountLockout' -Key 'System Access' -Item $Backup['AccountLockout']))
+    }
+    $outcomes.ToArray()
 }
 
 function Invoke-UdlAutoLogonRemoval {
     <#
     .SYNOPSIS
-      AutoAdminLogon = 0 e segreto LSA DefaultPassword cancellato (piano 072, par. 5.6). Numero di modifiche.
+      AutoAdminLogon = 0 e segreto LSA DefaultPassword cancellato (piano 072, par. 5.6). Restituisce l'esito dei due passi
+      (piano 080, M-4): Restored, Skipped o Failed (errore, con avviso).
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'ShouldProcess del $PSCmdlet dello script chiamante (parametro Cmdlet): -WhatIf e -Confirm dello script valgono qui.')]
     [CmdletBinding()]
-    [OutputType([int])]
+    [OutputType([pscustomobject[]])]
     param(
         [Parameter(Mandatory)][System.Management.Automation.PSCmdlet]$Cmdlet,
         [Parameter(Mandatory)][hashtable]$Settings
     )
-    $changed = 0
     $path = ConvertTo-UdlProviderPath -Scope 'Machine' -Path $Settings.Winlogon.Path -MountName $Settings.DefaultHiveMountName
-    $disabled = [pscustomobject]@{ Ensure = 'Present'; Type = 'String'; Value = [string]$Settings.Winlogon.DisabledAutoAdminLogon }
-    $current = Get-UdlRegistryValue -Path $path -Name 'AutoAdminLogon'
-    if (-not (Test-UdlRegistryValueMatch -Current $current -Entry $disabled) -and
-        $Cmdlet.ShouldProcess("$path\AutoAdminLogon", "Impostazione a '$($disabled.Value)' (accesso automatico disattivato)")) {
-        Set-UdlRegistryValue -Path $path -Name 'AutoAdminLogon' -Kind 'String' -Value $disabled.Value
-        $changed++
+    $autoAdminKey = 'Winlogon:AutoAdminLogon'
+    try {
+        $disabled = [pscustomobject]@{ Ensure = 'Present'; Type = 'String'; Value = [string]$Settings.Winlogon.DisabledAutoAdminLogon }
+        $current = Get-UdlRegistryValue -Path $path -Name 'AutoAdminLogon'
+        if (Test-UdlRegistryValueMatch -Current $current -Entry $disabled) {
+            New-UdlRestoreOutcome -Key $autoAdminKey -Outcome 'Restored'
+        }
+        elseif ($Cmdlet.ShouldProcess("$path\AutoAdminLogon", "Impostazione a '$($disabled.Value)' (accesso automatico disattivato)")) {
+            Set-UdlRegistryValue -Path $path -Name 'AutoAdminLogon' -Kind 'String' -Value $disabled.Value
+            New-UdlRestoreOutcome -Key $autoAdminKey -Outcome 'Restored'
+        }
+        else {
+            New-UdlRestoreOutcome -Key $autoAdminKey -Outcome 'Skipped'
+        }
     }
-    if ((Test-LsaDefaultPassword) -ne 'Absent' -and
-        $Cmdlet.ShouldProcess("LSA $($Settings.Winlogon.LsaSecretName)", 'Cancellazione del segreto con la password del cliente')) {
-        Clear-LsaDefaultPassword
-        $changed++
+    catch {
+        Write-Warning (Get-UdlMessage -Key 'RestoreEntryFailed' -Arguments $autoAdminKey, $_.Exception.Message)
+        New-UdlRestoreOutcome -Key $autoAdminKey -Outcome 'Failed'
     }
-    $changed
+
+    $lsaKey = "LSA:$($Settings.Winlogon.LsaSecretName)"
+    try {
+        if ((Test-LsaDefaultPassword) -eq 'Absent') {
+            New-UdlRestoreOutcome -Key $lsaKey -Outcome 'Restored'
+        }
+        elseif ($Cmdlet.ShouldProcess("LSA $($Settings.Winlogon.LsaSecretName)", 'Cancellazione del segreto con la password del cliente')) {
+            Clear-LsaDefaultPassword
+            New-UdlRestoreOutcome -Key $lsaKey -Outcome 'Restored'
+        }
+        else {
+            New-UdlRestoreOutcome -Key $lsaKey -Outcome 'Skipped'
+        }
+    }
+    catch {
+        Write-Warning (Get-UdlMessage -Key 'RestoreEntryFailed' -Arguments $lsaKey, $_.Exception.Message)
+        New-UdlRestoreOutcome -Key $lsaKey -Outcome 'Failed'
+    }
 }
 
 function Invoke-UdlClientUserRemoval {
@@ -1967,7 +2558,8 @@ function Invoke-UdlClientUserRemoval {
 function Invoke-UdlBackupArchive {
     <#
     .SYNOPSIS
-      Rinomina backup.json in backup-<data UTC>.json dopo un ripristino riuscito.
+      Rinomina backup.json in backup-<data UTC>.json. Lo script la chiama solo se tutte le voci sono state ripristinate
+      (piano 080, M-4).
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'ShouldProcess del $PSCmdlet dello script chiamante (parametro Cmdlet): -WhatIf e -Confirm dello script valgono qui.')]
     [CmdletBinding()]
@@ -2082,8 +2674,11 @@ function Get-UdlLockdownReport {
     $winlogon = @(Get-UdlWinlogonEntry -Settings $Settings -ClientUserName $ClientUserName -ComputerName $env:COMPUTERNAME)
     Get-UdlRegistryReportRow -Settings $Settings -Entries $winlogon
 
-    # Voci di macchina e Scancode Map (AG-13, SC-12, AG-05)
+    # Voci di macchina e Scancode Map (AG-13, SC-12, AG-05, SC-02, SC-04)
     Get-UdlRegistryReportRow -Settings $Settings -Entries @(Get-UdlMachineEntry -Settings $Settings)
+
+    # Soglia di blocco degli account (piano 080, M-3; SC-02)
+    Get-UdlAccountLockoutReportRow -Cmdlet $Cmdlet -Settings $Settings
 
     # Segnaposto (AG-06)
     $hostExists = Test-Path -LiteralPath $sessionHost -PathType Leaf
@@ -3220,10 +3815,10 @@ function ConvertFrom-UdlAppLockerPathVariable {
     foreach ($variable in $expansions.Keys) {
         if ($Path.StartsWith($variable, [System.StringComparison]::OrdinalIgnoreCase)) {
             $rest = $Path.Substring($variable.Length)
-            return , @($expansions[$variable] | Where-Object { -not [string]::IsNullOrEmpty($_) } | ForEach-Object { "$_$rest" } | Select-Object -Unique)
+            return @($expansions[$variable] | Where-Object { -not [string]::IsNullOrEmpty($_) } | ForEach-Object { "$_$rest" } | Select-Object -Unique)
         }
     }
-    , @($Path)
+    $Path
 }
 
 function Get-UdlDenyListSearchFolder {
@@ -3253,7 +3848,7 @@ function Get-UdlDenyListSearchFolder {
             }
         }
     }
-    , $folders.ToArray()
+    $folders.ToArray()
 }
 
 function Find-UdlDenyListFile {
@@ -3287,7 +3882,7 @@ function Find-UdlDenyListFile {
             $found.Add($candidate)
         }
     }
-    , $found.ToArray()
+    $found.ToArray()
 }
 
 function Get-UdlAppLockerFileInformation {
@@ -3539,7 +4134,7 @@ Export-ModuleMember -Function @(
     'Get-UdlSetting', 'Get-UdlMessage', 'Get-UdlStatus'
     'Test-UdlIsAdministrator', 'Get-UdlInstalledSessionMode', 'Test-UdlDefaultHiveMounted', 'Assert-UdlPrerequisite'
     'Get-UdlClientUser', 'Test-UdlLocalGroupMember', 'Test-UdlClientUserIsAdministrator', 'New-UdlClientPassword'
-    'Get-UdlLocalGroupSid', 'Get-UdlMaintainerAdministrator', 'Get-UdlMaintainerPlan', 'Invoke-UdlMaintainerGroupStep', 'Get-UdlMaintainerReportRow'
+    'Get-UdlLocalGroupSid', 'Get-UdlMaintainerMemberReport', 'Get-UdlMaintainerAdministrator', 'Get-UdlMaintainerPlan', 'Invoke-UdlMaintainerGroupStep', 'Get-UdlMaintainerReportRow'
     'Get-UdlUserProfile', 'Get-UdlWindowsEdition'
     'Initialize-UdlLsaInterop', 'Set-LsaDefaultPassword', 'Clear-LsaDefaultPassword', 'Test-LsaDefaultPassword'
     'ConvertTo-UdlProviderPath', 'Get-UdlRegistryValue', 'ConvertTo-UdlRegistryData', 'Set-UdlRegistryValue', 'Remove-UdlRegistryValue'
@@ -3552,8 +4147,11 @@ Export-ModuleMember -Function @(
     'Add-UdlRegistryBackupEntry', 'Set-UdlDesiredRegistryValue', 'Invoke-UdlRegistryEntrySet'
     'Get-UdlPolicyKeySddl', 'Test-UdlPolicyKeySddl', 'Invoke-UdlPolicyKeyAclStep', 'Invoke-UdlDefaultUserStep'
     'Invoke-UdlClientAccountStep', 'Invoke-UdlAutoLogonStep', 'Invoke-UdlServiceStep'
+    'Get-UdlAccountLockoutKey', 'Get-UdlAccountLockoutSetting', 'Format-UdlAccountLockout', 'ConvertFrom-UdlSeceditInf', 'ConvertTo-UdlSeceditInf'
+    'Test-UdlAccountLockoutMatch', 'Invoke-UdlSeceditExe', 'New-UdlSeceditWorkFolder', 'Remove-UdlSeceditWorkFolder', 'Read-UdlAccountLockout'
+    'Write-UdlAccountLockout', 'Invoke-UdlAccountLockoutStep', 'Get-UdlAccountLockoutReportRow', 'Restore-UdlAccountLockout'
     'Get-UdlUninstallDisplayName', 'Test-UdlAppPath', 'Get-UdlProgramFilesFolder', 'Get-UdlBrowserFinding', 'Write-UdlBrowserWarning', 'Write-UdlScancodeMapWarning', 'Write-UdlExistingProfileWarning'
-    'Restore-UdlRegistryBackupEntry', 'Restore-UdlKeyAclBackupEntry', 'Invoke-UdlRestore', 'Invoke-UdlAutoLogonRemoval', 'Invoke-UdlClientUserRemoval', 'Invoke-UdlBackupArchive'
+    'New-UdlRestoreOutcome', 'Restore-UdlRegistryBackupEntry', 'Restore-UdlKeyAclBackupEntry', 'Restore-UdlServiceBackupEntry', 'Invoke-UdlRestoreItem', 'Invoke-UdlRestore', 'Invoke-UdlAutoLogonRemoval', 'Invoke-UdlClientUserRemoval', 'Invoke-UdlBackupArchive'
     'New-UdlReportRow', 'Get-UdlRegistryReportRow', 'Get-UdlLockdownReport'
     'Get-UdlAppLockerSetting', 'Get-UdlAppLockerMessage', 'Get-UdlAppLockerPathProblem', 'New-UdlAppLockerRuleId', 'Get-UdlAppLockerWindowsException'
     'Add-UdlAppLockerRule', 'Get-UdlAppLockerClientFolder', 'Assert-UdlAppLockerPublisher', 'Assert-UdlAppLockerDeniedBinary', 'Assert-UdlAppLockerSetting'

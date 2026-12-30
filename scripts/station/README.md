@@ -4,14 +4,14 @@ Script PowerShell 7 che installano, aggiornano e disinstallano agente (`Underdom
 
 **Non eseguire mai sul PC di sviluppo.** Ogni script usa `SupportsShouldProcess` (`-WhatIf`, conferma per ogni passo) e ha test Pester con Mock; si esegue solo sul PC pilota, dall'utente, da PowerShell 7 avviato come amministratore (regola 6 di `CLAUDE.md`, D-15). Guida passo per passo: [`docs/guides/pilot-m4-agent-shell.md`](../../docs/guides/pilot-m4-agent-shell.md).
 
-Non toccano utenti, shell di Windows, accesso automatico, criteri o AppLocker: quelli sono M6 (`scripts/lockdown`). Prima di disinstallare, annullare il lockdown con `scripts/lockdown/Remove-UnderdomeLockdown.ps1`; `-RemoveData` cancella anche il backup del lockdown.
+Non toccano utenti, shell di Windows, accesso automatico, criteri o AppLocker: quelli sono M6 (`scripts/lockdown`). Prima di disinstallare, annullare AppLocker e il lockdown con `scripts/lockdown/Remove-UnderdomeAppLocker.ps1` e `Remove-UnderdomeLockdown.ps1`; con `-RemoveData` la disinstallazione si ferma prima di qualunque modifica se in `%ProgramData%\Underdome\Lockdown` c'è ancora `backup.json` o `applocker-backup.json` (piano 080, M-7; gli archivi `*-<data>.json` non contano).
 
 ## File
 
 | File | Cosa fa |
 | --- | --- |
 | `Install-UnderdomeStation.ps1` | Verifiche (amministratore, pacchetto, utente cliente esistente e non amministratore, WebView2), arresto del servizio, copia in `-InstallRoot`, ACL, `Agent\appsettings.Local.json` (solo se assente), radice dei dati `-DataRoot` (direttamente in `%ProgramData%`, predefinita `%ProgramData%\Underdome`) creata già protetta con proprietario `Administrators` e riverificata subito dopo la creazione (piano 055), oppure riallineata senza cambiarne il proprietario, con la stessa ACL che si aspetta l'agente; si ferma prima di ogni modifica se la radice o `Agent`, `Cache`, `Cache\media` sono collegamenti o di un altro proprietario (piano 053), servizio automatico con riavvio dopo errore, sorgenti del registro eventi, avvio con `-Start` |
-| `Uninstall-UnderdomeStation.ps1` | Arresto e rimozione del servizio, rimozione di `-InstallRoot` e delle sorgenti del registro eventi; con `-RemoveData` anche `%ProgramData%\Underdome` |
+| `Uninstall-UnderdomeStation.ps1` | Arresto e rimozione del servizio, rimozione di `-InstallRoot` e delle sorgenti del registro eventi; con `-RemoveData` anche `%ProgramData%\Underdome`, ma solo se non contiene un backup attivo del lockdown (`LockdownBackup` in `UnderdomeStation.psd1`, piano 080) |
 | `UnderdomeStation.psd1` | Nomi delle cartelle e degli eseguibili, SID dell'ACL della radice dei dati, testi del servizio, azioni di ripristino, sorgenti del registro eventi, chiavi del WebView2 Runtime (NF-09, NF-10) |
 | `tests/` | Test Pester: tutto simulato con Mock, file solo in `TestDrive` |
 

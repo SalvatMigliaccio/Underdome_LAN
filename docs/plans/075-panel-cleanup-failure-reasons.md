@@ -119,3 +119,5 @@ Nota di implementazione:
 ## Decisioni dell'utente (2026-12-30)
 
 Testi di §5.2 approvati come bozza dall'utente insieme alle opzioni raccomandate di M6; si possono ritoccare dopo il collaudo.
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

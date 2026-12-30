@@ -25,6 +25,9 @@ BeforeAll {
         Should -Invoke -ModuleName UnderdomeLockdown Set-LsaDefaultPassword -Times 0 -Exactly
         Should -Invoke -ModuleName UnderdomeLockdown Set-ItemProperty -Times 0 -Exactly
         Should -Invoke -ModuleName UnderdomeLockdown reg.exe -Times 0 -Exactly
+        # Piano 080: con -WhatIf nemmeno la lettura con secedit (crea file temporanei).
+        Should -Invoke -ModuleName UnderdomeLockdown Invoke-UdlSeceditExe -Times 0 -Exactly
+        Should -Invoke -ModuleName UnderdomeLockdown secedit.exe -Times 0 -Exactly
         $script:Fake.Writes.Count | Should -Be 0
         $script:Fake.BackupPath | Should -Not -Exist
     }
@@ -459,5 +462,130 @@ Describe 'SC-06: profilo del cliente già esistente segnalato (piano 072, passo 
 
         ($script:Fake.Warnings -join "`n") | Should -Match 'Profili\\Cliente'
         ($script:Fake.Information -join "`n") | Should -Match 'riavvio'
+    }
+}
+
+Describe 'AG-13 / SC-02 / SC-04: voci della schermata di accesso e dell esecuzione automatica (piano 080, criterio 1)' -Tag 'AG-13', 'SC-02', 'SC-04' {
+    BeforeAll {
+        $script:m3 = @(
+            @{ Path = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Name = 'ShutdownWithoutLogon'; Value = 0 }
+            @{ Path = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Name = 'DontDisplayLastUserName'; Value = 1 }
+            @{ Path = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\System'; Name = 'EnumerateLocalUsers'; Value = 0 }
+            @{ Path = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'; Name = 'NoDriveTypeAutoRun'; Value = 255 }
+            @{ Path = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'; Name = 'NoAutorun'; Value = 1 }
+        )
+    }
+
+    BeforeEach {
+        Reset-LockdownState -Root (Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))
+        Initialize-LockdownMock
+    }
+
+    It 'valori assenti: scritti in HKLM come DWord e salvati nel backup come "assenti"; la seconda esecuzione non scrive' {
+        Invoke-SetLockdown
+
+        $backup = Get-Content -LiteralPath $script:Fake.BackupPath -Raw | ConvertFrom-Json -AsHashtable
+        foreach ($item in $script:m3) {
+            $value = Get-FakeRegistryValue -Path $item.Path -Name $item.Name
+            $value.Kind | Should -Be 'DWord' -Because $item.Name
+            $value.Value | Should -Be $item.Value -Because $item.Name
+            $key = "Machine|$($item.Path -replace '^Registry::HKEY_LOCAL_MACHINE\\', '')|$($item.Name)"
+            $backup.Registry.ContainsKey($key) | Should -BeTrue -Because $key
+            $backup.Registry[$key].Existed | Should -BeFalse -Because $key
+        }
+        $script:Fake.Writes.Clear()
+
+        Invoke-SetLockdown
+
+        @($script:Fake.Writes | Where-Object { $_ -match 'ShutdownWithoutLogon|DontDisplayLastUserName|EnumerateLocalUsers|NoDriveTypeAutoRun|NoAutorun' }) | Should -BeNullOrEmpty
+    }
+
+    It 'valori già corretti dall inizio: nessuna scrittura di quelle voci' {
+        foreach ($item in $script:m3) {
+            Set-FakeRegistryValue -Path $item.Path -Name $item.Name -Kind 'DWord' -Value $item.Value
+        }
+
+        Invoke-SetLockdown
+
+        @($script:Fake.Writes | Where-Object { $_ -match 'ShutdownWithoutLogon|DontDisplayLastUserName|EnumerateLocalUsers|NoDriveTypeAutoRun|NoAutorun' }) | Should -BeNullOrEmpty
+    }
+
+    It 'Remove- le elimina (prima erano assenti)' {
+        Invoke-SetLockdown
+        Invoke-RemoveLockdown
+
+        foreach ($item in $script:m3) {
+            Get-FakeRegistryValue -Path $item.Path -Name $item.Name | Should -BeNullOrEmpty -Because $item.Name
+        }
+    }
+}
+
+Describe 'SC-02: soglia di blocco degli account con secedit (piano 080, criterio 2)' -Tag 'SC-02' {
+    BeforeEach {
+        Reset-LockdownState -Root (Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))
+        Initialize-LockdownMock
+    }
+
+    It 'esportazione con LockoutBadCount = 0 → INF con le tre chiavi, un solo /configure, backup con 0; nessun file temporaneo' {
+        Invoke-SetLockdown
+
+        @($script:Fake.Secedit | Where-Object { $_ -eq '/configure' }).Count | Should -Be 1
+        $script:Fake.SeceditInf.Count | Should -Be 1
+        $inf = $script:Fake.SeceditInf[0]
+        $inf | Should -Match '(?m)^\[Unicode\]'
+        $inf | Should -Match '(?m)^\[System Access\]'
+        $inf | Should -Match '(?m)^\[Version\]'
+        $inf | Should -Match '(?m)^LockoutBadCount = 10\s*$'
+        $inf | Should -Match '(?m)^ResetLockoutCount = 10\s*$'
+        $inf | Should -Match '(?m)^LockoutDuration = 10\s*$'
+        $inf | Should -Not -Match 'MinimumPasswordAge'
+        $backup = Get-Content -LiteralPath $script:Fake.BackupPath -Raw | ConvertFrom-Json -AsHashtable
+        $backup.AccountLockout.LockoutBadCount | Should -Be 0
+        $backup.AccountLockout.ResetLockoutCount | Should -Be 30
+        $backup.AccountLockout.LockoutDuration | Should -Be 30
+        $script:Fake.AccountPolicy['LockoutBadCount'] | Should -Be 10
+        @(Get-SeceditWorkFolder).Count | Should -Be 0
+    }
+
+    It 'valori già attesi → nessun /configure e nessuna voce AccountLockout nel backup' {
+        $script:Fake.AccountPolicy = [ordered]@{ LockoutBadCount = 10; ResetLockoutCount = 10; LockoutDuration = 10 }
+
+        Invoke-SetLockdown
+
+        @($script:Fake.Secedit | Where-Object { $_ -eq '/configure' }) | Should -BeNullOrEmpty
+        $backup = Get-Content -LiteralPath $script:Fake.BackupPath -Raw | ConvertFrom-Json -AsHashtable
+        $backup.ContainsKey('AccountLockout') | Should -BeFalse
+        @(Get-SeceditWorkFolder).Count | Should -Be 0
+    }
+
+    It 'seconda esecuzione: solo /export, il backup conserva i valori originali' {
+        Invoke-SetLockdown
+        $script:Fake.Secedit.Clear()
+
+        Invoke-SetLockdown
+
+        $script:Fake.Secedit | Should -Be @('/export')
+        (Get-Content -LiteralPath $script:Fake.BackupPath -Raw | ConvertFrom-Json -AsHashtable).AccountLockout.LockoutBadCount | Should -Be 0
+    }
+
+    It '/configure che fallisce → errore e file temporanei cancellati' {
+        $script:Fake.FailSeceditConfigure = $true
+
+        { Invoke-SetLockdown } | Should -Throw -ExpectedMessage '*secedit /configure fallito*'
+
+        @(Get-SeceditWorkFolder).Count | Should -Be 0
+        $script:Fake.AccountPolicy['LockoutBadCount'] | Should -Be 0
+    }
+
+    It 'ResetLockoutCount > LockoutDuration nel psd1 → errore prima di qualunque modifica' {
+        $broken = $script:LockdownSettings.Clone()
+        $broken['AccountLockout'] = @{ LockoutBadCount = 10; LockoutDuration = 10; ResetLockoutCount = 15 }
+        Mock Get-UdlSetting { $broken }
+
+        { Invoke-SetLockdown } | Should -Throw -ExpectedMessage '*ResetLockoutCount (15) maggiore di LockoutDuration (10)*'
+
+        $script:Fake.Writes | Should -BeNullOrEmpty
+        $script:Fake.Secedit | Should -BeNullOrEmpty
+        $script:Fake.BackupPath | Should -Not -Exist
     }
 }

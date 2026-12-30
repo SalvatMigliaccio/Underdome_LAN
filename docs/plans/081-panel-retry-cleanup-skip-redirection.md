@@ -94,9 +94,23 @@ Nessuna (testi di §5.4 in bozza, da far confermare all'utente come per il 075).
 
 ## 11. Stato
 
-`approvato` (2026-12-30, decisioni dell'utente sotto).
+`testato` (2026-12-30, `qa-engineer`). Verifica qa: criteri 1–5 coperti dai test Vitest esistenti e da PanelReasonCodesTests (verde); criterio 6 verificato sul codice (Button variant danger esistente, nessun CSS nuovo). Limite noto (solo avvisi aperti nel pannello) valutato: fallisce chiuso, il server resta l'autorità; riportato alla sessione principale.
+
+Prima: `implementato` (2026-12-30, `frontend-engineer`; approvato il 2026-12-30, decisioni dell'utente sotto).
+
+**Nota di implementazione.**
+- `alertDetails.ts`: `getLatestCleanupFailedCode` (CleanupFailed più recente della postazione, riconosciuto o no; codice validato con `getAlertCode`).
+- `StationActionsModal.tsx`: prop `lastCleanupFailedCode` e callback `onRetryCleanupSkipRedirection`; pulsante `danger` "Riprova senza controllo cartelle" accanto a "Riprova pulizia", visibile solo in linea + `Blocked` + `profile-redirected`; apre il riquadro di conferma esistente (`'retryCleanupSkip'`), solo la conferma chiama la callback. Testi della conferma raccolti in un'unica funzione locale (nessun cambio per le altre conferme).
+- `stationsApi.ts`: `retryCleanupSkippingRedirectionCheck`; `types.ts`: `RetryCleanupCommandPayload { skipRedirectionCheck: true }` nell'unione `SingleCommandPayload` (senza `kind`, come richiede l'endpoint del 076).
+- `StationsPage.tsx`: `handleRetryCleanupSkipRedirection` (occupato, chiusura, `showInfo` dedicato); `ApiError` `skip_not_applicable` → testo delle risorse nella finestra, senza toast d'errore.
+- `i18n/it.ts`: testi di §5.4 e i due motivi nuovi.
+- Test: `alertDetails.test.ts` (criteri 1, 5; tabella dei motivi estesa), `StationActionsModal.test.tsx` (criteri 2, 3), `StationsPage.test.tsx` (criteri 3, 4). `PanelReasonCodesTests` verde.
+- Scostamento: la callback è opzionale nella firma (senza callback il pulsante non compare), per non toccare i test esistenti che montano la finestra senza la nuova prop; `StationsPage` la passa sempre.
+- Limite noto (non modificato, il piano dice di usare la lista di `useStationsLive`): quella lista contiene solo avvisi **aperti** (`/api/alerts?open=true`, e `AlertAcknowledged` li rimuove). Se il gestore riconosce l'avviso `profile-redirected`, il pulsante sparisce anche se il server accetterebbe il salto; se riconosce un avviso più recente con altro codice e resta aperto un `profile-redirected` più vecchio, il pulsante compare e il server risponde 409 (`retryCleanupSkipNotApplicable`). Il server resta l'autorità; per allinearsi del tutto servirebbe l'ultimo codice per postazione dal server (fuori ambito).
 
 ## Decisioni dell'utente (2026-12-30)
 
 - I-3 ("controllo mirato + uscita"): il gestore dal pannello può fare "Riprova pulizia" saltando il controllo dei reindirizzamenti, con conferma esplicita; flag validato nel comando `RetryCleanup` (contratti + server + agente + pannello) con audit lato server.
 - Correggere subito, in M6.
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

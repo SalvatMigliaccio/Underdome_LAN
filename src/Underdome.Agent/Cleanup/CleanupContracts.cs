@@ -122,15 +122,18 @@ internal static class CleanupStepNames
 
 /// <summary>
 /// Stato della pulizia in corso condiviso tra i passi (piano 071): istante d'inizio della pulizia e del passo
-/// <c>DeleteClientProfile</c>, da cui <c>AwaitFreshClientSession</c> riconosce un profilo nuovo. Solo in memoria: dopo un riavvio la
-/// pulizia si ripete da capo (CV-02).
+/// <c>DeleteClientProfile</c>, da cui <c>AwaitFreshClientSession</c> riconosce un profilo nuovo; salto del controllo dei
+/// reindirizzamenti chiesto dal gestore (piano 078, par. 5.2), valido per una sola pulizia. Solo in memoria, mai nel journal: dopo
+/// un riavvio la pulizia si ripete da capo con tutti i controlli (CV-02).
 /// </summary>
-// Req: CV-02, SC-07
+// Req: CV-02, SC-07, D-22
 internal sealed class CleanupRunState
 {
     private readonly Lock _lock = new();
     private DateTimeOffset? _cleanupStarted;
     private DateTimeOffset? _profileDeletionStarted;
+    private Guid? _skipRequested;
+    private Guid? _skipCurrent;
 
     /// <summary>Inizio della pulizia in corso (impostato dal percorso a ogni avvio).</summary>
     public DateTimeOffset? CleanupStartedUtc
@@ -156,13 +159,58 @@ internal sealed class CleanupRunState
         }
     }
 
-    /// <summary>Nuova pulizia: azzera l'inizio dell'eliminazione del profilo.</summary>
+    /// <summary>
+    /// Comando <c>RetryCleanup</c> che ha chiesto di saltare <c>InspectProfileRedirections</c> nella pulizia in corso (piano 078,
+    /// par. 5.2), o <see langword="null"/> se il controllo va fatto.
+    /// </summary>
+    public Guid? RedirectionCheckSkipCommandId
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _skipCurrent;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Salto del controllo dei reindirizzamenti chiesto dal comando <paramref name="commandId"/> (piano 078, par. 5.2): vale per la
+    /// prossima pulizia che parte davvero (<see cref="BeginCleanup"/>), poi si azzera.
+    /// </summary>
+    public void RequestRedirectionCheckSkip(Guid commandId)
+    {
+        lock (_lock)
+        {
+            _skipRequested = commandId;
+        }
+    }
+
+    /// <summary>
+    /// Fine (o mancato avvio) di una pulizia: il salto richiesto e non usato si scarta e quello della pulizia corrente si azzera
+    /// (piano 078, par. 5.2: una sola esecuzione).
+    /// </summary>
+    public void DiscardRedirectionCheckSkip()
+    {
+        lock (_lock)
+        {
+            _skipRequested = null;
+            _skipCurrent = null;
+        }
+    }
+
+    /// <summary>
+    /// Nuova pulizia: azzera l'inizio dell'eliminazione del profilo e sposta l'eventuale salto richiesto nella pulizia corrente,
+    /// azzerando la richiesta (piano 078, par. 5.2).
+    /// </summary>
     public void BeginCleanup(DateTimeOffset now)
     {
         lock (_lock)
         {
             _cleanupStarted = now;
             _profileDeletionStarted = null;
+            _skipCurrent = _skipRequested;
+            _skipRequested = null;
         }
     }
 

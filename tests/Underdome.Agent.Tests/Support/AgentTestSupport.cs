@@ -303,6 +303,9 @@ internal static class AgentTestHost
         ["Agent:CacheDirectory"] = System.IO.Path.Combine(root, "cache"),
         ["Agent:SessionMode"] = sessionMode,
         ["Agent:ClientUserName"] = "Cliente",
+        // Piano 077: gruppi dell'utente cliente come in appsettings.json (validati solo in Wts).
+        ["Agent:ClientGroups:Required"] = "UnderdomeClients",
+        ["Agent:ClientGroups:Forbidden:0"] = "UnderdomeMaintainers",
         ["Agent:Journal:LastAliveIntervalSeconds"] = "30",
         ["Agent:Journal:ExecutedCommandsRetention"] = "500",
         ["Agent:Journal:GapThresholdSeconds"] = "30",

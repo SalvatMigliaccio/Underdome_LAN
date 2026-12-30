@@ -120,4 +120,66 @@ public sealed class SafeTreeDeleterTests : IDisposable
     [InlineData(@"C:\Users", @"C:\Users\Cliente", false)]
     public void IsInside_LexicalBoundary(string path, string boundary, bool inside) =>
         Assert.Equal(inside, SafeTreeDeleter.IsInside(path, boundary));
+
+    // Piano 078, par. 5.5, criterio 7: una cartella che diventa collegamento tra l'elenco dei figli e la loro cancellazione fa fallire
+    // l'operazione senza toccare la destinazione (punto di prova interno tra elenco e rilettura degli attributi).
+    [Fact]
+    [Trait("Req", "SC-07")]
+    public void Delete_FolderSwappedForJunctionAfterEnumeration_IOExceptionTargetIntact()
+    {
+        var boundary = Directory.CreateDirectory(_temp.Combine("profilo")).FullName;
+        var folder = Directory.CreateDirectory(Path.Combine(boundary, @"AppData\Local")).FullName;
+        File.WriteAllText(Path.Combine(folder, "cache.bin"), "x");
+        var outside = Directory.CreateDirectory(_temp.Combine("esterna")).FullName;
+        File.WriteAllText(Path.Combine(outside, "cache.bin"), "dati");
+        var probe = _temp.Combine("sonda");
+        if (!ProtectedDirectoriesTests.MakeJunction(probe, outside))
+        {
+            Assert.Skip("mklink /J non disponibile su questa macchina.");
+        }
+
+        Directory.Delete(probe, recursive: false);
+        var swapped = false;
+
+        try
+        {
+            Assert.Throws<IOException>(() => SafeTreeDeleter.Delete(Path.Combine(boundary, "AppData"), boundary, path =>
+            {
+                if (!string.Equals(path, folder, StringComparison.OrdinalIgnoreCase) || swapped)
+                {
+                    return;
+                }
+
+                Directory.Delete(folder, recursive: true);
+                swapped = ProtectedDirectoriesTests.MakeJunction(folder, outside);
+            }));
+
+            Assert.True(swapped);
+
+            Assert.True(File.Exists(Path.Combine(outside, "cache.bin")));
+            Assert.Equal("dati", File.ReadAllText(Path.Combine(outside, "cache.bin")));
+        }
+        finally
+        {
+            if (swapped && SafeTreeDeleter.GetAttributesNoFollow(folder) is { } attributes && (attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                Directory.Delete(folder, recursive: false); // solo il collegamento
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Req", "SC-07")]
+    public void Delete_FolderUnchangedAfterEnumeration_Deleted()
+    {
+        var boundary = Directory.CreateDirectory(_temp.Combine("profilo")).FullName;
+        var folder = Directory.CreateDirectory(Path.Combine(boundary, @"a\b")).FullName;
+        File.WriteAllText(Path.Combine(folder, "f.txt"), "x");
+        var visited = new List<string>();
+
+        SafeTreeDeleter.Delete(Path.Combine(boundary, "a"), boundary, visited.Add);
+
+        Assert.False(Directory.Exists(Path.Combine(boundary, "a")));
+        Assert.Equal(2, visited.Count);
+    }
 }

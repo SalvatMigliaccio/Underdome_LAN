@@ -166,13 +166,17 @@ Describe 'NF-08: Remove- riporta ogni valore a quello del backup (criterio 11)' 
         ($script:Fake.Warnings -join "`n") | Should -Match 'in uso'
     }
 
-    It 'unload chiamato anche se un ripristino nell hive fallisce; il backup resta' {
+    It 'unload chiamato anche se un ripristino nell hive fallisce; il backup resta (piano 080: errore con la chiave, le altre voci proseguono)' {
         $script:Fake.FailOnHkuWrite = $true
 
-        { Invoke-RemoveLockdown } | Should -Throw -ExpectedMessage '*scrittura fallita*'
+        { Invoke-RemoveLockdown } | Should -Throw -ExpectedMessage '*Ripristino incompleto*StickyKeys*'
 
         $script:Fake.RegExe | Should -Contain 'unload HKU\UnderdomeDefault'
         $script:Fake.BackupPath | Should -Exist
+        ($script:Fake.Warnings -join "`n") | Should -Match 'scrittura fallita'
+        # Le voci dopo quella fallita sono comunque ripristinate (servizi, accesso automatico).
+        $script:Fake.WebClient.StartType | Should -Be 'Manual'
+        $script:Fake.Lsa | Should -Be 'Absent'
     }
 }
 
@@ -194,5 +198,170 @@ Describe 'NF-08: Set- poi Remove- riportano il registro allo stato iniziale (cri
         ($script:Fake.Acl.Keys | Sort-Object | ForEach-Object { "$_=$($script:Fake.Acl[$_])" }) -join "`n" | Should -BeExactly $initialAcl
         $script:Fake.WebClient.StartType | Should -Be 'Manual'
         $script:Fake.Lsa | Should -Be 'Absent'
+        # Soglia di blocco (piano 080): la soglia precedente (0) torna; durata e azzeramento non si applicano con soglia 0.
+        $script:Fake.AccountPolicy['LockoutBadCount'] | Should -Be 0
+        @(Get-SeceditWorkFolder).Count | Should -Be 0
+    }
+}
+
+Describe 'NF-08: il backup si archivia solo dopo un ripristino completo (piano 080, M-4, criterio 3)' -Tag 'NF-08' {
+    BeforeAll {
+        $script:keyA = 'Machine|SOFTWARE\Policies\Microsoft\Windows\GameDVR|AllowGameDVR'
+        $script:keyB = 'Machine|SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System|ShutdownWithoutLogon'
+        $script:keyC = 'Machine|SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer|NoAutorun'
+
+        function Write-ThreeEntryBackup {
+            # Backup con tre voci di macchina (una con valore precedente, due prima assenti), senza hive, servizi o LSA.
+            $backup = [ordered]@{
+                Version  = 1
+                Registry = [ordered]@{
+                    $script:keyA = [ordered]@{ Scope = 'Machine'; Path = 'SOFTWARE\Policies\Microsoft\Windows\GameDVR'; Name = 'AllowGameDVR'; Existed = $true; Kind = 'DWord'; Value = 1; Sensitive = $false }
+                    $script:keyB = [ordered]@{ Scope = 'Machine'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Name = 'ShutdownWithoutLogon'; Existed = $false; Kind = ''; Value = $null; Sensitive = $false }
+                    $script:keyC = [ordered]@{ Scope = 'Machine'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'; Name = 'NoAutorun'; Existed = $false; Kind = ''; Value = $null; Sensitive = $false }
+                }
+                KeyAcl   = [ordered]@{}
+                Services = [ordered]@{}
+            }
+            $null = New-Item -ItemType Directory -Path (Split-Path -Parent $script:Fake.BackupPath) -Force
+            Set-Content -LiteralPath $script:Fake.BackupPath -Value ($backup | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+        }
+
+        function Get-ArchivedBackup {
+            @(Get-ChildItem -LiteralPath (Split-Path -Parent $script:Fake.BackupPath) -Filter 'backup-*.json')
+        }
+    }
+
+    BeforeEach {
+        Reset-LockdownState -Root (Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))
+        Initialize-LockdownMock
+        Set-FakeRegistryValue -Path 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\GameDVR' -Name 'AllowGameDVR' -Kind 'DWord' -Value 0
+        Set-FakeRegistryValue -Path 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name 'ShutdownWithoutLogon' -Kind 'DWord' -Value 0
+        Set-FakeRegistryValue -Path 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoAutorun' -Kind 'DWord' -Value 1
+        $script:Fake.Lsa = 'Present'
+        Write-ThreeEntryBackup
+    }
+
+    It 'tutte ripristinate → backup archiviato, nessun errore' {
+        Invoke-RemoveLockdown
+
+        $script:Fake.BackupPath | Should -Not -Exist
+        @(Get-ArchivedBackup).Count | Should -Be 1
+        (Get-FakeRegistryValue -Path 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\GameDVR' -Name 'AllowGameDVR').Value | Should -Be 1
+        Get-FakeRegistryValue -Path 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoAutorun' | Should -BeNullOrEmpty
+    }
+
+    It 'una voce Failed → backup non archiviato, errore con la chiave (mai il valore), le altre ripristinate' {
+        Mock -ModuleName UnderdomeLockdown Remove-UdlRegistryValue -ParameterFilter { $Name -eq 'ShutdownWithoutLogon' } -MockWith { throw 'Test: accesso negato.' }
+
+        { Invoke-RemoveLockdown } | Should -Throw -ExpectedMessage '*Ripristino incompleto: 1 voci*ShutdownWithoutLogon*Failed*'
+
+        $script:Fake.BackupPath | Should -Exist
+        @(Get-ArchivedBackup).Count | Should -Be 0
+        ($script:Fake.Warnings -join "`n") | Should -Match 'ShutdownWithoutLogon.*accesso negato'
+        (Get-FakeRegistryValue -Path 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\GameDVR' -Name 'AllowGameDVR').Value | Should -Be 1
+        Get-FakeRegistryValue -Path 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoAutorun' | Should -BeNullOrEmpty
+        $script:Fake.Lsa | Should -Be 'Absent'
+    }
+
+    It 'dopo la correzione una seconda esecuzione ripristina solo ciò che resta e archivia' {
+        # Voce non scrivibile finché DenyWrite è vero (simula l'ACL temporanea del collaudo, guida paragrafo 9).
+        $script:Fake | Add-Member -NotePropertyName DenyWrite -NotePropertyValue $true -Force
+        Mock -ModuleName UnderdomeLockdown Remove-UdlRegistryValue -ParameterFilter { $Name -eq 'ShutdownWithoutLogon' -and $Fake.DenyWrite } -MockWith { throw 'Test: accesso negato.' }
+        { Invoke-RemoveLockdown } | Should -Throw
+        $script:Fake.Writes.Clear()
+        $script:Fake.DenyWrite = $false
+
+        Invoke-RemoveLockdown
+
+        $script:Fake.Writes | Should -Be @('Remove Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System|ShutdownWithoutLogon')
+        $script:Fake.BackupPath | Should -Not -Exist
+        @(Get-ArchivedBackup).Count | Should -Be 1
+    }
+
+    It 'una voce rifiutata con -Confirm (Skipped) → backup non archiviato, errore' {
+        # La risposta "No" di -Confirm si simula con l'esito Skipped della voce.
+        Mock -ModuleName UnderdomeLockdown Restore-UdlRegistryBackupEntry -ParameterFilter { $Item['Name'] -eq 'NoAutorun' } -MockWith { 'Skipped' }
+
+        { Invoke-RemoveLockdown } | Should -Throw -ExpectedMessage '*NoAutorun*Skipped*'
+
+        $script:Fake.BackupPath | Should -Exist
+        @(Get-ArchivedBackup).Count | Should -Be 0
+    }
+
+    It '-WhatIf → nessuna scrittura, nessuna archiviazione, nessun errore' {
+        { Invoke-RemoveLockdown -Extra @{ WhatIf = $true } } | Should -Not -Throw
+
+        $script:Fake.Writes | Should -BeNullOrEmpty
+        $script:Fake.BackupPath | Should -Exist
+        @(Get-ArchivedBackup).Count | Should -Be 0
+        ($script:Fake.Information -join "`n") | Should -Match 'WhatIf'
+    }
+
+    It 'Invoke-UdlRestore restituisce un esito per voce con la chiave' {
+        $backup = Read-UdlBackup -Path $script:Fake.BackupPath
+        $cmdlet = & { [CmdletBinding(SupportsShouldProcess)] param() $PSCmdlet } -Confirm:$false
+
+        $outcomes = @(Invoke-UdlRestore -Cmdlet $cmdlet -Settings $script:LockdownSettings -Backup $backup)
+
+        $outcomes.Count | Should -Be 3
+        @($outcomes | ForEach-Object { $_.Outcome }) | Should -Be @('Restored', 'Restored', 'Restored')
+        @($outcomes | ForEach-Object { $_.Key }) | Should -Contain "Registry:$($script:keyB)"
+    }
+}
+
+Describe 'SC-02: ripristino della soglia di blocco con secedit (piano 080, criterio 2)' -Tag 'SC-02', 'NF-08' {
+    BeforeEach {
+        Reset-LockdownState -Root (Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))
+        Initialize-LockdownMock
+        $script:Fake.AccountPolicy = [ordered]@{ LockoutBadCount = 10; ResetLockoutCount = 10; LockoutDuration = 10 }
+    }
+
+    It 'valori precedenti 5/15/20 riscritti tutti con /configure; backup archiviato; nessun file temporaneo' {
+        $backup = [ordered]@{ Version = 1; Registry = @{}; KeyAcl = @{}; Services = @{}; AccountLockout = [ordered]@{ LockoutBadCount = 5; ResetLockoutCount = 15; LockoutDuration = 20 } }
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $script:Fake.BackupPath) -Force
+        Set-Content -LiteralPath $script:Fake.BackupPath -Value ($backup | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+
+        Invoke-RemoveLockdown
+
+        $script:Fake.AccountPolicy['LockoutBadCount'] | Should -Be 5
+        $script:Fake.AccountPolicy['ResetLockoutCount'] | Should -Be 15
+        $script:Fake.AccountPolicy['LockoutDuration'] | Should -Be 20
+        $script:Fake.BackupPath | Should -Not -Exist
+        @(Get-SeceditWorkFolder).Count | Should -Be 0
+    }
+
+    It 'soglia precedente 0: si riscrive solo LockoutBadCount' {
+        $backup = [ordered]@{ Version = 1; Registry = @{}; KeyAcl = @{}; Services = @{}; AccountLockout = [ordered]@{ LockoutBadCount = 0; ResetLockoutCount = 30; LockoutDuration = 30 } }
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $script:Fake.BackupPath) -Force
+        Set-Content -LiteralPath $script:Fake.BackupPath -Value ($backup | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+
+        Invoke-RemoveLockdown
+
+        $script:Fake.SeceditInf.Count | Should -Be 1
+        $script:Fake.SeceditInf[0] | Should -Match 'LockoutBadCount = 0'
+        $script:Fake.SeceditInf[0] | Should -Not -Match 'LockoutDuration|ResetLockoutCount'
+    }
+
+    It '/configure che fallisce → esito Failed, backup non archiviato, file temporanei cancellati' {
+        $script:Fake.FailSeceditConfigure = $true
+        $backup = [ordered]@{ Version = 1; Registry = @{}; KeyAcl = @{}; Services = @{}; AccountLockout = [ordered]@{ LockoutBadCount = 0; ResetLockoutCount = 30; LockoutDuration = 30 } }
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $script:Fake.BackupPath) -Force
+        Set-Content -LiteralPath $script:Fake.BackupPath -Value ($backup | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+
+        { Invoke-RemoveLockdown } | Should -Throw -ExpectedMessage '*AccountLockout:System Access*Failed*'
+
+        $script:Fake.BackupPath | Should -Exist
+        @(Get-SeceditWorkFolder).Count | Should -Be 0
+    }
+
+    It 'valori già uguali al backup: nessun /configure, esito Restored' {
+        $backup = [ordered]@{ Version = 1; Registry = @{}; KeyAcl = @{}; Services = @{}; AccountLockout = [ordered]@{ LockoutBadCount = 10; ResetLockoutCount = 10; LockoutDuration = 10 } }
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $script:Fake.BackupPath) -Force
+        Set-Content -LiteralPath $script:Fake.BackupPath -Value ($backup | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+
+        Invoke-RemoveLockdown
+
+        $script:Fake.Secedit | Should -Be @('/export')
+        $script:Fake.BackupPath | Should -Not -Exist
     }
 }

@@ -168,3 +168,5 @@ Nota d'implementazione:
 ## Decisioni dell'utente (2026-12-30)
 
 Q120 = A (password casuale nel segreto LSA), Q121 = A (hive del profilo predefinito più HKLM), Q122 = A (`Scancode Map` per tutta la macchina), Q123 = A ("Cambia utente" attivo), Q124 = A (segnalazione dei browser, Edge bloccato da AppLocker).
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

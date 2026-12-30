@@ -26,6 +26,7 @@ internal sealed class StationCommandHandler : ICommandHandler
     private readonly IShellNotifier _notifier;
     private readonly PendingMessageStore _pendingMessage;
     private readonly ICleanupRunner _cleanup;
+    private readonly CleanupRunState _runState;
     private readonly IBackgroundWork _background;
     private readonly ILogger<StationCommandHandler> _logger;
 
@@ -36,6 +37,7 @@ internal sealed class StationCommandHandler : ICommandHandler
         IShellNotifier notifier,
         PendingMessageStore pendingMessage,
         ICleanupRunner cleanup,
+        CleanupRunState runState,
         IBackgroundWork background,
         ILogger<StationCommandHandler> logger)
     {
@@ -45,6 +47,7 @@ internal sealed class StationCommandHandler : ICommandHandler
         _notifier = notifier;
         _pendingMessage = pendingMessage;
         _cleanup = cleanup;
+        _runState = runState;
         _background = background;
         _logger = logger;
     }
@@ -111,10 +114,17 @@ internal sealed class StationCommandHandler : ICommandHandler
             }
 
             case CommandType.RetryCleanup:
+            {
+                // Piano 078, par. 5.2: "Riprova senza controllo cartelle" del gestore. Il salto si imposta solo dopo la risposta,
+                // subito prima di avviare la pulizia, e vale per quella sola pulizia (mai nel journal).
+                Action retry = command.Payload is RetryCleanupPayload { SkipRedirectionCheck: true }
+                    ? () => StartCleanupSkippingRedirectionCheck(command.CommandId)
+                    : StartCleanup;
+
                 // D-22: da Bloccata si esce solo dal pannello.
                 if (current.State == StationState.Blocked)
                 {
-                    return await ApplyAsync(command, StationTrigger.RetryCleanup, ActorType.Operator, null, succeeded, StartCleanup, cancellationToken)
+                    return await ApplyAsync(command, StationTrigger.RetryCleanup, ActorType.Operator, null, succeeded, retry, cancellationToken)
                         .ConfigureAwait(false);
                 }
 
@@ -131,10 +141,11 @@ internal sealed class StationCommandHandler : ICommandHandler
                         succeeded,
                         cancellationToken).ConfigureAwait(false);
                     AgentLog.RetryCleanupRealigned(_logger, command.CommandId, current.State);
-                    return CommandHandlerResult.Succeeded(StartCleanup);
+                    return CommandHandlerResult.Succeeded(retry);
                 }
 
                 return NotAllowed(command, current.State);
+            }
 
             default:
                 return CommandHandlerResult.Rejected(CommandErrorCodes.NotSupported);
@@ -146,6 +157,12 @@ internal sealed class StationCommandHandler : ICommandHandler
         !string.IsNullOrWhiteSpace(text) && text.Length <= MaxMessageLength && !text.Any(char.IsControl);
 
     private void StartCleanup() => _background.Run("cleanup", ct => _cleanup.RunAsync(ct));
+
+    private void StartCleanupSkippingRedirectionCheck(Guid commandId)
+    {
+        _runState.RequestRedirectionCheckSkip(commandId);
+        StartCleanup();
+    }
 
     private CommandHandlerResult ShowMessage(CommandEnvelope command, StationState state)
     {

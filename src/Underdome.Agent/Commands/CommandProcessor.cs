@@ -48,7 +48,10 @@ internal static class CommandPayloads
         CommandType.ShowMessage => payload is ShowMessagePayload { Text: not null },
         CommandType.CloseApp => payload is CloseAppPayload c && c.CatalogItemId != Guid.Empty,
         CommandType.Shutdown or CommandType.Restart or CommandType.EnterMaintenance or CommandType.ExitMaintenance
-            or CommandType.RetryCleanup or CommandType.Lock => payload is null,
+            or CommandType.Lock => payload is null,
+
+        // Piano 076/078: nessun payload (controllo attivo) o il salto esplicito; RetryCleanupPayload(false) e' malformato.
+        CommandType.RetryCleanup => payload is null or RetryCleanupPayload { SkipRedirectionCheck: true },
         _ => false,
     };
 }

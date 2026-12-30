@@ -25,7 +25,8 @@ internal static class LauncherDataRules
     /// <summary>
     /// Motivo per cui <paramref name="root"/> (gia' espansa) non e' una cartella ammessa, o <see langword="null"/>: assoluta,
     /// locale (<c>X:\...</c>), normalizzata, non radice di un'unita', non dentro <c>Windows</c> o <paramref name="agentDataRoot"/>,
-    /// non uguale a <c>ProgramData</c>, <c>Program Files</c>, <c>Program Files (x86)</c> o <c>ProfilesDirectory</c>.
+    /// non uguale o dentro <c>ProgramData</c> e <c>ProfilesDirectory</c> (piano 078, M-1), non uguale a <c>Program Files</c> o
+    /// <c>Program Files (x86)</c> (Steam e Ubisoft Connect stanno dentro).
     /// </summary>
     public static string? CheckRoot(string? root, SystemFolders folders, string agentDataRoot)
     {
@@ -71,10 +72,27 @@ internal static class LauncherDataRules
             return "dentro i dati dell'agente";
         }
 
-        string[] system = [folders.ProgramData, folders.ProgramFiles, folders.ProgramFilesX86, folders.ProfilesDirectory];
-        return system.Any(folder => !string.IsNullOrWhiteSpace(folder) && string.Equals(Trim(Path.GetFullPath(folder)), trimmed, StringComparison.OrdinalIgnoreCase))
+        if (IsInsideProtectedRoot(trimmed, folders))
+        {
+            return "dentro ProgramData o la cartella dei profili";
+        }
+
+        string[] system = [folders.ProgramFiles, folders.ProgramFilesX86];
+        return system.Any(folder => !string.IsNullOrWhiteSpace(folder) && Path.IsPathFullyQualified(folder)
+                && string.Equals(Trim(Path.GetFullPath(folder)), trimmed, StringComparison.OrdinalIgnoreCase))
             ? "cartella di sistema"
             : null;
+    }
+
+    /// <summary>
+    /// Vero se <paramref name="root"/> (assoluta, normalizzata) coincide con <c>ProgramData</c> o <c>ProfilesDirectory</c> o sta
+    /// dentro (piano 078, M-1): cartelle condivise o di altri utenti, mai da pulire con schemi. Validatore e difesa in profondita' di
+    /// <see cref="LauncherDataCleaner"/>.
+    /// </summary>
+    public static bool IsInsideProtectedRoot(string root, SystemFolders folders)
+    {
+        ArgumentNullException.ThrowIfNull(folders);
+        return IsSameOrInside(root, folders.ProgramData) || IsSameOrInside(root, folders.ProfilesDirectory);
     }
 
     /// <summary>
@@ -149,8 +167,10 @@ internal static class LauncherDataRules
 /// <summary>
 /// Pulizia dei file di accesso dei launcher fuori dal profilo (piano 071, par. 5.4): per ogni voce, se <c>Root</c> esiste, cancella
 /// solo gli elementi che corrispondono agli schemi configurati, sotto <c>Root</c>, senza seguire i collegamenti
-/// (<see cref="SafeTreeDeleter"/>). Launcher non installato (cartella assente) = voce saltata con <c>Information</c>. Errore → un
-/// nuovo tentativo dopo 1 s → fallimento. Nel log nome del launcher e schema, mai i nomi dei file trovati.
+/// (<see cref="SafeTreeDeleter"/>). Launcher non installato (cartella o un suo antenato assente) = voce saltata con
+/// <c>Information</c>. <c>Root</c> dentro <c>ProgramData</c> o la cartella dei profili, o un antenato di <c>Root</c> (compresa) che e'
+/// un collegamento → voce fallita senza cancellare nulla (piano 078, M-1). Errore → un nuovo tentativo dopo 1 s → fallimento. Nel log
+/// nome del launcher e schema, mai i nomi dei file trovati.
 /// </summary>
 // Req: SC-06, SC-07, SC-09, NF-09
 internal sealed class LauncherDataCleaner
@@ -158,11 +178,13 @@ internal sealed class LauncherDataCleaner
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
 
     private readonly TimeProvider _time;
+    private readonly SystemFolders _folders;
     private readonly ILogger<LauncherDataCleaner> _logger;
 
-    public LauncherDataCleaner(TimeProvider time, ILogger<LauncherDataCleaner> logger)
+    public LauncherDataCleaner(TimeProvider time, SystemFolders folders, ILogger<LauncherDataCleaner> logger)
     {
         _time = time;
+        _folders = folders;
         _logger = logger;
     }
 
@@ -179,17 +201,26 @@ internal sealed class LauncherDataCleaner
         }
 
         root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
-        var rootAttributes = SafeTreeDeleter.GetAttributesNoFollow(root);
-        if (rootAttributes is null)
+        if (LauncherDataRules.IsInsideProtectedRoot(root, _folders))
         {
-            AgentLog.LauncherDataSkipped(_logger, launcher);
-            return true;
+            // Difesa in profondita' (piano 078, M-1): il validatore lo rifiuta gia' con il codice 3.
+            AgentLog.LauncherDataInvalid(_logger, launcher, "root-protected");
+            return false;
         }
 
-        if ((rootAttributes.Value & FileAttributes.ReparsePoint) != 0 || (rootAttributes.Value & FileAttributes.Directory) == 0)
+        switch (CheckRootChain(root, out var linkedDepth))
         {
-            AgentLog.LauncherDataInvalid(_logger, launcher, "root-not-a-directory");
-            return false;
+            case RootChain.Missing:
+                AgentLog.LauncherDataSkipped(_logger, launcher);
+                return true;
+            case RootChain.Linked:
+                AgentLog.LauncherDataRootLinked(_logger, launcher, linkedDepth);
+                return false;
+            case RootChain.NotADirectory:
+                AgentLog.LauncherDataInvalid(_logger, launcher, "root-not-a-directory");
+                return false;
+            default:
+                break;
         }
 
         foreach (var pattern in entry.Patterns)
@@ -236,6 +267,47 @@ internal sealed class LauncherDataCleaner
                 await Task.Delay(RetryDelay, _time, cancellationToken).ConfigureAwait(false);
             }
         }
+    }
+
+    private enum RootChain
+    {
+        Ok,
+        Missing,
+        Linked,
+        NotADirectory,
+    }
+
+    /// <summary>
+    /// Piano 078, M-1: ogni antenato di <paramref name="root"/>, dalla prima cartella sotto la radice dell'unita' fino a
+    /// <paramref name="root"/> compresa, letto senza seguire i collegamenti. <paramref name="depth"/>: profondita' (1 = prima
+    /// cartella sotto la radice) del primo collegamento trovato.
+    /// </summary>
+    private static RootChain CheckRootChain(string root, out int depth)
+    {
+        depth = 0;
+        var drive = Path.GetPathRoot(root)!;
+        var current = drive;
+        foreach (var segment in root[drive.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            depth++;
+            current = Path.Combine(current, segment);
+            if (SafeTreeDeleter.GetAttributesNoFollow(current) is not { } attributes)
+            {
+                return RootChain.Missing;
+            }
+
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                return RootChain.Linked;
+            }
+
+            if ((attributes & FileAttributes.Directory) == 0)
+            {
+                return RootChain.NotADirectory;
+            }
+        }
+
+        return RootChain.Ok;
     }
 
     /// <summary>Elementi cancellati, oppure -1 se un segmento intermedio e' un collegamento (mai seguito).</summary>

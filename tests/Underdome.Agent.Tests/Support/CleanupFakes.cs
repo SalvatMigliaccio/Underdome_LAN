@@ -211,15 +211,16 @@ internal sealed class CleanupStepKit : IDisposable
     private ClientSidGuard NewGuard(IClientAccountResolver accounts) =>
         new(accounts, new FakeMachineDomain(MachineDomain), Groups, Wts, Options, GuardLogger);
 
-    public InspectProfileRedirectionsStep Inspect() => new(
-        Guard, Hive, Locator, new TrustedEnvironment(new Dictionary<string, string?> { ["SystemRoot"] = Folders.Windows }), Folders, Options,
-        new FakeLogger<InspectProfileRedirectionsStep>(Logs));
+    /// <summary>Passo 2; <paramref name="runState"/>: stato della pulizia condiviso con un percorso (predefinito: <see cref="RunState"/>).</summary>
+    public InspectProfileRedirectionsStep Inspect(CleanupRunState? runState = null) => new(
+        Guard, Hive, Locator, new TrustedEnvironment(new Dictionary<string, string?> { ["SystemRoot"] = Folders.Windows }), Folders,
+        runState ?? RunState, Options, new FakeLogger<InspectProfileRedirectionsStep>(Logs));
 
     public LogoffClientSessionStep Logoff() => new(Wts, Guard, Time, Options, new FakeLogger<LogoffClientSessionStep>(Logs));
 
     public DeleteClientProfileStep Delete() => new(Guard, Locator, ProfileList, ProfileApi, RunState, Time, Options, new FakeLogger<DeleteClientProfileStep>(Logs));
 
-    public CleanLauncherDataStep Launchers() => new(new LauncherDataCleaner(Time, new FakeLogger<LauncherDataCleaner>(Logs)), Options, new FakeLogger<CleanLauncherDataStep>(Logs));
+    public CleanLauncherDataStep Launchers() => new(new LauncherDataCleaner(Time, Folders, new FakeLogger<LauncherDataCleaner>(Logs)), Wts, Options,new FakeLogger<CleanLauncherDataStep>(Logs));
 
     public AwaitFreshClientSessionStep AwaitFresh() => new(Guard, Wts, Locator, RunState, Time, Options, new FakeLogger<AwaitFreshClientSessionStep>(Logs));
 

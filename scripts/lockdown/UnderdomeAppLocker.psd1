@@ -129,6 +129,9 @@
         @{ BinaryName = 'CMD.EXE'; Collections = @('Exe'); Source = 'Windows' }
         @{ BinaryName = 'POWERSHELL.EXE'; Collections = @('Exe'); Source = 'Windows' }
         @{ BinaryName = 'POWERSHELL_ISE.EXE'; Collections = @('Exe'); Source = 'Windows' }
+        # pwsh.exe (PowerShell 7): il nome binario originale è probabilmente PWSH.DLL (apphost di .NET). DA VERIFICARE SUL PC
+        # PILOTA con Test-UnderdomeAppLockerDenyList.ps1 (guida, paragrafo 3.1 punto 7): se la riga è KO con nome letto
+        # PWSH.DLL, la voce diventa @{ BinaryName = 'PWSH.DLL'; FileName = 'pwsh.exe'; Collections = @('Exe'); Source = 'Windows' }.
         @{ BinaryName = 'PWSH.EXE'; Collections = @('Exe'); Source = 'Windows' }
         @{ BinaryName = 'WSCRIPT.EXE'; Collections = @('Exe'); Source = 'Windows' }
         @{ BinaryName = 'CSCRIPT.EXE'; Collections = @('Exe'); Source = 'Windows' }
@@ -217,6 +220,13 @@
         @{ BinaryName = 'WFC.EXE'; Collections = @('Exe'); Source = 'MS-block' }
         @{ BinaryName = 'BGINFO.EXE'; Collections = @('Exe'); Source = 'MS-block' }
         @{ BinaryName = 'KILL.EXE'; Collections = @('Exe'); Source = 'MS-block' }
+        # Rilavoro m2 del piano 079: altri host di codice firmati Microsoft (regole di blocco Microsoft e LOLBAS). DA VERIFICARE.
+        @{ BinaryName = 'DNX.EXE'; Collections = @('Exe'); Source = 'MS-block' }
+        @{ BinaryName = 'POWERSHELLCUSTOMHOST.EXE'; Collections = @('Exe'); Source = 'MS-block' }
+        @{ BinaryName = 'MSXSL.EXE'; Collections = @('Exe'); Source = 'LOLBAS' }
+        @{ BinaryName = 'IEEXEC.EXE'; Collections = @('Exe'); Source = 'LOLBAS' }
+        @{ BinaryName = 'TTDINJECT.EXE'; Collections = @('Exe'); Source = 'LOLBAS' }
+        @{ BinaryName = 'TTTRACER.EXE'; Collections = @('Exe'); Source = 'LOLBAS' }
         @{ BinaryName = 'SYSTEM.MANAGEMENT.AUTOMATION.DLL'; Collections = @('Dll'); Source = 'MS-block' }
         @{ BinaryName = 'MICROSOFT.BUILD.DLL'; Collections = @('Dll'); Source = 'MS-block' }
         @{ BinaryName = 'MICROSOFT.BUILD.FRAMEWORK.DLL'; Collections = @('Dll'); Source = 'MS-block' }

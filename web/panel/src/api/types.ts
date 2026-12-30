@@ -287,9 +287,7 @@ export interface RetryCleanupCommandPayload {
 }
 
 export type SingleCommandPayload =
-  | ShowMessageCommandPayload
-  | CloseAppCommandPayload
-  | RetryCleanupCommandPayload;
+  ShowMessageCommandPayload | CloseAppCommandPayload | RetryCleanupCommandPayload;
 
 export interface SingleCommandRequest {
   type: SingleCommandType;

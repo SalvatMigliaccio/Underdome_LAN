@@ -187,3 +187,63 @@ Describe 'NF-08: rimozione del segnaposto SessionHost (piano 072, criterio 12)' 
         Join-Path $root 'altro.txt' | Should -Exist
     }
 }
+
+Describe 'NF-08: -RemoveData non cancella un backup attivo del lockdown (piano 080, M-7, criterio 4)' -Tag 'NF-08' {
+    BeforeEach {
+        $script:root = Initialize-TestInstallation -Root (Join-Path $TestDrive "install-$([guid]::NewGuid().ToString('N'))")
+        $script:data = Initialize-TestDataRoot -Path (Join-Path $TestDrive "data-$([guid]::NewGuid().ToString('N'))")
+        $script:lockdown = Join-Path $script:data 'Lockdown'
+        $null = New-Item -ItemType Directory -Path $script:lockdown -Force
+        Initialize-UninstallMock
+    }
+
+    It 'con Lockdown\<File> → arresto con il messaggio, nessuna rimozione (servizio, programmi, sorgenti, dati)' -ForEach @(
+        @{ File = 'backup.json' }
+        @{ File = 'applocker-backup.json' }
+    ) {
+        Set-Content -LiteralPath (Join-Path $script:lockdown $File) -Value '{}' -Encoding utf8NoBOM
+        Mock Remove-Item {}
+
+        { & $script:uninstallScript -InstallRoot $script:root -DataRoot $script:data -RemoveData -Confirm:$false } |
+            Should -Throw -ExpectedMessage "*$File*Remove-UnderdomeLockdown.ps1*Nessuna modifica eseguita*"
+
+        Should -Invoke Stop-Service -Times 0 -Exactly
+        Should -Invoke Remove-Service -Times 0 -Exactly
+        Should -Invoke Remove-Item -Times 0 -Exactly
+        Should -Invoke Unregister-StationEventSource -Times 0 -Exactly
+        $script:root | Should -Exist
+        Join-Path $script:lockdown $File | Should -Exist
+    }
+
+    It 'con i soli archivi (backup-<data>.json, applocker-backup-<data>.json) → disinstallazione completa' {
+        Set-Content -LiteralPath (Join-Path $script:lockdown 'backup-20261230T101500Z.json') -Value '{}' -Encoding utf8NoBOM
+        Set-Content -LiteralPath (Join-Path $script:lockdown 'applocker-backup-20261230T101000Z.json') -Value '{}' -Encoding utf8NoBOM
+
+        & $script:uninstallScript -InstallRoot $script:root -DataRoot $script:data -RemoveData -Confirm:$false
+
+        Should -Invoke Remove-Service -Times 1 -Exactly
+        $script:root | Should -Not -Exist
+        $script:data | Should -Not -Exist
+    }
+
+    It 'senza -RemoveData nessun controllo: disinstallazione e dati (backup compreso) conservati come oggi' {
+        Set-Content -LiteralPath (Join-Path $script:lockdown 'backup.json') -Value '{}' -Encoding utf8NoBOM
+
+        & $script:uninstallScript -InstallRoot $script:root -DataRoot $script:data -Confirm:$false
+
+        Should -Invoke Remove-Service -Times 1 -Exactly
+        $script:root | Should -Not -Exist
+        Join-Path $script:lockdown 'backup.json' | Should -Exist
+    }
+
+    It 'nomi dei backup coerenti con scripts/lockdown (BackupFolder, BackupFile, BackupFile di AppLocker)' {
+        $station = Import-PowerShellDataFile -LiteralPath (Join-Path (Get-StationScriptFolder) 'UnderdomeStation.psd1')
+        $lockdownFolder = Join-Path (Split-Path -Parent (Get-StationScriptFolder)) 'lockdown'
+        $lockdownSettings = Import-PowerShellDataFile -LiteralPath (Join-Path $lockdownFolder 'UnderdomeLockdown.psd1')
+        $appLockerSettings = Import-PowerShellDataFile -LiteralPath (Join-Path $lockdownFolder 'UnderdomeAppLocker.psd1')
+
+        Split-Path -Leaf $lockdownSettings.BackupFolder | Should -Be $station.LockdownBackup.Folder
+        @($station.LockdownBackup.Files) | Should -Contain $lockdownSettings.BackupFile
+        @($station.LockdownBackup.Files) | Should -Contain $appLockerSettings.BackupFile
+    }
+}

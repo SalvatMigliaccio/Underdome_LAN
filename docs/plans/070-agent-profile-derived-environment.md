@@ -135,3 +135,5 @@ Nota di implementazione:
 ## Decisioni dell'utente (2026-12-30)
 
 Q115 = A (variabili sempre ricavate dal profilo in HKLM e dalla sessione; le altre ammesse solo senza percorsi UNC `\\`).
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

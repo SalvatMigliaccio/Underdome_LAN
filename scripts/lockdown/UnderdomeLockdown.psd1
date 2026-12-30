@@ -136,7 +136,32 @@
         # Primo accesso rapido (AG-05)
         @{ Id = 'Logon.FirstLogonAnimation'; Scope = 'Machine'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Name = 'EnableFirstLogonAnimation'; Type = 'DWord'; Value = 0; Req = @('AG-05') }
         @{ Id = 'Logon.PrivacyExperience'; Scope = 'Machine'; Path = 'SOFTWARE\Policies\Microsoft\Windows\OOBE'; Name = 'DisablePrivacyExperience'; Type = 'DWord'; Value = 1; Req = @('AG-05') }
+
+        # Schermata di accesso (piano 080, M-3). Niente pulsante di spegnimento senza accesso (AG-13); nessun nome utente
+        # mostrato né elenco degli utenti locali (SC-02). DontDisplayLastUserName = 1 e accesso automatico dopo la pulizia
+        # (piano 071): DA VERIFICARE SUL PC PILOTA che Winlogon\DefaultUserName resti valorizzato dopo il logout (guida,
+        # paragrafo 2); se si svuota, togliere qui la voce Logon.DontDisplayLastUserName, riapplicare e annotarlo.
+        @{ Id = 'Logon.ShutdownWithoutLogon'; Scope = 'Machine'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Name = 'ShutdownWithoutLogon'; Type = 'DWord'; Value = 0; Req = @('AG-13') }
+        @{ Id = 'Logon.DontDisplayLastUserName'; Scope = 'Machine'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Name = 'DontDisplayLastUserName'; Type = 'DWord'; Value = 1; Req = @('SC-02') }
+        @{ Id = 'Logon.EnumerateLocalUsers'; Scope = 'Machine'; Path = 'SOFTWARE\Policies\Microsoft\Windows\System'; Name = 'EnumerateLocalUsers'; Type = 'DWord'; Value = 0; Req = @('SC-02') }
+
+        # Niente esecuzione automatica dai supporti (piano 080, M-3; SC-04): 255 = tutti i tipi di unità.
+        @{ Id = 'AutoRun.NoDriveTypeAutoRun'; Scope = 'Machine'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'; Name = 'NoDriveTypeAutoRun'; Type = 'DWord'; Value = 255; Req = @('SC-04') }
+        @{ Id = 'AutoRun.NoAutorun'; Scope = 'Machine'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'; Name = 'NoAutorun'; Type = 'DWord'; Value = 1; Req = @('SC-04') }
     )
+
+    # --- Soglia di blocco degli account (piano 080, M-3; SC-02) ----------------------------------------------------------
+    # Criterio di sicurezza locale, letto e scritto solo con secedit.exe (/export e /configure, /areas SECURITYPOLICY) tramite
+    # Invoke-UdlSeceditExe. Valori predefiniti di Windows 11 per le installazioni nuove: 10 tentativi, blocco di 10 minuti,
+    # azzeramento del conteggio dopo 10 minuti. Vincolo verificato dal modulo: ResetLockoutCount <= LockoutDuration
+    # (LockoutDuration = 0 vuol dire "fino allo sblocco da parte di un amministratore"). L'amministratore predefinito
+    # (RID 500) per Windows non si blocca.
+    AccountLockout         = @{ LockoutBadCount = 10; LockoutDuration = 10; ResetLockoutCount = 10 }
+    AccountLockoutReq      = @('SC-02')
+    # Sezione dell'INF di secedit (nomi non localizzati) e cartella temporanea, creata dentro la cartella del backup
+    # (BackupFolder) con un suffisso casuale e cancellata in finally.
+    SeceditSection         = 'System Access'
+    SeceditWorkFolderPrefix = 'secedit-'
 
     # --- Servizi (rilievo rimandato "WebClient"; SC-12) ---------------------------------------------------------------------
     Services               = @(
@@ -206,5 +231,20 @@
         MaintainerGroupKept     = 'Il gruppo {0} e i suoi membri restano (come il gruppo dei clienti): se non servono più, Remove-LocalGroup -Name {0}.'
         MaintainerGroupMissing  = 'Gruppo {0} assente: esegui Set-UnderdomeAppLocker.ps1 con -MaintainerUserName <account del gestore> (piano 079).'
         MaintainerNoAdmin       = 'nessun amministratore locale abilitato nel gruppo {0}: in Applica l''account del gestore non elevato resterebbe bloccato.'
+        # Membri non ammessi nel gruppo dei manutentori (piano 079, m1): ammessi solo utenti locali abilitati e amministratori.
+        MaintainerMemberWellKnown = '''{0}'' ({1}) è un gruppo ben noto di cui fa parte anche il cliente: con AppLocker il cliente eseguirebbe tutto (SC-01)'
+        MaintainerMemberNotLocalUser = '''{0}'' ({1}) non è un utente locale (gruppo o account di dominio)'
+        MaintainerMemberDisabled = '''{0}'' è un utente locale disabilitato'
+        MaintainerMemberNotAdmin = '''{0}'' non è membro di Administrators'
+        MaintainerMembersInvalidEnforce = 'Il gruppo {0} contiene membri non ammessi (solo amministratori locali abilitati): {1}. Toglili con Remove-LocalGroupMember -Name {0} -Member <nome> e riprova. Nessuna modifica eseguita.'
+        MaintainerMembersInvalidAudit = 'Il gruppo {0} contiene membri non ammessi (solo amministratori locali abilitati): {1}. Toglili con Remove-LocalGroupMember -Name {0} -Member <nome> prima di -Mode Enforce.'
+        # Soglia di blocco degli account e ripristino prudente (piano 080, M-3, M-4)
+        AccountLockoutInvalid   = 'AccountLockout in UnderdomeLockdown.psd1 non valido: {0}. Nessuna modifica eseguita.'
+        SeceditRejected         = 'secedit.exe: comando non ammesso ''{0}'' (solo /export e /configure con /areas SECURITYPOLICY).'
+        SeceditFailed           = 'secedit.exe {0} fallito con codice {1}: {2}'
+        SeceditExportMissing    = 'secedit.exe /export non ha prodotto il file ''{0}''.'
+        RestoreIncomplete       = 'Ripristino incompleto: {0} voci non ripristinate ({1}). Il backup resta in ''{2}''. Correggi la causa (vedi gli avvisi) e riesegui Remove-UnderdomeLockdown.ps1: ripristinerà solo ciò che manca.'
+        RestoreEntryFailed      = 'Voce ''{0}'' non ripristinata: {1}'
+        RestoreWhatIf           = 'Con -WhatIf il backup non viene archiviato.'
     }
 }

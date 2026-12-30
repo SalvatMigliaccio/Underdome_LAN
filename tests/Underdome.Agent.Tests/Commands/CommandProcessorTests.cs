@@ -214,6 +214,38 @@ public sealed class CommandProcessorTests
         Assert.Contains(await kit.EventsAsync(), e => e.Type == AgentEventType.CleanupSucceeded);
     }
 
+    // Piano 078, par. 5.2, criterio 4: RetryCleanup ammette solo nessun payload o il salto esplicito; RetryCleanupPayload(false) e'
+    // malformato (una sola forma per "controllo attivo", come la validazione del server del 076).
+    [Theory]
+    [Trait("Req", "AG-03")]
+    [Trait("Req", "D-22")]
+    [InlineData(null, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task RetryCleanup_Payload_OnlyNullOrSkipTrueValid(bool? skip, bool valid)
+    {
+        var (kit, commands) = await StartAsync(LocalStationState.Initial(T0) with { State = StationState.Blocked }, acknowledged: true);
+        await using var _ = kit;
+        await using var __ = commands;
+        CommandPayload? payload = skip is { } value ? new RetryCleanupPayload(value) : null;
+
+        var result = await commands.RunAsync(CommandKit.Command(CommandType.RetryCleanup, payload));
+
+        if (valid)
+        {
+            Assert.Equal(CommandOutcome.Succeeded, result.Outcome);
+            Assert.Equal(StationState.Ready, (await kit.State.GetAsync(TestContext.Current.CancellationToken)).State);
+        }
+        else
+        {
+            Assert.Equal(CommandOutcome.Rejected, result.Outcome);
+            Assert.Equal("malformed", result.ErrorCode);
+            Assert.Equal(StationState.Blocked, (await kit.State.GetAsync(TestContext.Current.CancellationToken)).State);
+            Assert.Empty(await kit.EventsAsync());
+            Assert.Null(kit.RunState.RedirectionCheckSkipCommandId);
+        }
+    }
+
     [Fact]
     [Trait("Req", "TR-05")]
     public async Task PauseAndResume_LocalSessionEventsAndIsPaused()

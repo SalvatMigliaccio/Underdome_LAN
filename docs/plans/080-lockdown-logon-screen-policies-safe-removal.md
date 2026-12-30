@@ -107,7 +107,16 @@ Nessuna.
 
 ## 11. Stato
 
-`approvato` (2026-12-30, decisioni dell'utente sotto).
+`testato` (2026-12-30, `qa-engineer`). Verifica qa: criteri 1–5 coperti dai test Pester esistenti (secedit sempre simulato, wrapper che rifiuta aree e forme diverse, archiviazione solo con ripristino completo, -WhatIf, -RemoveData bloccato con backup attivi). DontDisplayLastUserName con l'accesso automatico da verificare per primo sul pilota (guida §2.1).
+
+Prima: `implementato` (2026-12-30, `lockdown-engineer`; prima `approvato` il 2026-12-30, decisioni dell'utente sotto).
+
+### Nota di implementazione
+
+- **Dove sono i criteri.** 1: `UnderdomeLockdown.psd1` (`RegistryEntries`, Id `Logon.ShutdownWithoutLogon`, `Logon.DontDisplayLastUserName`, `Logon.EnumerateLocalUsers`, `AutoRun.NoDriveTypeAutoRun`, `AutoRun.NoAutorun`), stesso meccanismo del 072 (nessun codice nuovo). 2: `UnderdomeLockdown.psm1`, sezione "Soglia di blocco degli account con secedit" (`Get-UdlAccountLockoutSetting`, `Invoke-UdlSeceditExe`, `Read-/Write-UdlAccountLockout`, `New-/Remove-UdlSeceditWorkFolder`, `Invoke-UdlAccountLockoutStep`, `Get-UdlAccountLockoutReportRow`, `Restore-UdlAccountLockout`), passo 5b di `Set-UnderdomeLockdown.ps1`, riga in `Get-UdlLockdownReport`. 3: `Invoke-UdlRestore`/`Invoke-UdlRestoreItem`/`Invoke-UdlAutoLogonRemoval` (esiti per voce) e passo 4 di `Remove-UnderdomeLockdown.ps1`. 4: controllo iniziale di `scripts/station/Uninstall-UnderdomeStation.ps1`. 5: test Pester e PSScriptAnalyzer verdi (661 passati, 0 falliti, 7 saltati come prima).
+- **Scostamenti minori.** (a) Nomi dei file di backup e testo del messaggio di M-7 in `scripts/station/UnderdomeStation.psd1` (`LockdownBackup`, NF-09/NF-10), non nello script: il test esistente "non tocca ... AppLocker" vieta la parola nello script; un test nuovo controlla la coerenza con i psd1 di `scripts/lockdown`. (b) Anche la lettura con `secedit /export` passa da `ShouldProcess` (crea file temporanei): con `-WhatIf` `Set-` non la esegue e `Test-` mostra `NON VERIFICATO`, come per l'hive del profilo predefinito. (c) `/configure` con `/quiet` (nessuna richiesta interattiva); il wrapper ammette solo le due forme complete con percorsi assoluti. (d) Le voci sensibili esistenti (`DefaultPassword` in chiaro, mai salvata) risultano `Restored` con l'avviso di sempre, altrimenti il backup non si archivierebbe mai. (e) Con una soglia precedente di 0 il ripristino riscrive solo `LockoutBadCount` (durata e azzeramento non si applicano). (f) `-WhatIf` di `Remove-`: nessuna archiviazione e nessun errore, solo un messaggio; un rifiuto con `-Confirm` invece termina con l'errore (§5.3).
+- **Test esistente modificato** per il cambio di comportamento voluto da M-4: `Remove-UnderdomeLockdown.Tests.ps1`, caso "unload chiamato anche se un ripristino nell hive fallisce" (ora l'errore è "Ripristino incompleto" con la chiave e le altre voci proseguono).
+- **DA VERIFICARE SUL PC PILOTA** (guida §2.1 e §9, skill `pilot-pc-checklist`): `DontDisplayLastUserName` con l'accesso automatico (per primo); formato Unicode dell'INF esportato e chiavi presenti con soglia 0; codici di uscita di `secedit`; applicazione insieme delle tre chiavi.
 
 ## Decisioni dell'utente (2026-12-30)
 
@@ -115,3 +124,5 @@ Nessuna.
 - M-4: `Remove-UnderdomeLockdown` archivia il backup solo se tutte le voci sono state ripristinate.
 - M-7: `Uninstall-UnderdomeStation -RemoveData` si ferma se esiste il backup del lockdown (o di AppLocker).
 - Correggere subito, in M6.
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

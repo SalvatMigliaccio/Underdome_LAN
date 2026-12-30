@@ -7,8 +7,13 @@
   per controllare la presenza del segreto LSA, mai il suo valore). Non modifica nulla: l'hive predefinito si monta
   temporaneamente e si smonta sempre; con -WhatIf non si monta e le voci del cliente risultano NON VERIFICATO.
 
-  Controlla: utente cliente (esiste, non amministratore, in Users e UnderdomeClients), segreto LSA e valori di
-  Winlogon, voci di macchina e Scancode Map, segnaposto della shell, voci e ACL dell'hive predefinito, WebClient,
+  Controlla: utente cliente (esiste, non amministratore, in Users e UnderdomeClients), gruppo UnderdomeMaintainers del
+  piano 079 (esiste, almeno un amministratore locale abilitato, nessun membro che non sia un utente locale abilitato e
+  amministratore, cliente non membro; KO finché non si esegue
+  Set-UnderdomeAppLocker.ps1 -MaintainerUserName), segreto LSA e valori di
+  Winlogon, voci di macchina (comprese schermata di accesso ed esecuzione automatica del piano 080) e Scancode Map,
+  soglia di blocco degli account (piano 080: secedit /export in una cartella temporanea della cartella del backup,
+  cancellata subito; con -WhatIf NON VERIFICATO), segnaposto della shell, voci e ACL dell'hive predefinito, WebClient,
   browser installati (Edge e Internet Explorer: AVVISO finché il piano 073 non li blocca con AppLocker).
   Codice di uscita 1 se almeno una voce è KO, altrimenti 0.
 
@@ -21,7 +26,7 @@
 .EXAMPLE
   ./Test-UnderdomeLockdown.ps1 | Format-Table -AutoSize -Wrap
 #>
-[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'ShouldProcess si usa nel modulo (Get-UdlLockdownReport) per il solo montaggio temporaneo dell''hive.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'ShouldProcess si usa nel modulo (Get-UdlLockdownReport) per il solo montaggio temporaneo dell''hive e per la lettura temporanea con secedit.')]
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [ValidatePattern('^$|^[^\\/"\[\]:;|=,+*?<>@]{1,20}$')][string]$ClientUserName = '',

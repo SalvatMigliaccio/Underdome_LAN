@@ -24,7 +24,9 @@ namespace Underdome.Agent.Cleanup;
 ///   consenso; altrimenti senza <c>PartialCleanupAcknowledged</c> → <c>CleanupFailed("cleanup-incomplete")</c> (Q69);</item>
 /// <item>riuscita → <c>CleanupSucceeded</c>, Pronta, sessione, pausa e richiesta di accesso azzerate.</item>
 /// </list>
-/// Un solo percorso alla volta; parte solo da Pulizia. Un riavvio a meta' lo ripete (<c>BootCompletedNoSession</c>).
+/// Un solo percorso alla volta; parte solo da Pulizia. Un riavvio a meta' lo ripete (<c>BootCompletedNoSession</c>). Il salto del
+/// controllo dei reindirizzamenti chiesto con <c>RetryCleanup</c> (piano 078) passa alla pulizia in <see cref="CleanupRunState.BeginCleanup"/>
+/// e si azzera alla fine, riuscita o no.
 /// </summary>
 // Req: CV-02, SC-10, AG-04, AG-05
 internal sealed class CleanupRunner : ICleanupRunner, IDisposable
@@ -145,6 +147,9 @@ internal sealed class CleanupRunner : ICleanupRunner, IDisposable
         }
         finally
         {
+            // Piano 078, par. 5.2: il salto del controllo dei reindirizzamenti vale per una sola pulizia; se la pulizia non e'
+            // partita (stato diverso da Pulizia, errore prima dell'avvio) si scarta.
+            _runState.DiscardRedirectionCheckSkip();
             _gate.Release();
         }
     }

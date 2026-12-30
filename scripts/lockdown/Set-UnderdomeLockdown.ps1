@@ -9,15 +9,18 @@
 
   Prima di qualunque modifica: amministratore, -ConfirmComputerName uguale al nome del computer, servizio
   Underdome.Agent installato, Agent:SessionMode = Wts, hive predefinito non montato, utente cliente (se esiste) non
-  amministratore, segnaposto Underdome.SessionHost.exe presente.
+  amministratore, segnaposto Underdome.SessionHost.exe presente, AccountLockout del psd1 valido.
 
   Passi idempotenti (cambia solo ciò che è diverso; ogni modifica passa da ShouldProcess; con -WhatIf non cambia
   nulla). Prima di cambiare un valore la prima volta ne salva il precedente in %ProgramData%\Underdome\Lockdown\backup.json:
     1. gruppo UnderdomeClients; utente cliente standard con password casuale mai mostrata (SC-01);
     2. accesso automatico: password nel segreto LSA, AutoAdminLogon e ForceAutoLogon (Q120 = A, AG-05);
     3. shell dell'utente cliente = segnaposto, nell'hive del profilo predefinito (AG-06, Q112/Q121 = A);
-    4. criteri e registro del piano 072, par. 5.4 (AG-13, SC-12, AG-05), ACL delle chiavi dei criteri;
+    4. criteri e registro del piano 072, par. 5.4 (AG-13, SC-12, AG-05), ACL delle chiavi dei criteri, e del piano 080
+       (schermata di accesso senza spegnimento né nomi utente, niente esecuzione automatica; AG-13, SC-02, SC-04);
     5. Scancode Map che annulla i tasti Windows (Q122 = A);
+    5b. soglia di blocco degli account (piano 080, SC-02), letta e scritta solo con secedit (area SECURITYPOLICY),
+        solo se diversa; file temporanei nella cartella del backup, sempre cancellati;
     6. servizio WebClient disattivato e fermo;
     7. avviso per ogni browser installato (SC-12, Q124 = A), nessuna disinstallazione;
     8. avviso se il profilo del cliente esiste già.
@@ -67,6 +70,7 @@ $sessionHost = Join-Path -Path $root -ChildPath $settings.SessionHostRelativePat
 if (-not (Test-Path -LiteralPath $sessionHost -PathType Leaf)) {
     throw (Get-UdlMessage -Key 'SessionHostMissing' -Arguments $sessionHost)
 }
+$null = Get-UdlAccountLockoutSetting -Settings $settings
 $backupPath = Get-UdlBackupPath -Settings $settings
 $backup = Read-UdlBackup -Path $backupPath
 Write-Information (Get-UdlMessage -Key 'WindowsEdition' -Arguments (Get-UdlWindowsEdition)) -InformationAction Continue
@@ -98,6 +102,10 @@ $null = Invoke-UdlDefaultUserStep -Cmdlet $PSCmdlet -Settings $settings -Entries
 $machineEntries = @(Get-UdlMachineEntry -Settings $settings)
 Write-UdlScancodeMapWarning -Settings $settings
 $null = Invoke-UdlRegistryEntrySet -Cmdlet $PSCmdlet -Settings $settings -Entries $machineEntries -Backup $backup -BackupPath $backupPath
+
+# --- 5b. Soglia di blocco degli account con secedit (piano 080, M-3; SC-02) ----------------------------------------------
+
+$null = Invoke-UdlAccountLockoutStep -Cmdlet $PSCmdlet -Settings $settings -Backup $backup -BackupPath $backupPath
 
 # --- 6. WebClient (SC-12) ----------------------------------------------------------------------------------------------
 

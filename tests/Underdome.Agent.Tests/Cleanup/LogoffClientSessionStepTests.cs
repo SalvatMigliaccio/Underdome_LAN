@@ -86,13 +86,13 @@ public sealed class LogoffClientSessionStepTests
     // Req: SC-07 - piano 077, criterio 4 (Q130 = A): account rifiutato = nessun logout, client-account-rejected.
     [Theory]
     [Trait("Req", "SC-07")]
-    [InlineData(Underdome.Agent.Identity.ClientGroupCheck.Administrator)]
-    [InlineData(Underdome.Agent.Identity.ClientGroupCheck.NotInRequiredGroup)]
-    public async Task Run_ClientAccountRejected_NoLogoff(Underdome.Agent.Identity.ClientGroupCheck check)
+    [InlineData(1)] // Administrator
+    [InlineData(3)] // NotInRequiredGroup
+    public async Task Run_ClientAccountRejected_NoLogoff(int check)
     {
         using var kit = new CleanupStepKit();
         kit.Wts.Add(1, "Cliente", WtsSessionState.Active);
-        kit.Groups.Result = (_, _) => check;
+        kit.Groups.Result = (_, _) => (Underdome.Agent.Identity.ClientGroupCheck)check;
 
         var result = await kit.Logoff().RunAsync(TestContext.Current.CancellationToken);
 

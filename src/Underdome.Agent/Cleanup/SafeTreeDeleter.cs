@@ -5,6 +5,14 @@ namespace Underdome.Agent.Cleanup;
 /// reparse point: giunzioni, collegamenti simbolici e punti di montaggio si rimuovono come collegamenti, senza entrare nella
 /// destinazione. Ogni percorso toccato deve stare dentro (o coincidere con) la cartella confine indicata dal chiamante.
 /// Errori di I/O propagati al chiamante (che decide nuovi tentativi e codice d'errore).
+/// <para>
+/// Piano 078, par. 5.5: dopo l'elenco dei figli di una cartella e prima di cancellarli, gli attributi della cartella si rileggono
+/// senza seguire il collegamento; se nel frattempo e' diventata un reparse point o non e' piu' una cartella →
+/// <see cref="IOException"/>. <b>Rischio residuo accettato</b>: resta una finestra tra la rilettura e la cancellazione di ciascun
+/// figlio (l'enumerazione per handle richiederebbe import nativi nuovi). I passi che la usano (eliminazione del profilo, file dei
+/// launcher) girano dopo il logout verificato del cliente, quando nessun suo processo puo' scambiare cartelle; da rivalutare se la
+/// pulizia girasse con la sessione del cliente aperta.
+/// </para>
 /// </summary>
 // Req: SC-06, SC-07, AG-12
 internal static class SafeTreeDeleter
@@ -33,7 +41,14 @@ internal static class SafeTreeDeleter
     /// <paramref name="boundary"/>. Elemento assente = nulla da fare. <see cref="InvalidOperationException"/> se il percorso esce
     /// dal confine.
     /// </summary>
-    public static void Delete(string path, string boundary)
+    public static void Delete(string path, string boundary) => Delete(path, boundary, afterEnumerate: null);
+
+    /// <inheritdoc cref="Delete(string, string)"/>
+    /// <param name="afterEnumerate">
+    /// Solo per i test (piano 078, criterio 7): chiamato con il percorso della cartella tra l'elenco dei figli e la rilettura degli
+    /// attributi.
+    /// </param>
+    internal static void Delete(string path, string boundary, Action<string>? afterEnumerate)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentException.ThrowIfNullOrWhiteSpace(boundary);
@@ -45,10 +60,10 @@ internal static class SafeTreeDeleter
             throw new InvalidOperationException("Cancellazione fuori dalla cartella consentita.");
         }
 
-        DeleteCore(full, root);
+        DeleteCore(full, root, afterEnumerate);
     }
 
-    private static void DeleteCore(string path, string root)
+    private static void DeleteCore(string path, string root, Action<string>? afterEnumerate)
     {
         if (!IsInside(path, root))
         {
@@ -95,9 +110,19 @@ internal static class SafeTreeDeleter
             MatchType = MatchType.Simple,
             ReturnSpecialDirectories = false,
         });
+        afterEnumerate?.Invoke(path);
+
+        // Piano 078, par. 5.5: la cartella non deve essere diventata un collegamento tra l'elenco e la cancellazione dei figli.
+        if (GetAttributesNoFollow(path) is not { } recheck
+            || (recheck & FileAttributes.ReparsePoint) != 0
+            || (recheck & FileAttributes.Directory) == 0)
+        {
+            throw new IOException("Cartella cambiata durante la cancellazione.");
+        }
+
         foreach (var child in children)
         {
-            DeleteCore(child, root);
+            DeleteCore(child, root, afterEnumerate);
         }
 
         if ((attributes & FileAttributes.ReadOnly) != 0)

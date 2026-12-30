@@ -169,3 +169,5 @@ Nota di implementazione:
 ## Decisioni dell'utente (2026-12-30)
 
 Q116 = A (utente fisso, logout ed eliminazione del profilo), Q117 = A (Pronta solo dopo il nuovo accesso automatico con profilo nuovo), Q118 = A (`profile-redirected` → pulizia fallita, niente cancellazioni fuori dal profilo), Q119 = A. L'utente accetta che a fine sessione il cliente veda per 30–90 s le schermate di disconnessione e accesso di Windows.
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

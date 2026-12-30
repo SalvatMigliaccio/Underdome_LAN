@@ -10,21 +10,64 @@ using Underdome.Agent.Launching;
 namespace Underdome.Agent.Cleanup;
 
 /// <summary>
-/// Passo <c>InspectProfileRedirections</c> (piano 071, par. 5.2, Q118 = A). Con la sessione del cliente ancora aperta legge in
-/// <c>HKU\&lt;SID&gt;</c> <c>User Shell Folders</c>, <c>Shell Folders</c> ed <c>Environment</c>: ogni valore che e' un percorso
-/// (anche elementi di elenchi separati da <c>;</c>), dopo l'espansione con le variabili ricavate dal profilo (piano 070) e con
-/// l'ambiente della macchina, deve stare dentro la cartella del profilo. Altrimenti <c>profile-redirected</c>. Non cancella mai
-/// nulla. Hive non caricato (nessuna sessione) → riuscito con <c>Information</c>. Nel log solo chiave e nome del valore, mai il
+/// Passo <c>InspectProfileRedirections</c> (piano 071, par. 5.2; piano 078, par. 5.1 e 5.2). Con la sessione del cliente ancora
+/// aperta legge in <c>HKU\&lt;SID&gt;</c> <c>User Shell Folders</c>, <c>Shell Folders</c> ed <c>Environment</c> e controlla:
+/// <list type="bullet">
+/// <item><c>User Shell Folders</c> e <c>Shell Folders</c>: ogni valore che e' un percorso (anche elementi separati da <c>;</c>),
+///   espanso con le variabili ricavate dal profilo (piano 070) e con l'ambiente della macchina, deve stare dentro la cartella del
+///   profilo; unica eccezione <c>Fonts</c> = <c>%windir%\Fonts</c>, solo in <c>Shell Folders</c>;</item>
+/// <item><c>Environment</c>: solo le variabili di <see cref="CheckedEnvironmentVariables"/> (costante di sicurezza, non
+///   configurabile); <c>Path</c>, <c>OneDrive</c> e ogni altro nome si ignorano (decisione del 2026-12-30, I-3).</item>
+/// </list>
+/// Fuori dal profilo → <c>profile-redirected</c>. Non cancella mai nulla. Hive non caricato (nessuna sessione) → riuscito con
+/// <c>Information</c>. Con il salto chiesto dal gestore (<c>RetryCleanup</c> con <c>SkipRedirectionCheck</c>) la guardia del SID
+/// gira comunque, poi il passo riesce senza leggere l'hive, con un <c>Warning</c>. Nel log solo chiave e nome del valore, mai il
 /// valore.
 /// </summary>
-// Req: SC-06, AG-05
+// Req: SC-06, AG-05, D-22
 internal sealed class InspectProfileRedirectionsStep : ICleanupStep
 {
+    /// <summary>Chiave delle cartelle conosciute dell'utente (relativa all'hive).</summary>
+    public const string UserShellFoldersKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders";
+
+    /// <summary>Chiave delle cartelle conosciute gia' espanse (relativa all'hive).</summary>
+    public const string ShellFoldersKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders";
+
+    /// <summary>Chiave delle variabili d'ambiente dell'utente (relativa all'hive).</summary>
+    public const string EnvironmentKey = "Environment";
+
+    /// <summary>
+    /// Variabili di <c>Environment</c> controllate (piano 078, par. 5.1); ogni altro nome si ignora. Costante di sicurezza: nessuna
+    /// opzione per cambiarla. <c>USERNAME</c>, <c>USERDOMAIN</c> e <c>LOGONSERVER</c> non sono percorsi e non ci sono.
+    /// </summary>
+    public static IReadOnlySet<string> CheckedEnvironmentVariables { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "PUBLIC",
+        "HOMESHARE",
+    };
+
+    private static readonly HashSet<string> WholeValueVariables = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP",
+    };
+
     private readonly ClientSidGuard _guard;
     private readonly IUserHiveReader _hive;
     private readonly IClientProfileLocator _profiles;
     private readonly TrustedEnvironment _trusted;
     private readonly SystemFolders _folders;
+    private readonly CleanupRunState _runState;
     private readonly AgentOptions _options;
     private readonly ILogger<InspectProfileRedirectionsStep> _logger;
 
@@ -34,6 +77,7 @@ internal sealed class InspectProfileRedirectionsStep : ICleanupStep
         IClientProfileLocator profiles,
         TrustedEnvironment trusted,
         SystemFolders folders,
+        CleanupRunState runState,
         IOptions<AgentOptions> options,
         ILogger<InspectProfileRedirectionsStep> logger)
     {
@@ -43,6 +87,7 @@ internal sealed class InspectProfileRedirectionsStep : ICleanupStep
         _profiles = profiles;
         _trusted = trusted;
         _folders = folders;
+        _runState = runState;
         _options = options.Value;
         _logger = logger;
     }
@@ -63,6 +108,13 @@ internal sealed class InspectProfileRedirectionsStep : ICleanupStep
             return Task.FromResult(CleanupStepResult.Failure(decision.ErrorCode ?? CommandErrorCodes.ProfileDeleteFailed));
         }
 
+        // Piano 078, par. 5.2: salto chiesto dal gestore per questa sola pulizia, dopo la guardia del SID.
+        if (_runState.RedirectionCheckSkipCommandId is { } skipCommandId)
+        {
+            AgentLog.ProfileRedirectionCheckSkipped(_logger, skipCommandId);
+            return Task.FromResult(CleanupStepResult.Success);
+        }
+
         var values = _hive.ReadRedirectionValues(sid.Value);
         if (values is null)
         {
@@ -79,20 +131,54 @@ internal sealed class InspectProfileRedirectionsStep : ICleanupStep
 
         var variables = ChildEnvironment.DeriveProfileVariables(profile.ProfileDirectory, profile.PublicDirectory, _options.ClientUserName.Trim(), Environment.MachineName);
         var redirected = 0;
+        UserHiveValue? homeDrive = null;
+        UserHiveValue? homePath = null;
         foreach (var value in values)
         {
-            if (!IsContained(value, profile.ProfileDirectory, variables))
+            bool contained;
+            if (string.Equals(value.Key, EnvironmentKey, StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.Equals(value.Name, "HOMEDRIVE", StringComparison.OrdinalIgnoreCase))
+                {
+                    homeDrive = value;
+                    continue;
+                }
+
+                if (string.Equals(value.Name, "HOMEPATH", StringComparison.OrdinalIgnoreCase))
+                {
+                    homePath = value;
+                    continue;
+                }
+
+                contained = IsEnvironmentValueContained(value, profile, variables);
+            }
+            else
+            {
+                var allowFonts = string.Equals(value.Key, ShellFoldersKey, StringComparison.OrdinalIgnoreCase);
+                contained = IsContained(value, profile.ProfileDirectory, variables, allowFonts);
+            }
+
+            if (!contained)
             {
                 redirected++;
                 AgentLog.ProfileRedirected(_logger, value.Key, value.Name);
             }
         }
 
+        if ((homeDrive is not null || homePath is not null) && !IsHomeContained(homeDrive, homePath, profile.ProfileDirectory, variables))
+        {
+            redirected++;
+            AgentLog.ProfileRedirected(_logger, EnvironmentKey, homeDrive is not null && homePath is not null ? "HOMEDRIVE+HOMEPATH" : (homeDrive ?? homePath)!.Name);
+        }
+
         return Task.FromResult(redirected == 0 ? CleanupStepResult.Success : CleanupStepResult.Failure(CommandErrorCodes.ProfileRedirected));
     }
 
-    /// <summary>Vero se ogni percorso del valore sta dentro <paramref name="profileDirectory"/> (valori che non sono percorsi: vero).</summary>
-    internal bool IsContained(UserHiveValue value, string profileDirectory, IReadOnlyDictionary<string, string> variables)
+    /// <summary>
+    /// Vero se ogni percorso del valore di <c>User Shell Folders</c>/<c>Shell Folders</c> sta dentro <paramref name="profileDirectory"/>
+    /// (valori che non sono percorsi: vero). <paramref name="allowFonts"/>: eccezione <c>Fonts</c>, solo per <c>Shell Folders</c>.
+    /// </summary>
+    internal bool IsContained(UserHiveValue value, string profileDirectory, IReadOnlyDictionary<string, string> variables, bool allowFonts)
     {
         foreach (var part in value.Value.Split(';'))
         {
@@ -102,7 +188,7 @@ internal sealed class InspectProfileRedirectionsStep : ICleanupStep
                 continue;
             }
 
-            if (IsAllowedSystemValue(value, candidate))
+            if (allowFonts && IsAllowedFonts(value, candidate))
             {
                 continue;
             }
@@ -116,11 +202,50 @@ internal sealed class InspectProfileRedirectionsStep : ICleanupStep
         return true;
     }
 
+    /// <summary>Regole di <see cref="CheckedEnvironmentVariables"/> (esclusi <c>HOMEDRIVE</c>/<c>HOMEPATH</c>, valutati insieme).</summary>
+    private bool IsEnvironmentValueContained(UserHiveValue value, ClientProfile profile, IReadOnlyDictionary<string, string> variables)
+    {
+        if (WholeValueVariables.Contains(value.Name))
+        {
+            // Valore intero, mai diviso: un ';' rende il valore non verificabile, quindi reindirizzato.
+            return !value.Value.Contains(';', StringComparison.Ordinal)
+                && IsInsideProfile(Expand(value.Value.Trim(), variables), profile.ProfileDirectory);
+        }
+
+        if (string.Equals(value.Name, "PUBLIC", StringComparison.OrdinalIgnoreCase))
+        {
+            // Deve coincidere con la cartella pubblica ricavata dal registro della macchina (piano 070).
+            return !string.IsNullOrWhiteSpace(profile.PublicDirectory)
+                && !value.Value.Contains(';', StringComparison.Ordinal)
+                && TryLocalFull(Expand(value.Value.Trim(), variables)) is { } full
+                && TryFull(profile.PublicDirectory) is { } expected
+                && string.Equals(full, expected, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (string.Equals(value.Name, "HOMESHARE", StringComparison.OrdinalIgnoreCase))
+        {
+            // Cartella di rete: presente e non vuota = reindirizzata.
+            return string.IsNullOrWhiteSpace(value.Value);
+        }
+
+        // Qualunque altro nome (Path, OneDrive, variabili di giochi e installatori): ignorato (piano 078, I-3).
+        return true;
+    }
+
+    /// <summary><c>HOMEDRIVE</c> + <c>HOMEPATH</c> (dall'hive o, se uno manca, dal valore ricavato del piano 070) dentro il profilo.</summary>
+    private bool IsHomeContained(UserHiveValue? homeDrive, UserHiveValue? homePath, string profileDirectory, IReadOnlyDictionary<string, string> variables)
+    {
+        var drive = homeDrive?.Value ?? variables["HOMEDRIVE"];
+        var path = homePath?.Value ?? variables["HOMEPATH"];
+        var combined = Expand(drive.Trim(), variables) + Expand(path.Trim(), variables);
+        return !combined.Contains(';', StringComparison.Ordinal) && IsInsideProfile(combined, profileDirectory);
+    }
+
     /// <summary>
-    /// Unica eccezione: <c>Shell Folders\Fonts</c>, che Windows scrive per ogni utente con la cartella dei caratteri di sistema
+    /// Eccezione di <c>Shell Folders\Fonts</c>, che Windows scrive per ogni utente con la cartella dei caratteri di sistema
     /// (<c>%windir%\Fonts</c>, sola lettura per il cliente). Da confermare sul PC pilota.
     /// </summary>
-    private bool IsAllowedSystemValue(UserHiveValue value, string candidate) =>
+    private bool IsAllowedFonts(UserHiveValue value, string candidate) =>
         string.Equals(value.Name, "Fonts", StringComparison.OrdinalIgnoreCase)
         && _folders.Windows.Length > 0
         && TryFull(candidate) is { } full
@@ -132,16 +257,7 @@ internal sealed class InspectProfileRedirectionsStep : ICleanupStep
 
     private static bool IsInsideProfile(string candidate, string profileDirectory)
     {
-        // Variabile rimasta non espansa, rete, dispositivo o percorso relativo all'unita': non verificabile = fuori.
-        if (candidate.Contains('%', StringComparison.Ordinal)
-            || candidate.StartsWith(@"\\", StringComparison.Ordinal)
-            || candidate.Contains('/', StringComparison.Ordinal)
-            || candidate.Length < 3 || !char.IsAsciiLetter(candidate[0]) || candidate[1] != ':' || candidate[2] != '\\')
-        {
-            return false;
-        }
-
-        if (TryFull(candidate) is not { } full)
+        if (TryLocalFull(candidate) is not { } full)
         {
             return false;
         }
@@ -149,6 +265,23 @@ internal sealed class InspectProfileRedirectionsStep : ICleanupStep
         var root = profileDirectory.TrimEnd('\\');
         return string.Equals(full, root, StringComparison.OrdinalIgnoreCase)
             || full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Percorso completo di <paramref name="candidate"/> se e' locale e assoluto (<c>X:\...</c>), altrimenti <see langword="null"/>:
+    /// variabile rimasta non espansa, rete, dispositivo, percorso relativo o vuoto non sono verificabili (= fuori).
+    /// </summary>
+    private static string? TryLocalFull(string candidate)
+    {
+        if (candidate.Contains('%', StringComparison.Ordinal)
+            || candidate.StartsWith(@"\\", StringComparison.Ordinal)
+            || candidate.Contains('/', StringComparison.Ordinal)
+            || candidate.Length < 3 || !char.IsAsciiLetter(candidate[0]) || candidate[1] != ':' || candidate[2] != '\\')
+        {
+            return null;
+        }
+
+        return TryFull(candidate);
     }
 
     private static string? TryFull(string candidate)

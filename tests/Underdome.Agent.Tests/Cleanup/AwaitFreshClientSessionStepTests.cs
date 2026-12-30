@@ -97,4 +97,26 @@ public sealed class AwaitFreshClientSessionStepTests
 
         Assert.True((await kit.DriveAsync(run, TimeSpan.FromSeconds(1))).Succeeded);
     }
+
+    // Verifica qa - piano 077, criterio 4 (passo 6): un cliente amministratore (anche solo nel token della nuova sessione) o
+    // fuori da UnderdomeClients fa fallire il passo con client-account-rejected, senza dichiarare pronta la postazione.
+    [Theory]
+    [Trait("Req", "SC-01")]
+    [Trait("Req", "SC-07")]
+    [InlineData(1)] // Administrator
+    [InlineData(2)] // ForbiddenGroup
+    [InlineData(3)] // NotInRequiredGroup
+    [InlineData(4)] // Unknown
+    public async Task Run_ClientAccountRejected_FailsWithClientAccountRejected(int check)
+    {
+        using var kit = Arrange();
+        kit.Wts.Add(1, "Cliente", WtsSessionState.Active);
+        kit.Locator.Profile = () => CleanupStepKit.Profile(@"C:\Users\Cliente", AgentUnit.T0.AddSeconds(20));
+        kit.Groups.Result = (_, session) => session == 1 ? (Underdome.Agent.Identity.ClientGroupCheck)check : Underdome.Agent.Identity.ClientGroupCheck.Allowed;
+
+        var result = await kit.AwaitFresh().RunAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(CleanupStepResult.Failure("client-account-rejected"), result);
+        Assert.Contains(kit.Groups.Calls, c => c.SessionId == 1);
+    }
 }

@@ -88,7 +88,7 @@ internal sealed class CommandKit : IAsyncDisposable
         Background = new BackgroundWork(NullLogger<BackgroundWork>.Instance);
         Pending = new PendingMessageStore(kit.Time, kit.OptionsValue);
         var session = new SessionCommandHandler(kit.State, kit.Journal, kit.Clock, kit.ServerData, AppCloser, kit.Cleanup, Background, SessionLogger);
-        var station = new StationCommandHandler(kit.State, kit.Journal, kit.Clock, Notifier, Pending, kit.Cleanup, Background, StationLogger);
+        var station = new StationCommandHandler(kit.State, kit.Journal, kit.Clock, Notifier, Pending, kit.Cleanup, kit.RunState, Background, StationLogger);
         Processor = new CommandProcessor(kit.Journal, kit.Clock, [session, station], NullLogger<CommandProcessor>.Instance);
         Actions = new ClientActions(kit.State, kit.Journal, kit.Link, kit.Clock, kit.Alerts, AppCloser, Background, kit.Time, kit.OptionsValue, NullLogger<ClientActions>.Instance);
         Bridge = new ShellStateBridge(kit.State, Notifier);

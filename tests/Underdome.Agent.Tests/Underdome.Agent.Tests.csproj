@@ -30,5 +30,7 @@
   <ItemGroup>
     <!-- Piano 047, par. 5.2-5.3: elenchi dei testi vietati, dei pacchetti e delle DLL native ammessi, con il motivo. -->
     <None Update="Architecture\anticheat-constraints.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Piano 078: file dei launcher degli scenari SC-09 (dati, non codice). -->
+    <None Update="Cleanup\TestData\launcher-scenarios.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

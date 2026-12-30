@@ -15,7 +15,10 @@
        reinstallazione riparte senza nuova registrazione (NF-08).
   Non tocca utenti, shell di Windows o criteri (M6): prima di disinstallare, annulla il lockdown con
   scripts/lockdown/Remove-UnderdomeLockdown.ps1 (piano 072), altrimenti il cliente resterebbe con il segnaposto
-  come shell e senza agente. Con -RemoveData si perde anche il backup del lockdown (ProgramData\Underdome\Lockdown).
+  come shell e senza agente. Con -RemoveData lo script si ferma prima di qualunque modifica se in <DataRoot>\Lockdown
+  c'è ancora un backup attivo del lockdown (file di LockdownBackup in UnderdomeStation.psd1; piano 080, M-7): prima
+  si eseguono gli script di rimozione di scripts/lockdown, che lo archiviano. Gli archivi (<nome>-<data>.json) non
+  fermano la disinstallazione e si cancellano con la cartella dei dati.
 .PARAMETER InstallRoot
   Cartella d'installazione (predefinita: %ProgramFiles%\Underdome).
 .PARAMETER ServiceName
@@ -159,6 +162,16 @@ $settings = Get-StationSetting -ScriptRoot $PSScriptRoot
 $root = Assert-SafeRemovalPath -Path $InstallRoot -ParameterName '-InstallRoot'
 # Controllata subito, prima di qualunque modifica.
 $data = Assert-SafeRemovalPath -Path $DataRoot -ParameterName '-DataRoot'
+# Piano 080, M-7: con -RemoveData nessun backup attivo del lockdown deve andare perso (controllo prima di qualunque modifica).
+if ($RemoveData) {
+    $lockdownFolder = Join-Path -Path $data -ChildPath $settings.LockdownBackup.Folder
+    foreach ($file in $settings.LockdownBackup.Files) {
+        $backupFile = Join-Path -Path $lockdownFolder -ChildPath $file
+        if (Test-Path -LiteralPath $backupFile -PathType Leaf) {
+            throw ([string]::Format([System.Globalization.CultureInfo]::InvariantCulture, [string]$settings.LockdownBackup.Message, $backupFile))
+        }
+    }
+}
 $agentSettings = Join-Path -Path (Join-Path -Path $root -ChildPath $settings.Components.Agent) -ChildPath 'appsettings.json'
 if ([string]::IsNullOrEmpty($ServiceName)) {
     $ServiceName = Get-InstalledServiceName -AgentSettingsPath $agentSettings

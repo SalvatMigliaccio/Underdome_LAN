@@ -53,7 +53,7 @@ Riferimento visivo: mockup G1–G3 in `docs/design/mockup/`. Piani `016`–`033`
 ## M4 – Agente e shell (PC di sviluppo, poi PC pilota)
 
 - [x] Servizio agente: avvio automatico, riconnessione, comandi, segnalazioni (AG-01..05). Piani 036–038, 050–056.
-- [ ] Shell WebView2 come shell dell'utente cliente, riavvio entro 3 s (AG-06, AG-08). Shell e riavvio fatti (piani 040, 042, 051, 054); AG-06 si spunta solo a fine M6, quando la shell diventa la shell dell'utente (Q68).
+- [x] Shell WebView2 come shell dell'utente cliente, riavvio entro 3 s (AG-06, AG-08). Shell e riavvio fatti (piani 040, 042, 051, 054); AG-06 chiusa con M6 (segnaposto `SessionHost` del 069 come shell di Winlogon, impostato dal 072), da confermare sul pilota (Q68).
 - [x] Avvio voci del catalogo e riconoscimento del processo di gioco, inizio del tempo al primo gioco (AG-07, AG-09, TR-03). Piani 034, 035, 039, 044.
 - [x] Chiusura applicazioni (AG-10), spegnimento/riavvio ordinato (WL-05). Piano 045.
 - [x] Verifica vincoli anticheat: nessun hook, nessuna iniezione (AG-11..13). Piano 047 e test di architettura; partite reali con anticheat da annotare voce per voce in `docs/06-collaudo-pilota.md`.
@@ -73,23 +73,25 @@ Riferimento visivo: mockup 1–4 in `docs/design/mockup/`.
 
 ## M6 – Lockdown e pulizia (PC pilota)
 
-- [ ] Script PowerShell idempotente: utente cliente standard, shell personalizzata, criteri e registro per scorciatoie (SC-01, AG-06, AG-13).
-- [ ] AppLocker/WDAC con elenco consentiti (SC-03..05).
-- [ ] Profilo cliente usa-e-getta e pulizia mirata dei launcher (SC-06, SC-07, AG-05) con test scritti per Steam, Epic, Riot, Battle.net, Discord (SC-09).
-- [ ] Postazione non torna Pronta se la pulizia fallisce (SC-10, CV-02).
-- [ ] Rilievi di sicurezza rimandati da M4. Revisioni dei piani 050–056: vanno chiusi o coperti da controlli verificati prima di avere clienti veri.
-  - N-1: la shell sorvegliata nasce con la DACL predefinita del token del cliente. Serve un descrittore di processo e di thread ristretto (SYSTEM controllo completo; cliente e OWNER RIGHTS solo SYNCHRONIZE e QUERY_LIMITED), da provare con WebView2 (SC-01, AG-07).
-  - N-2: i valori delle variabili ammesse (APPDATA, LOCALAPPDATA, USERPROFILE, TEMP) li sceglie il cliente, anche verso UNC o cartelle condivise. Vanno ricavati dal profilo (HKLM ProfileList) o scartati se non locali. Vanno ripristinati HKCU\Environment e User Shell Folders a fine sessione, e la pulizia dei launcher va calcolata dalla cartella del profilo (SC-03..07, SC-12).
-  - N-3: tenere l'handle di creazione della shell e sorvegliare su quello, non riaprire il processo per PID; nell'adozione ricontrollare il percorso con l'handle.
-  - N-4: tentare di terminare una shell estranea anche quando non si riesce a sorvegliarla.
-  - N-5: una shell adottata dopo un riavvio dell'agente manda l'avviso `shell-adopted`, oppure si adotta solo se il processo padre non è del cliente.
-  - N-6: scartare le voci `=…` del blocco d'ambiente dell'utente.
-  - N-7: una cartella sparita tra creazione e verifica si tratta come `changed-during-create` (oggi `DirectoryNotFoundException`).
-  - N-8 (server): i comandi Pending o Delivered oltre `ExpiresAt` si classificano come scaduti con le regole del piano 056.
-  - AppLocker/WDAC anche sulle DLL: è il controllo principale contro l'iniezione nella shell e il furto della pipe e del mutex d'istanza singola (SC-04).
-  - Hijacking COM in HKCU\Software\Classes e livelli di compatibilità in AppCompatFlags\Layers.
-  - Shell di Winlogon dell'utente cliente: conflitto con Q93 (adozione solo al primo controllo).
-  - Servizio WebClient (WebDAV) disattivato sulle postazioni.
+- [x] Script PowerShell idempotente: utente cliente standard, shell personalizzata, criteri e registro per scorciatoie (SC-01, AG-06, AG-13). Piani 072, 080 (`scripts/lockdown`), segnaposto `Underdome.SessionHost` del 069.
+- [x] AppLocker/WDAC con elenco consentiti (SC-03..05). AppLocker (Q125), piani 073, 079: Exe e Dll, divieti per editore Microsoft, gruppo `UnderdomeMaintainers`. Prima Audit, poi Enforce sul pilota.
+- [x] Profilo cliente usa-e-getta e pulizia mirata dei launcher (SC-06, SC-07, AG-05) con test scritti per Steam, Epic, Riot, Battle.net, Discord (SC-09). Piani 070, 071, 078 (anche EA app e Ubisoft Connect).
+- [x] Postazione non torna Pronta se la pulizia fallisce (SC-10, CV-02). Piani 071, 074, 075, 076, 078, 081 (motivo nel pannello, "Riprova senza controllo cartelle").
+- [x] Rilievi di sicurezza rimandati da M4 (N-1…N-8, DLL, COM/AppCompatFlags, Winlogon vs Q93, WebClient): chiusi nel codice dai piani 069–081, da confermare con il collaudo. N-1 dipende da WebView2 con la DACL ristretta: se non regge si usa il ripiego `RestrictDefaultDacl=false` e si accetta il rischio (decisione dell'utente, piano 077).
+
+**M6 chiusa nello sviluppo il 2026-12-30.** Piani 069–081 `chiuso`. CI: 3150 xUnit (1 saltato), 714 Vitest, 675 Pester (7 saltati: AppLocker non disponibile su Windows Home del PC di sviluppo). Il collaudo sul PC pilota va fatto con `docs/guides/pilot-m6-lockdown.md`, in quest'ordine: edizione di Windows (deve essere Pro), Q132 (rientro del cliente dopo il logout) e WebView2 con la DACL ristretta per primi; poi lockdown 072/080, AppLocker in Audit, test SC-09, AppLocker in Enforce. Esiti in `docs/06-collaudo-pilota.md`.
+
+Rimandati da M6 (decisioni dell'utente, da riprendere dopo il collaudo):
+- m3: vietare per SID anche gli altri gruppi privilegiati (Backup/Account/Server/Print Operators, Power Users, Network Configuration Operators, Hyper-V Administrators) per l'account cliente.
+- m5: `secedit.exe` chiamato con percorso completo.
+- m6: avviso nel pannello per uscite ripetute della shell subito dopo l'avvio (mutex d'istanza occupabile).
+- m7: correggere la nota su COM/DLL nel piano 073 (le DLL nelle librerie restano caricabili durante la sessione, rischio SC-05).
+- m8: `npm audit fix` sulla dipendenza di sviluppo `minimatch`.
+- `ClientSessions.Find` con utente `null` da trattare come "non verificabile".
+- Pannello: mostrare "Riprova senza controllo cartelle" anche se l'avviso è stato segnato come visto (serve l'ultimo codice di pulizia dal server).
+- Testi dedicati nel pannello per i codici che oggi usano il testo generico (`pipe-squatted`, `client-user-missing`, ecc.).
+- Edge e Internet Explorer restano AVVISO in `Test-UnderdomeLockdown`: verificare il blocco AppLocker anche lì.
+- Piano dedicato se la verifica Q132 mostra il rientro immediato del cliente.
 
 ## M7 – Collaudo Fase 1
 

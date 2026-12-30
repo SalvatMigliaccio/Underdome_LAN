@@ -476,8 +476,9 @@ internal sealed class AgentOptionsValidator : IValidateOptions<AgentOptions>
 
     /// <summary>
     /// Piano 071, par. 5.4: voci di <c>Agent:Cleanup:LauncherData</c> (solo <c>Wts</c>). <c>Root</c> assoluto, locale, normalizzato,
-    /// non radice di un'unita', non dentro <c>Windows</c> o la radice dei dati dell'agente, non uguale a <c>ProgramData</c>,
-    /// <c>Program Files</c>, <c>Program Files (x86)</c> o <c>ProfilesDirectory</c>; schemi secondo <see cref="LauncherDataRules"/>.
+    /// non radice di un'unita', non dentro <c>Windows</c> o la radice dei dati dell'agente, non uguale o dentro <c>ProgramData</c> e
+    /// <c>ProfilesDirectory</c> (piano 078, M-1), non uguale a <c>Program Files</c> o <c>Program Files (x86)</c>; schemi secondo
+    /// <see cref="LauncherDataRules"/>.
     /// </summary>
     // Req: SC-06, SC-07, NF-09
     internal static void CheckLauncherData(AgentOptions options, SystemFolders folders, List<string> failures)

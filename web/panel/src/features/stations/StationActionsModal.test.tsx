@@ -210,3 +210,121 @@ describe('StationActionsModal comandi coerenti con stato/connettività (PN-03, T
     expect(screen.queryByText(expected)).not.toBeInTheDocument();
   });
 });
+
+describe('Riprova senza controllo cartelle (piano 081 criteri 2 e 3, SC-06, SC-10, D-22)', () => {
+  function makeHandlers() {
+    return {
+      busy: false,
+      error: null,
+      onClose: vi.fn(),
+      onOpenSession: vi.fn(),
+      onPauseSession: vi.fn(),
+      onResumeSession: vi.fn(),
+      onEndSession: vi.fn(),
+      onOpenBill: vi.fn(),
+      onSendMessage: vi.fn(),
+      onCloseApp: vi.fn(),
+      onSingleCommand: vi.fn(),
+      onWake: vi.fn(),
+      onRequestEndAndShutdown: vi.fn(),
+      onRetryCleanupSkipRedirection: vi.fn(),
+    };
+  }
+  const skipName = it.stations.actionsModal.retryCleanupSkip;
+
+  test('il pulsante compare solo con postazione in linea, Bloccata e ultimo codice profile-redirected', () => {
+    const handlers = makeHandlers();
+    const blockedOnline = makeStation(9, {
+      state: StationState.Blocked,
+      connectivity: ConnectivityState.Online,
+    });
+
+    const { rerender } = render(
+      <StationActionsModal
+        station={blockedOnline}
+        lastCleanupFailedCode="profile-redirected"
+        {...handlers}
+      />,
+    );
+    expect(screen.getByRole('button', { name: skipName })).toBeEnabled();
+
+    rerender(
+      <StationActionsModal
+        station={blockedOnline}
+        lastCleanupFailedCode="profile-remnants"
+        {...handlers}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: skipName })).not.toBeInTheDocument();
+
+    rerender(
+      <StationActionsModal
+        station={makeStation(9, {
+          state: StationState.Ready,
+          connectivity: ConnectivityState.Online,
+        })}
+        lastCleanupFailedCode="profile-redirected"
+        {...handlers}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: skipName })).not.toBeInTheDocument();
+
+    rerender(
+      <StationActionsModal
+        station={makeStation(9, {
+          state: StationState.Blocked,
+          connectivity: ConnectivityState.Offline,
+        })}
+        lastCleanupFailedCode="profile-redirected"
+        {...handlers}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: skipName })).not.toBeInTheDocument();
+  });
+
+  test('il comando parte solo dopo la conferma; Annulla non invia nulla; Riprova pulizia normale resta senza conferma', async () => {
+    const user = userEvent.setup();
+    const handlers = makeHandlers();
+    const blocked = makeStation(9, {
+      state: StationState.Blocked,
+      connectivity: ConnectivityState.Online,
+    });
+
+    render(
+      <StationActionsModal
+        station={blocked}
+        lastCleanupFailedCode="profile-redirected"
+        {...handlers}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: skipName }));
+    expect(
+      screen.getByRole('heading', { name: it.stations.actionsModal.confirmRetryCleanupSkipTitle }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(it.stations.actionsModal.confirmRetryCleanupSkipBody('09')),
+    ).toBeInTheDocument();
+    expect(handlers.onRetryCleanupSkipRedirection).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: it.stations.cancel }));
+    expect(
+      screen.queryByRole('heading', {
+        name: it.stations.actionsModal.confirmRetryCleanupSkipTitle,
+      }),
+    ).not.toBeInTheDocument();
+    expect(handlers.onRetryCleanupSkipRedirection).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: skipName }));
+    await user.click(
+      screen.getByRole('button', { name: it.stations.actionsModal.confirmRetryCleanupSkipSubmit }),
+    );
+    expect(handlers.onRetryCleanupSkipRedirection).toHaveBeenCalledTimes(1);
+    expect(handlers.onRetryCleanupSkipRedirection).toHaveBeenCalledWith(blocked);
+    expect(handlers.onSingleCommand).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: it.stations.actionsModal.retryCleanup }));
+    expect(handlers.onSingleCommand).toHaveBeenCalledWith(blocked, 'RetryCleanup');
+    expect(handlers.onRetryCleanupSkipRedirection).toHaveBeenCalledTimes(1);
+  });
+});

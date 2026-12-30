@@ -390,6 +390,44 @@ public sealed class AgentOptionsTests
         Assert.True(AgentHostRunner.TryValidateOptions(host.Services, NullLoggerFor(host)));
     }
 
+    // Req: NF-09 - piano 077, par. 5.2: Agent:ClientGroups validato in Wts (codice 3), ignorato in CurrentUser.
+    [Theory]
+    [Trait("Req", "NF-09")]
+    [InlineData("required-empty", "", "UnderdomeMaintainers")]
+    [InlineData("required-in-forbidden", "UnderdomeClients", "underdomeclients")]
+    [InlineData("backslash", @"PC\UnderdomeClients", "UnderdomeMaintainers")]
+    [InlineData("forbidden-invalid", "UnderdomeClients", "Maint@iners")]
+    public void Validator_ClientGroupsInvalid_FailsInWts_IgnoredInCurrentUser(string label, string required, string forbidden)
+    {
+        using var temp = new TempDirectory("agent-options-groups-" + label);
+        var settings = AgentTestHost.BaseSettings(temp.Path, "Wts");
+        settings["Agent:ClientGroups:Required"] = required;
+        settings["Agent:ClientGroups:Forbidden:0"] = forbidden;
+        using var host = AgentTestHost.Build(settings, Environments.Production, new FakeLogCollector(), runtime: false);
+
+        Assert.False(AgentHostRunner.TryValidateOptions(host.Services, NullLoggerFor(host)));
+
+        settings["Agent:SessionMode"] = "CurrentUser";
+        using var devHost = AgentTestHost.Build(settings, Environments.Development, new FakeLogCollector(), runtime: false);
+        Assert.True(AgentHostRunner.TryValidateOptions(devHost.Services, NullLoggerFor(devHost)));
+    }
+
+    [Fact]
+    [Trait("Req", "NF-09")]
+    public void AppSettings_ClientGroupsAndDefaultDacl_BoundFromVersionedFile()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: false)
+            .Build();
+        var options = new Underdome.Agent.Configuration.AgentOptions();
+        configuration.GetSection("Agent").Bind(options);
+
+        Assert.Equal("UnderdomeClients", options.ClientGroups.Required);
+        Assert.Equal(["UnderdomeMaintainers"], options.ClientGroups.Forbidden);
+        Assert.True(options.Shell.RestrictProcessAccess);
+        Assert.True(options.Shell.RestrictDefaultDacl);
+    }
+
     [Theory]
     [Trait("Req", "NF-09")]
     [Trait("Req", "AG-08")]
@@ -424,6 +462,65 @@ public sealed class AgentOptionsTests
         var failures = new List<string>();
         Underdome.Agent.Configuration.AgentOptionsValidator.CheckChildEnvironment(options, failures);
         Assert.Empty(failures);
+    }
+
+    // Req: SC-09, NF-09 - piano 078, par. 5.4 (M-2): voci di partenza di Steam (file in piu') e Ubisoft Connect nel file versionato,
+    // valide con le cartelle di sistema standard; nessuna voce per EA app (dati nel profilo, ProgramData vietata: Q131 = A).
+    [Fact]
+    [Trait("Req", "SC-09")]
+    [Trait("Req", "NF-09")]
+    public void AppSettings_LauncherData_SteamAndUbisoftValid()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: false)
+            .Build();
+        var options = new Underdome.Agent.Configuration.AgentOptions();
+        configuration.GetSection("Agent").Bind(options);
+
+        // Nomi, radici e schemi esatti li verifica LauncherCleanupScenarioTests creando i file (dati in TestData, piano 078).
+        Assert.Equal(2, options.Cleanup.LauncherData.Count);
+        Assert.All(options.Cleanup.LauncherData, e => Assert.StartsWith(@"C:\Program Files (x86)\", e.Root, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(options.Cleanup.LauncherData.SelectMany(e => e.Patterns), p => p.Contains("savegames", StringComparison.OrdinalIgnoreCase));
+
+        var failures = new List<string>();
+        var folders = new Underdome.Agent.Configuration.SystemFolders(@"C:\ProgramData", @"C:\Windows", @"C:\Program Files", @"C:\Program Files (x86)", @"C:\Users");
+        Underdome.Agent.Configuration.AgentOptionsValidator.CheckLauncherData(options, folders, failures);
+        Assert.Empty(failures);
+    }
+
+    // Req: SC-07, NF-09 - piano 078, par. 5.3, criterio 5 (M-1): Root dentro ProgramData o la cartella dei profili → codice 3;
+    // dentro Program Files resta ammessa. Cartelle di sistema finte in %TEMP%.
+    [Theory]
+    [Trait("Req", "SC-07")]
+    [Trait("Req", "NF-09")]
+    [InlineData(@"ProgramData\EA Desktop", false)]
+    [InlineData(@"ProgramData\Electronic Arts\EA Services", false)]
+    [InlineData(@"Users\Public\x", false)]
+    [InlineData(@"Users\Cliente\AppData\Local\Steam", false)]
+    [InlineData(@"Program Files (x86)\Ubisoft\Ubisoft Game Launcher", true)]
+    [InlineData(@"Program Files\Epic Games\x", true)]
+    public void Validator_LauncherRootInsideProgramDataOrProfiles_Fails(string relative, bool valid)
+    {
+        using var kit = new CleanupStepKit();
+        var options = AgentUnit.Options(o =>
+        {
+            o.SessionMode = Underdome.Agent.Configuration.AgentSessionMode.Wts;
+            o.ClientUserName = "Cliente";
+            o.DataDirectory = Path.Combine(kit.Folders.ProgramData, @"Underdome\Agent");
+            o.CacheDirectory = Path.Combine(kit.Folders.ProgramData, @"Underdome\Cache");
+            var entry = new Underdome.Agent.Configuration.AgentLauncherDataOptions { Launcher = "EA app", Root = kit.Temp.Combine(relative) };
+            entry.Patterns.Add("logs");
+            o.Cleanup.LauncherData.Add(entry);
+        }).Value;
+
+        var failures = new List<string>();
+        Underdome.Agent.Configuration.AgentOptionsValidator.CheckLauncherData(options, kit.Folders, failures);
+
+        Assert.Equal(valid, failures.Count == 0);
+        if (!valid)
+        {
+            Assert.Contains(failures, f => f.StartsWith("Agent:Cleanup:LauncherData:0:Root", StringComparison.Ordinal));
+        }
     }
 
     private static Microsoft.Extensions.Logging.ILogger NullLoggerFor(IHost host) =>

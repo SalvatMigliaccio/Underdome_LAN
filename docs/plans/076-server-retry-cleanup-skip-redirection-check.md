@@ -95,7 +95,9 @@ Nessuna.
 
 ## 11. Stato
 
-`implementato` (2026-12-30, `server-engineer`; approvato il 2026-12-30, decisioni dell'utente sotto).
+`testato` (2026-12-30, `qa-engineer`). Verifica qa: criteri 1–6 coperti dai test xUnit esistenti (RetryCleanupSkipRedirectionCheckTests, PanelRetryCleanupSkipApiTests, ContractsSerializationTests, RetryCleanupReconciliationTests) più QaRetryCleanupSkipTests: consegna via SignalR all'agente finto (payload RetryCleanupPayload(true) con salto, null senza), precondizione con dettagli dell'ultimo avviso non leggibili (fallisce chiusa), comando e due voci di audit atomici nella transazione del chiamante. Criterio 7: CI verde, build senza warning.
+
+Prima: `implementato` (2026-12-30, `server-engineer`; approvato il 2026-12-30, decisioni dell'utente sotto).
 
 Nota di implementazione:
 - Contratto: `RetryCleanupPayload(bool SkipRedirectionCheck)` con discriminatore `RetryCleanup` in `src/Underdome.Contracts/Agents/Commands.cs`.
@@ -107,3 +109,5 @@ Nota di implementazione:
 
 - I-3: il controllo dei reindirizzamenti si restringe alle variabili ricavate dal profilo e alle cartelle di sistema (078); in più il gestore dal pannello può fare "Riprova pulizia" saltando il controllo, con conferma esplicita (flag validato nel comando `RetryCleanup`: contratti + server + agente + pannello; audit lato server). Decisione "controllo mirato + uscita".
 - Correggere I-1..I-5 subito, in M6.
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

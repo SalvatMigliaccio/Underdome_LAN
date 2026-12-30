@@ -172,3 +172,135 @@ Describe 'D-15: Invoke-UdlScExe accetta solo config start=' -Tag 'D-15' {
         { ConvertTo-UdlScStartType -StartType 'Strano' } | Should -Throw
     }
 }
+
+Describe 'SC-02 / SC-01: gruppo UnderdomeMaintainers (piano 079, criterio 5)' -Tag 'SC-02' {
+    BeforeEach {
+        Reset-AppLockerState -Root (Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))
+        Initialize-AppLockerMock
+        # PC dopo il 072: cliente esistente, gruppo dei manutentori non ancora creato, gestore amministratore.
+        $script:Fake.User = New-FakeUser
+        $script:Fake.MaintainerGroup = $null
+        $script:Fake.Members['UnderdomeMaintainers'].Clear()
+        $script:Fake.Members['S-1-5-32-544'].Clear()
+        $script:Fake.OtherUsers.Clear()
+    }
+
+    It 'gruppo assente + -MaintainerUserName Gestore: gruppo creato, gestore aggiunto, regole * per il SID del gruppo in 5 raccolte' {
+        $null = Add-FakeMaintainer -InGroup $false
+        Invoke-SetAppLocker -Mode Audit -Extra @{ MaintainerUserName = @('Gestore') }
+
+        Should -Invoke -ModuleName UnderdomeLockdown New-LocalGroup -Times 1 -Exactly -ParameterFilter { $Name -eq 'UnderdomeMaintainers' -and $Description.Length -le 48 }
+        Should -Invoke -ModuleName UnderdomeLockdown Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter { $Name -eq 'UnderdomeMaintainers' -and [string]@($Member)[0].Name -eq 'Gestore' }
+        @($script:Fake.Members['UnderdomeMaintainers'] | ForEach-Object { $_.SID }) | Should -Be @('S-1-5-21-1000-2000-3000-1002')
+        $applied = [xml]$script:Fake.LocalPolicy
+        foreach ($type in 'Exe', 'Dll', 'Script', 'Msi') {
+            $applied.SelectSingleNode("/AppLockerPolicy/RuleCollection[@Type='$type']/FilePathRule[@UserOrGroupSid='$($script:MaintainerGroupSid)' and @Action='Allow']/Conditions/FilePathCondition[@Path='*']") | Should -Not -BeNullOrEmpty -Because $type
+        }
+        $applied.SelectSingleNode("/AppLockerPolicy/RuleCollection[@Type='Appx']/FilePublisherRule[@UserOrGroupSid='$($script:MaintainerGroupSid)']/Conditions/FilePublisherCondition[@PublisherName='*']") | Should -Not -BeNullOrEmpty
+        # Il gruppo si crea prima di applicare il criterio.
+        $script:Fake.Writes.IndexOf('New-LocalGroup UnderdomeMaintainers') | Should -BeLessThan $script:Fake.Writes.IndexOf('Set-AppLockerPolicy')
+    }
+
+    It '<Case> → errore senza modifiche' -ForEach @(
+        @{ Case = 'utente non amministratore'; Setup = { $null = Add-FakeMaintainer -Name 'Ospite' -Sid 'S-1-5-21-1000-2000-3000-1003' -Administrator $false -InGroup $false }; User = 'Ospite'; Message = '*non è membro di Administrators*' }
+        @{ Case = 'utente = cliente'; Setup = {}; User = 'Cliente'; Message = '*utente cliente*SC-01*' }
+        @{ Case = 'utente inesistente'; Setup = {}; User = 'Nessuno'; Message = '*non è un utente locale*' }
+        @{ Case = 'cliente già nel gruppo'; Setup = { $script:Fake.MaintainerGroup = [pscustomobject]@{ Name = 'UnderdomeMaintainers'; SID = $script:MaintainerGroupSid }; $script:Fake.Members['UnderdomeMaintainers'].Add([pscustomobject]@{ Name = 'PILOTA\Cliente'; SID = [string]$script:Fake.User.SID }) }; User = 'Gestore'; Message = '*è nel gruppo UnderdomeMaintainers*' }
+    ) {
+        $null = Add-FakeMaintainer -InGroup $false
+        . $Setup
+
+        { Invoke-SetAppLocker -Mode Audit -Extra @{ MaintainerUserName = @($User) } } | Should -Throw -ExpectedMessage $Message
+
+        Should -Invoke -ModuleName UnderdomeLockdown New-LocalGroup -Times 0 -Exactly
+        Should -Invoke -ModuleName UnderdomeLockdown Add-LocalGroupMember -Times 0 -Exactly
+        Assert-NoAppLockerWrite
+    }
+
+    It 'Enforce con gruppo senza amministratori abilitati → arresto prima di qualunque modifica e di Set-AppLockerPolicy' {
+        $null = Add-FakeMaintainer -Enabled $false
+
+        { Invoke-SetAppLocker -Mode Enforce } | Should -Throw -ExpectedMessage '*UnderdomeMaintainers*nessun amministratore locale abilitato*paragrafo 3*'
+
+        Assert-NoAppLockerWrite
+    }
+
+    It 'Enforce con membro non ammesso (<Case>) accanto al gestore → arresto prima di qualunque modifica (piano 079, m1)' -Tag 'SC-01' -ForEach @(
+        @{ Case = 'Users'; Name = 'BUILTIN\Users'; Sid = 'S-1-5-32-545'; Message = '*UnderdomeMaintainers*membri non ammessi*BUILTIN\Users*gruppo ben noto*' }
+        @{ Case = 'INTERACTIVE'; Name = 'NT AUTHORITY\INTERACTIVE'; Sid = 'S-1-5-4'; Message = '*INTERACTIVE*gruppo ben noto*' }
+        @{ Case = 'Authenticated Users'; Name = 'NT AUTHORITY\Authenticated Users'; Sid = 'S-1-5-11'; Message = '*Authenticated Users*gruppo ben noto*' }
+        @{ Case = 'Everyone'; Name = 'Everyone'; Sid = 'S-1-1-0'; Message = '*Everyone*gruppo ben noto*' }
+        @{ Case = 'gruppo locale'; Name = 'PILOTA\Altri'; Sid = 'S-1-5-21-1000-2000-3000-1030'; Message = '*PILOTA\Altri*non è un utente locale*' }
+        @{ Case = 'account di dominio'; Name = 'SALA\mario'; Sid = 'S-1-5-21-9-8-7-1105'; Message = '*SALA\mario*non è un utente locale*' }
+    ) {
+        $null = Add-FakeMaintainer
+        $script:Fake.Members['UnderdomeMaintainers'].Add([pscustomobject]@{ Name = $Name; SID = $Sid })
+
+        { Invoke-SetAppLocker -Mode Enforce } | Should -Throw -ExpectedMessage $Message
+
+        Should -Invoke -ModuleName UnderdomeLockdown New-LocalGroup -Times 0 -Exactly
+        Should -Invoke -ModuleName UnderdomeLockdown Add-LocalGroupMember -Times 0 -Exactly
+        Assert-NoAppLockerWrite
+    }
+
+    It 'Enforce con un utente disabilitato o non amministratore accanto al gestore → arresto (piano 079, m1)' -Tag 'SC-01' -ForEach @(
+        @{ Case = 'disabilitato'; Administrator = $true; Enabled = $false; Message = '*Vecchio*disabilitato*' }
+        @{ Case = 'non amministratore'; Administrator = $false; Enabled = $true; Message = '*Vecchio*non è membro di Administrators*' }
+    ) {
+        $null = Add-FakeMaintainer
+        $null = Add-FakeMaintainer -Name 'Vecchio' -Sid 'S-1-5-21-1000-2000-3000-1004' -Administrator $Administrator -Enabled $Enabled
+
+        { Invoke-SetAppLocker -Mode Enforce } | Should -Throw -ExpectedMessage $Message
+
+        Assert-NoAppLockerWrite
+    }
+
+    It 'Audit con Users nel gruppo accanto al gestore: avviso, criterio applicato (piano 079, m1)' -Tag 'SC-01' {
+        $null = Add-FakeMaintainer
+        $script:Fake.Members['UnderdomeMaintainers'].Add([pscustomobject]@{ Name = 'BUILTIN\Users'; SID = 'S-1-5-32-545' })
+
+        Invoke-SetAppLocker -Mode Audit
+
+        ($script:Fake.Warnings -join "`n") | Should -Match 'UnderdomeMaintainers contiene membri non ammessi.*BUILTIN\\Users.*prima di -Mode Enforce'
+        Should -Invoke -ModuleName UnderdomeLockdown Set-UdlLocalAppLockerPolicy -Times 1 -Exactly
+    }
+
+    It 'Enforce con gruppo assente e senza -MaintainerUserName → arresto, nessun gruppo creato' {
+        { Invoke-SetAppLocker -Mode Enforce } | Should -Throw -ExpectedMessage '*nessun amministratore locale abilitato*'
+        Should -Invoke -ModuleName UnderdomeLockdown New-LocalGroup -Times 0 -Exactly
+        Assert-NoAppLockerWrite
+    }
+
+    It 'Enforce con gruppo assente e -MaintainerUserName Gestore: consentito (il gestore conta già)' {
+        $null = Add-FakeMaintainer -InGroup $false
+        Invoke-SetAppLocker -Mode Enforce -Extra @{ MaintainerUserName = @('Gestore') }
+        Should -Invoke -ModuleName UnderdomeLockdown Set-UdlLocalAppLockerPolicy -Times 1 -Exactly
+    }
+
+    It 'Audit con gruppo vuoto: solo un avviso, criterio applicato' {
+        Invoke-SetAppLocker -Mode Audit
+
+        ($script:Fake.Warnings -join "`n") | Should -Match 'UnderdomeMaintainers non contiene nessun amministratore'
+        Should -Invoke -ModuleName UnderdomeLockdown Set-UdlLocalAppLockerPolicy -Times 1 -Exactly
+    }
+
+    It '-WhatIf con gruppo assente: nessuna modifica, il criterio non si genera (avviso)' {
+        $null = Add-FakeMaintainer -InGroup $false
+        Invoke-SetAppLocker -Mode Audit -Extra @{ WhatIf = $true; MaintainerUserName = @('Gestore') }
+
+        Should -Invoke -ModuleName UnderdomeLockdown New-LocalGroup -Times 0 -Exactly
+        Should -Invoke -ModuleName UnderdomeLockdown Add-LocalGroupMember -Times 0 -Exactly
+        Assert-NoAppLockerWrite
+        ($script:Fake.Warnings -join "`n") | Should -Match 'non ancora creato'
+    }
+
+    It 'seconda esecuzione con lo stesso -MaintainerUserName: nessuna scrittura (NF-08)' -Tag 'NF-08' {
+        $null = Add-FakeMaintainer -InGroup $false
+        Invoke-SetAppLocker -Mode Audit -Extra @{ MaintainerUserName = @('Gestore') }
+        $script:Fake.Writes.Clear()
+
+        Invoke-SetAppLocker -Mode Audit -Extra @{ MaintainerUserName = @('Gestore') }
+
+        $script:Fake.Writes | Should -BeNullOrEmpty
+    }
+}

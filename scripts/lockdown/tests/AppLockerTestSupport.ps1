@@ -1,8 +1,9 @@
 #Requires -Version 7.4
 <#
 .SYNOPSIS
-  Supporto ai test Pester di AppLocker (piano 073): estende LockdownTestSupport.ps1 con il criterio AppLocker locale,
-  AppIDSvc, l'edizione di Windows e una valutazione semplificata delle regole.
+  Supporto ai test Pester di AppLocker (piani 073 e 079): estende LockdownTestSupport.ps1 con il criterio AppLocker
+  locale, AppIDSvc, l'edizione di Windows, il gruppo dei manutentori e una valutazione semplificata delle regole (con la
+  precedenza delle Deny per editore e nome binario).
 .DESCRIPTION
   Caricato con il dot-sourcing dai file *.Tests.ps1 dentro BeforeAll. REGOLA 6 di CLAUDE.md: nessun criterio AppLocker
   applicato, nessun servizio avviato o modificato, nessun registro letto. Get-/Set-AppLockerPolicy sono raggiunti solo
@@ -20,8 +21,11 @@ $ErrorActionPreference = 'Stop'
 $script:SetAppLockerScript = Join-Path -Path $script:LockdownFolder -ChildPath 'Set-UnderdomeAppLocker.ps1'
 $script:RemoveAppLockerScript = Join-Path -Path $script:LockdownFolder -ChildPath 'Remove-UnderdomeAppLocker.ps1'
 $script:ReportAppLockerScript = Join-Path -Path $script:LockdownFolder -ChildPath 'Get-UnderdomeAppLockerReport.ps1'
+$script:DenyListScript = Join-Path -Path $script:LockdownFolder -ChildPath 'Test-UnderdomeAppLockerDenyList.ps1'
 $script:AppLockerSettings = Import-PowerShellDataFile -LiteralPath (Join-Path -Path $script:LockdownFolder -ChildPath 'UnderdomeAppLocker.psd1')
 $script:ClientGroupSid = 'S-1-5-21-1000-2000-3000-1010'
+# Stesso SID del gruppo creato dai Mock di New-LocalGroup e da Add-FakeMaintainer (LockdownTestSupport.ps1).
+$script:MaintainerGroupSid = 'S-1-5-21-1000-2000-3000-1020'
 $script:EmptyLocalPolicy = '<AppLockerPolicy Version="1"><RuleCollection Type="Exe" EnforcementMode="NotConfigured" /></AppLockerPolicy>'
 
 function Copy-TestHashtable {
@@ -53,7 +57,8 @@ function Reset-AppLockerState {
     <#
     .SYNOPSIS
       Stato simulato: PC pilota dopo il piano 072 (gruppo UnderdomeClients), Windows Pro, modulo AppLocker presente,
-      criterio locale vuoto, AppIDSvc manuale e fermo.
+      criterio locale vuoto, AppIDSvc manuale e fermo; gruppo UnderdomeMaintainers già con l'amministratore Gestore
+      (stato dopo la prima esecuzione con -MaintainerUserName; i test del gruppo lo tolgono).
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory)][string]$Root)
@@ -62,6 +67,7 @@ function Reset-AppLockerState {
     }
     Reset-LockdownState -Root $Root
     $script:Fake.Group = [pscustomobject]@{ Name = 'UnderdomeClients'; SID = $script:ClientGroupSid }
+    $null = Add-FakeMaintainer
     $folder = Split-Path -Parent $script:Fake.BackupPath
     $testSettings = Copy-TestHashtable -Source $script:AppLockerSettings
     $testSettings.ForbiddenPathFragments = @($testSettings.ForbiddenPathFragments | Where-Object { $_ -notin @('\Users\', '\AppData\', '\Temp\') })
@@ -238,8 +244,9 @@ function Test-AppLockerPathMatch {
 function Get-TestAppLockerDecision {
     <#
     .SYNOPSIS
-      Decisione semplificata di AppLocker per un file e un insieme di SID: Allowed se una regola Allow per uno dei SID
-      corrisponde (percorso o editore) e nessuna sua eccezione corrisponde; altrimenti DeniedByDefault. Solo per i test
+      Decisione semplificata di AppLocker per un file e un insieme di SID: Denied se una regola Deny per uno dei SID
+      corrisponde (editore e nome binario, piano 079: la Deny prevale); poi Allowed se una regola Allow corrisponde
+      (percorso o editore) e nessuna sua eccezione corrisponde; altrimenti DeniedByDefault. Solo per i test
       (complementare a Test-AppLockerPolicy, che su Windows Home non esiste).
     #>
     [CmdletBinding()]
@@ -249,28 +256,37 @@ function Get-TestAppLockerDecision {
         [Parameter(Mandatory)][string[]]$Sids,
         [Parameter(Mandatory)][ValidateSet('Exe', 'Dll', 'Script', 'Msi', 'Appx')][string]$Collection,
         [Parameter(Mandatory)][string]$FilePath,
-        [string]$Publisher = ''
+        [string]$Publisher = '',
+        [string]$BinaryName = ''
     )
     $document = [xml]$Xml
     $node = $document.SelectSingleNode("/AppLockerPolicy/RuleCollection[@Type='$Collection']")
     if ($null -eq $node) {
         return 'NotConfigured'
     }
-    foreach ($rule in @($node.ChildNodes | Where-Object { $_ -is [System.Xml.XmlElement] })) {
-        if ($Sids -notcontains $rule.GetAttribute('UserOrGroupSid') -or $rule.GetAttribute('Action') -ne 'Allow') {
-            continue
-        }
-        $matched = $false
+    $rules = @($node.ChildNodes | Where-Object { $_ -is [System.Xml.XmlElement] -and $Sids -contains $_.GetAttribute('UserOrGroupSid') })
+    $match = {
+        param($rule, $file, $signer, $binaryName)
         $pathCondition = $rule.SelectSingleNode('Conditions/FilePathCondition')
         $publisherCondition = $rule.SelectSingleNode('Conditions/FilePublisherCondition')
         if ($null -ne $pathCondition) {
-            $matched = Test-AppLockerPathMatch -Condition $pathCondition.GetAttribute('Path') -FilePath $FilePath
+            return (Test-AppLockerPathMatch -Condition $pathCondition.GetAttribute('Path') -FilePath $file)
         }
-        elseif ($null -ne $publisherCondition -and -not [string]::IsNullOrEmpty($Publisher)) {
-            $name = $publisherCondition.GetAttribute('PublisherName')
-            $matched = $name -eq '*' -or [string]::Equals($name, $Publisher, [System.StringComparison]::OrdinalIgnoreCase)
+        if ($null -eq $publisherCondition -or [string]::IsNullOrEmpty($signer)) {
+            return $false
         }
-        if (-not $matched) {
+        $name = $publisherCondition.GetAttribute('PublisherName')
+        $binary = $publisherCondition.GetAttribute('BinaryName')
+        ($name -eq '*' -or [string]::Equals($name, $signer, [System.StringComparison]::OrdinalIgnoreCase)) -and
+        ($binary -eq '*' -or [string]::Equals($binary, $binaryName, [System.StringComparison]::OrdinalIgnoreCase))
+    }
+    foreach ($rule in @($rules | Where-Object { $_.GetAttribute('Action') -eq 'Deny' })) {
+        if (& $match $rule $FilePath $Publisher $BinaryName) {
+            return 'Denied'
+        }
+    }
+    foreach ($rule in @($rules | Where-Object { $_.GetAttribute('Action') -eq 'Allow' })) {
+        if (-not (& $match $rule $FilePath $Publisher $BinaryName)) {
             continue
         }
         $excluded = @($rule.SelectNodes('Exceptions/FilePathCondition') | Where-Object { Test-AppLockerPathMatch -Condition $_.GetAttribute('Path') -FilePath $FilePath })

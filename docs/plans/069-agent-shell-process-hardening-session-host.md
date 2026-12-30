@@ -155,3 +155,5 @@ Nota d'implementazione:
 ## Decisioni dell'utente (2026-12-30)
 
 Q112 = A (segnaposto `Underdome.SessionHost.exe`, Q93 invariata), Q113 = A (avviso `shell-adopted`), Q114 = A (opzione `Agent:Shell:RestrictProcessAccess` attiva di default).
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

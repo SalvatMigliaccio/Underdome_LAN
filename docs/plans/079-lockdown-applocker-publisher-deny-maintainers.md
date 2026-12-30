@@ -121,7 +121,11 @@ Nessuna.
 
 ## 11. Stato
 
-`approvato` (2026-12-30, decisioni dell'utente sotto).
+`testato` (2026-12-30, `qa-engineer`). Verifica qa: criteri 1–7 coperti dai test Pester esistenti (Mock, nessun criterio, gruppo o utente reale); i 7 casi con Test-AppLockerPolicy sono saltati sul PC di sviluppo (Windows 11 Home, modulo AppLocker assente): prima verifica reale con Test-UnderdomeAppLockerDenyList.ps1 sul pilota. Criterio 8 (guida §3, procedura di recupero) presente.
+
+Prima: `implementato` (2026-12-30, `lockdown-engineer`; approvato il 2026-12-30, decisioni dell'utente sotto).
+
+Nota di implementazione: `Invoke-Pester` su `scripts/lockdown` verde (339 passati, 7 saltati: i casi con `Test-AppLockerPolicy`, assente su Windows Home), PSScriptAnalyzer su `scripts/lockdown` senza rilievi. Scostamenti minori dal par. 5: (1) `DenyListSearchFolders` nel psd1 (dati, NF-09) con, oltre alle cartelle di §5.3, quelle di PowerShell 7, dotnet, Edge e Internet Explorer, altrimenti `pwsh`, `dotnet`, `msedge`, `iexplore` risulterebbero sempre `ASSENTE`; (2) campo facoltativo `FileName` nelle voci di `DeniedMicrosoftBinaries`, per trovare il file quando il nome binario originale corretto differisce dal nome su disco; (3) con `-WhatIf` e gruppo `UnderdomeMaintainers` non ancora creato, `Set-` si ferma dopo l'anteprima del gruppo (avviso) perché il criterio richiede il SID del gruppo; (4) la convalida rifiuta anche le `Deny` con eccezioni o con prodotto diverso da `*`; (5) aggiunte alle eccezioni per percorso anche i compilatori/host di `Microsoft.NET\Framework*\v4.0.30319` (RegAsm, RegSvcs, vbc, jsc, ilasm, AddInProcess*, AddInUtil, aspnet_compiler, Microsoft.Workflow.Compiler, dfsvc); (6) guida §2 e README: le righe di `UnderdomeMaintainers` in `Test-UnderdomeLockdown.ps1` sono KO/NON VERIFICATO finché non si esegue il §3.2.
 
 ## Decisioni dell'utente (2026-12-30)
 
@@ -129,3 +133,14 @@ Nessuna.
 - I-5: gruppo `UnderdomeMaintainers` creato dallo script, con dentro l'account del gestore, con regole "tutto"; procedura di recupero nella guida §3; prova in Audit prima di Enforce.
 - M-5: solo annotato come rischio residuo (nessun codice).
 - Correggere subito, in M6.
+
+## Rilavoro dopo la revisione delle correzioni (decisione dell'utente, 2026-12-30)
+
+- m1: controllare i membri di `UnderdomeMaintainers` (KO/errore per ogni membro che non sia un utente locale abilitato e amministratore, in particolare gruppi e SID di `ForbiddenRuleSids`) in `Get-UdlMaintainerPlan` con Enforce e in `Test-UnderdomeLockdown`.
+- m2: aggiungere ai divieti per editore DNX.EXE, MSXSL.EXE, POWERSHELLCUSTOMHOST.EXE, IEEXEC.EXE, TTDINJECT.EXE, TTTRACER.EXE; nota su `pwsh.exe` (nome originale probabile PWSH.DLL, da correggere con `FileName` dopo la verifica sul pilota).
+- Rimandati (decisione dell'utente): m5 (percorso completo di secedit), m7 (nota COM/DLL nel 073), m8 (npm audit fix sviluppo).
+- m1, m2 implementati (2026-12-30, `lockdown-engineer`): `Get-UdlMaintainerMemberReport` in `UnderdomeLockdown.psm1` (errore in Enforce, avviso in Audit, riga `Membri ammessi in UnderdomeMaintainers` in `Test-UnderdomeLockdown`); sei voci nuove in `DeniedMicrosoftBinaries` e nota su `pwsh.exe` (psd1 e guida §3.1 punto 7).
+
+- ricontrollo QA m1/m2/m4: verificato (2026-12-30, `qa-engineer`; CI locale `scripts/ci.ps1` verde).
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

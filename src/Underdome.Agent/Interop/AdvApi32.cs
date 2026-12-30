@@ -78,7 +78,7 @@ internal static partial class AdvApi32
 
     /// <summary>
     /// Piano 077, par. 5.1 (I-1): solo <c>TokenDefaultDacl</c> sul token primario duplicato per la shell, prima di
-    /// <c>CreateProcessAsUserW</c>. Unico chiamante <c>NativeSessions.StartProcessAsSessionUser</c>; mai token di altri processi.
+    /// <c>CreateProcessAsUserW</c>. Unico chiamante l'avvio della shell in <c>NativeSessions</c>; mai token di altri processi.
     /// </summary>
     [LibraryImport("advapi32.dll", EntryPoint = "SetTokenInformation", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -141,7 +141,19 @@ Il piano è scritto con Q131 = A e Q132 = A: nessuna delle due blocca l'implemen
 
 ## 11. Stato
 
-`approvato` (2026-12-30, decisioni dell'utente sotto), con Q131 e Q132 da confermare (non bloccanti).
+`testato` (2026-12-30, `qa-engineer`). Verifica qa: criteri 1–8 coperti dai test esistenti più RetryCleanupSkipTests.WithSkip_SameCommandRedelivered_IdempotentNoSecondSkip (comando con salto riconsegnato: esito dal journal, nessun secondo salto). Scenari SC-09 dai dati in TestData/launcher-scenarios.json (nessuna stringa nel codice dei test). EA app, Ubisoft Connect, Q132 da collaudare sul PC pilota (guida §6).
+
+Prima: `implementato` (2026-12-30, `windows-agent-engineer`). Prima: `approvato` (2026-12-30, decisioni dell'utente sotto).
+
+Nota di implementazione:
+- **5.1** `InspectProfileRedirectionsStep`: costanti delle tre chiavi (usate anche da `RegistryUserHiveReader`), `CheckedEnvironmentVariables` (elenco chiuso), valore intero per `USERPROFILE`/`APPDATA`/`LOCALAPPDATA`/`TEMP`/`TMP` (un `;` = reindirizzato; valore vuoto = non verificabile = reindirizzato), `HOMEDRIVE`+`HOMEPATH` insieme (nome nel log `HOMEDRIVE+HOMEPATH` se entrambi presenti), `PUBLIC` uguale alla cartella pubblica ricavata (assente = reindirizzato), `HOMESHARE` non vuoto = reindirizzato; `Fonts` solo in `Shell Folders`. `User Shell Folders`/`Shell Folders` come prima (elementi separati da `;`, valori che non sono percorsi ignorati); una chiave sconosciuta si tratta come `User Shell Folders`.
+- **5.2** `CleanupRunState`: `RequestRedirectionCheckSkip(commandId)`, `BeginCleanup` sposta il salto nella pulizia corrente, `DiscardRedirectionCheckSkip` nel `finally` di `CleanupRunner.RunAsync` (salto scartato se la pulizia non parte e azzerato a fine pulizia). `StationCommandHandler` imposta il salto nel lavoro dopo la risposta, subito prima di avviare la pulizia (da Bloccata e nel riallineamento del 052); comando rifiutato = nessun salto. `CommandPayloads`: `RetryCleanup` → `null` o `RetryCleanupPayload { SkipRedirectionCheck: true }`. EventId **1635** `ProfileRedirectionCheckSkipped` (Warning, id del comando).
+- **5.3** `LauncherDataRules.IsInsideProtectedRoot` (ProgramData, ProfilesDirectory) usato dal validatore e dal cleaner (difesa in profondità: `LauncherDataInvalid` con motivo `root-protected`); il cleaner riceve `SystemFolders`. Catena degli antenati letta senza seguire i collegamenti; EventId **1636** `LauncherDataRootLinked` (launcher e profondità).
+- **5.4** `appsettings.json` come da piano; commento di `appsettings.Local.json.example` aggiornato.
+- **5.5** `SafeTreeDeleter`: rilettura degli attributi dopo l'elenco dei figli (`IOException`), rischio residuo nel commento della classe; overload interno con un punto di prova per i test (parametro, nessuno stato statico).
+- Nessun codice d'errore nuovo (nessun impatto su `PanelReasonCodesTests`); nessun import nativo nuovo.
+- **Scostamento nei test**: durante la build l'antivirus del PC di sviluppo (Microsoft Defender) ha messo in quarantena l'assembly `Underdome.Agent.Tests.dll` quando conteneva come stringhe l'elenco completo dei file di accesso dei launcher (Steam, Ubisoft, EA, Discord). I file degli scenari SC-09 sono stati spostati in `tests/Underdome.Agent.Tests/Cleanup/TestData/launcher-scenarios.json` (copiato nell'output) e `AgentOptionsTests` verifica le voci di `appsettings.json` senza ripetere gli schemi (li verifica lo scenario, che usa le voci reali di `appsettings.json` con la radice spostata nella cartella temporanea). L'assembly dell'agente non contiene questi nomi (stanno in `appsettings.json`). Da tenere presente sul PC pilota: se l'antivirus segnalasse `appsettings.json` o l'agente, va annotato.
+- Guida §6: passo 2 e 5 aggiornati, EventId 1634–1636, §6.1 punto 0 (verifica Q132 per prima), §6.2 EA app e Ubisoft Connect, §6.3 casi f (`Path` verso `D:\`) e g ("Riprova senza controllo cartelle").
 
 ## Decisioni dell'utente (2026-12-30)
 
@@ -152,3 +164,15 @@ Il piano è scritto con Q131 = A e Q132 = A: nessuna delle due blocca l'implemen
 - Correggere subito, in M6.
 
 Q131 = A e Q132 = A confermate dall'utente (2026-12-30): divieto su ProgramData mantenuto (verifica nel collaudo SC-09); rientro immediato con ForceAutoLogon da verificare per primo sul pilota, piano dedicato se succede.
+
+## Rilavoro dopo la revisione delle correzioni (decisione dell'utente, 2026-12-30)
+
+- m4: `CleanLauncherDataStep` verifica prima di cancellare che non ci siano sessioni del cliente (`ClientSessions.Find(...)` vuoto), altrimenti `launcher-clean-failed`.
+- Rimandati: m3 (altri gruppi privilegiati vietati per SID), m6 (avviso per uscite ripetute della shell, mutex occupabile).
+- m4 implementato (2026-12-30): `CleanLauncherDataStep` chiama `ClientSessions.Find(...)` prima di cancellare; con sessioni del cliente presenti fallisce con `launcher-clean-failed` e log 1637 `LauncherDataClientSessionPresent` (solo il numero di sessioni). In `CurrentUser` invariato (passo saltato). Test in `LauncherDataCleanerTests` (`Step_ClientSessionPresent_*`, `Step_NoClientSession_CleansAsBefore`, `Step_CurrentUserMode_*`).
+
+Revisione di sicurezza di m1/m2/m4 (2026-12-30): approvata. Riserve minori annotate, nessun codice ora: (1) con ForceAutoLogon il cliente potrebbe rientrare tra il controllo delle sessioni e la cancellazione dei file dei launcher: coperto dalla verifica Q132 sul pilota e dal piano dedicato se succede; (2) `ClientSessions.Find` ignora una sessione con utente `null` (errore WTS transitorio): da trattare come "non verificabile" in un piano futuro.
+
+- ricontrollo QA m1/m2/m4: verificato (2026-12-30, `qa-engineer`; CI locale `scripts/ci.ps1` verde).
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

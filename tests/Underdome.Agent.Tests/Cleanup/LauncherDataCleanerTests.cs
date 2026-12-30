@@ -49,7 +49,7 @@ public sealed class LauncherDataCleanerTests
             Write(Path.Combine(root, @"userdata\123\config\localconfig.vdf"));
         }
 
-        var cleaner = new LauncherDataCleaner(kit.Time, new Microsoft.Extensions.Logging.Testing.FakeLogger<LauncherDataCleaner>(kit.Logs));
+        var cleaner = new LauncherDataCleaner(kit.Time, kit.Folders, new Microsoft.Extensions.Logging.Testing.FakeLogger<LauncherDataCleaner>(kit.Logs));
         Assert.True(await cleaner.CleanAsync(Steam(root), TestContext.Current.CancellationToken));
 
         Assert.False(File.Exists(Path.Combine(root, @"config\loginusers.vdf")));
@@ -82,7 +82,7 @@ public sealed class LauncherDataCleanerTests
 
         try
         {
-            var cleaner = new LauncherDataCleaner(kit.Time, new Microsoft.Extensions.Logging.Testing.FakeLogger<LauncherDataCleaner>(kit.Logs));
+            var cleaner = new LauncherDataCleaner(kit.Time, kit.Folders, new Microsoft.Extensions.Logging.Testing.FakeLogger<LauncherDataCleaner>(kit.Logs));
             Assert.False(await cleaner.CleanAsync(Steam(root), TestContext.Current.CancellationToken));
             Assert.True(File.Exists(Path.Combine(outside, "loginusers.vdf")));
             Assert.Contains(kit.Logs.GetSnapshot(), r => r.Id.Id == 1627);
@@ -99,7 +99,7 @@ public sealed class LauncherDataCleanerTests
     public async Task Clean_RootMissing_SkippedWithInformation()
     {
         using var kit = new CleanupStepKit();
-        var cleaner = new LauncherDataCleaner(kit.Time, new Microsoft.Extensions.Logging.Testing.FakeLogger<LauncherDataCleaner>(kit.Logs));
+        var cleaner = new LauncherDataCleaner(kit.Time, kit.Folders, new Microsoft.Extensions.Logging.Testing.FakeLogger<LauncherDataCleaner>(kit.Logs));
 
         Assert.True(await cleaner.CleanAsync(Steam(kit.Temp.Combine("NonInstallato")), TestContext.Current.CancellationToken));
         Assert.Contains(kit.Logs.GetSnapshot(), r => r.Id.Id == 1626);
@@ -199,5 +199,150 @@ public sealed class LauncherDataCleanerTests
         var failures = AgentOptionsValidator.Collect(options, "Production", kit.Folders);
 
         Assert.DoesNotContain(failures, f => f.Contains("LauncherData", StringComparison.Ordinal));
+    }
+
+    // ---- Piano 078, par. 5.3, criterio 5 (M-1): antenati di Root e radici protette. ----
+
+    [Theory]
+    [Trait("Req", "SC-07")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Clean_AncestorOrRootIsJunction_LauncherCleanFailedExternalIntact(bool rootItself)
+    {
+        using var kit = new CleanupStepKit(o => o.Cleanup.LauncherData.Add(Steam(string.Empty)));
+        var outside = kit.Temp.Combine("Esterna");
+        var target = rootItself ? Path.Combine(outside, "Steam") : outside;
+        Write(Path.Combine(outside, @"Steam\config\loginusers.vdf"));
+        Write(Path.Combine(outside, @"Steam\ssfn999"));
+        var link = kit.Temp.Combine(rootItself ? @"Programmi\Steam" : "Programmi");
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        if (!ProtectedDirectoriesTests.MakeJunction(link, target))
+        {
+            Assert.Skip("mklink /J non disponibile su questa macchina.");
+        }
+
+        try
+        {
+            kit.Options.Value.Cleanup.LauncherData[0].Root = kit.Temp.Combine(@"Programmi\Steam");
+
+            var result = await kit.DriveAsync(kit.Launchers().RunAsync(TestContext.Current.CancellationToken), TimeSpan.FromMilliseconds(500));
+
+            Assert.Equal(CleanupStepResult.Failure("launcher-clean-failed"), result);
+            Assert.True(File.Exists(Path.Combine(outside, @"Steam\config\loginusers.vdf")));
+            Assert.True(File.Exists(Path.Combine(outside, @"Steam\ssfn999")));
+            var warning = Assert.Single(kit.Logs.GetSnapshot(), r => r.Id.Id == 1636);
+            Assert.Contains("Steam", warning.Message, StringComparison.Ordinal);
+
+            // Nel log launcher e profondita', mai percorsi.
+            Assert.DoesNotContain(kit.Logs.GetSnapshot(), r => r.Message.Contains(kit.Temp.Path, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            // Solo il collegamento, prima della cancellazione della cartella temporanea.
+            Directory.Delete(link);
+        }
+    }
+
+    [Fact]
+    [Trait("Req", "SC-07")]
+    public async Task Clean_MissingAncestor_SkippedAsNotInstalled()
+    {
+        using var kit = new CleanupStepKit();
+        var cleaner = new LauncherDataCleaner(kit.Time, kit.Folders, new Microsoft.Extensions.Logging.Testing.FakeLogger<LauncherDataCleaner>(kit.Logs));
+
+        Assert.True(await cleaner.CleanAsync(Steam(kit.Temp.Combine(@"Assente\Ubisoft\Ubisoft Game Launcher")), TestContext.Current.CancellationToken));
+        Assert.Contains(kit.Logs.GetSnapshot(), r => r.Id.Id == 1626);
+        Assert.DoesNotContain(kit.Logs.GetSnapshot(), r => r.Id.Id == 1636);
+    }
+
+    [Theory]
+    [Trait("Req", "SC-07")]
+    [InlineData(@"ProgramData\EA Desktop")]
+    [InlineData(@"Users\Public\Steam")]
+    public async Task Clean_RootInsideProgramDataOrProfiles_DefenseInDepthNothingDeleted(string relative)
+    {
+        // Il validatore la rifiuta gia' (codice 3); il cleaner non la pulisce comunque.
+        using var kit = new CleanupStepKit();
+        var root = kit.Temp.Combine(relative);
+        Write(Path.Combine(root, @"config\loginusers.vdf"));
+        var cleaner = new LauncherDataCleaner(kit.Time, kit.Folders, new Microsoft.Extensions.Logging.Testing.FakeLogger<LauncherDataCleaner>(kit.Logs));
+
+        Assert.False(await cleaner.CleanAsync(Steam(root), TestContext.Current.CancellationToken));
+        Assert.True(File.Exists(Path.Combine(root, @"config\loginusers.vdf")));
+        Assert.Contains(kit.Logs.GetSnapshot(), r => r.Id.Id == 1625 && r.Message.Contains("root-protected", StringComparison.Ordinal));
+    }
+
+    // ---- Piano 078, rilavoro m4: nessuna cancellazione con una sessione del cliente ancora presente. ----
+
+    private static string SteamKitWithFiles(CleanupStepKit kit)
+    {
+        var root = kit.Temp.Combine("Steam");
+        Write(Path.Combine(root, @"config\loginusers.vdf"));
+        Write(Path.Combine(root, "ssfn123"));
+        kit.Options.Value.Cleanup.LauncherData[0].Root = root;
+        return root;
+    }
+
+    [Theory]
+    [Trait("Req", "SC-06")]
+    [Trait("Req", "SC-07")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Step_ClientSessionPresent_LauncherCleanFailedNothingDeleted(bool disconnected)
+    {
+        using var kit = new CleanupStepKit(o => o.Cleanup.LauncherData.Add(Steam(string.Empty)));
+        var root = SteamKitWithFiles(kit);
+        kit.Wts.Add(2, "Cliente", disconnected ? WtsSessionState.Disconnected : WtsSessionState.Active);
+
+        var result = await kit.Launchers().RunAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(CleanupStepResult.Failure("launcher-clean-failed"), result);
+        Assert.True(File.Exists(Path.Combine(root, @"config\loginusers.vdf")));
+        Assert.True(File.Exists(Path.Combine(root, "ssfn123")));
+        Assert.Empty(kit.Wts.Logoffs);
+        var warning = Assert.Single(kit.Logs.GetSnapshot(), r => r.Id.Id == 1637);
+        Assert.Contains("1 sessioni", warning.Message, StringComparison.Ordinal);
+
+        // Nessun dato sensibile nel log: niente nome utente, niente percorsi.
+        Assert.DoesNotContain(kit.Logs.GetSnapshot(), r => r.Message.Contains("Cliente", StringComparison.Ordinal));
+        Assert.DoesNotContain(kit.Logs.GetSnapshot(), r => r.Message.Contains(kit.Temp.Path, StringComparison.OrdinalIgnoreCase));
+
+        // Nessuna voce del cleaner: la pulizia non e' nemmeno cominciata.
+        Assert.DoesNotContain(kit.Logs.GetSnapshot(), r => r.Category is not null && r.Category.EndsWith(nameof(LauncherDataCleaner), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Req", "SC-06")]
+    public async Task Step_NoClientSession_CleansAsBefore()
+    {
+        using var kit = new CleanupStepKit(o => o.Cleanup.LauncherData.Add(Steam(string.Empty)));
+        var root = SteamKitWithFiles(kit);
+
+        // Sessione di un altro utente (amministratore) e sessione 0: non contano.
+        kit.Wts.Add(0, "Cliente", WtsSessionState.Disconnected);
+        kit.Wts.Add(3, "Admin", WtsSessionState.Active);
+
+        var result = await kit.DriveAsync(kit.Launchers().RunAsync(TestContext.Current.CancellationToken), TimeSpan.FromMilliseconds(500));
+
+        Assert.True(result.Succeeded);
+        Assert.False(File.Exists(Path.Combine(root, @"config\loginusers.vdf")));
+        Assert.False(File.Exists(Path.Combine(root, "ssfn123")));
+        Assert.DoesNotContain(kit.Logs.GetSnapshot(), r => r.Id.Id == 1637);
+    }
+
+    [Fact]
+    [Trait("Req", "SC-06")]
+    public async Task Step_CurrentUserMode_SkippedEvenWithClientSession()
+    {
+        using var kit = new CleanupStepKit(o => o.Cleanup.LauncherData.Add(Steam(string.Empty)), AgentSessionMode.CurrentUser);
+        var root = SteamKitWithFiles(kit);
+        kit.Wts.Add(2, "Cliente", WtsSessionState.Active);
+
+        var result = await kit.Launchers().RunAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.True(File.Exists(Path.Combine(root, @"config\loginusers.vdf")));
+        Assert.Equal(0, kit.Wts.Calls);
+        Assert.DoesNotContain(kit.Logs.GetSnapshot(), r => r.Id.Id == 1637);
     }
 }

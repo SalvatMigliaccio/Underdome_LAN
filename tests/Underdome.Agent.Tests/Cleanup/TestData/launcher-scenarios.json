@@ -1,0 +1,84 @@
+{
+  "_comment": "Piano 071 par. 7.1 criterio 7 e piano 078 criterio 6 (SC-09): per ogni launcher i file di accesso nel profilo finto (spariscono con il profilo), quelli nella cartella d'installazione finta sotto 'Program Files (x86)' (cancellati dalle voci LauncherData di appsettings.json) e i dati della libreria che devono restare. Dati dei test in un file e non nel codice: l'antivirus del PC di sviluppo ha messo in quarantena l'assembly dei test che conteneva l'elenco completo dei file di accesso dei launcher come stringhe.",
+  "Scenarios": [
+    {
+      "Launcher": "Steam",
+      "ProfileFiles": [ "AppData\\Local\\Steam\\htmlcache\\Cookies" ],
+      "InstallFiles": [
+        "Steam\\config\\loginusers.vdf",
+        "Steam\\config\\config.vdf",
+        "Steam\\ssfn5551234",
+        "Steam\\config\\avatarcache\\1.png",
+        "Steam\\userdata\\42\\config\\localconfig.vdf",
+        "Steam\\config\\SteamAppData.vdf",
+        "Steam\\config\\coplay_76561198000000000.vdf",
+        "Steam\\logs\\connection_log.txt"
+      ],
+      "LibraryFiles": [
+        "Steam\\steamapps\\libraryfolders.vdf",
+        "Steam\\steamapps\\common\\Gioco\\gioco.exe",
+        "Steam\\steam.exe",
+        "Steam\\config\\libraryfolders.vdf"
+      ]
+    },
+    {
+      "Launcher": "Ubisoft Connect",
+      "ProfileFiles": [
+        "AppData\\Local\\Ubisoft Game Launcher\\user.dat",
+        "AppData\\Local\\Ubisoft Game Launcher\\cache\\http\\x"
+      ],
+      "InstallFiles": [
+        "Ubisoft\\Ubisoft Game Launcher\\cache\\ownership\\x",
+        "Ubisoft\\Ubisoft Game Launcher\\cache\\settings\\y",
+        "Ubisoft\\Ubisoft Game Launcher\\cache\\club\\z",
+        "Ubisoft\\Ubisoft Game Launcher\\cache\\conversations\\c",
+        "Ubisoft\\Ubisoft Game Launcher\\logs\\launcher_log.txt"
+      ],
+      "LibraryFiles": [
+        "Ubisoft\\Ubisoft Game Launcher\\savegames\\1\\s.sav",
+        "Ubisoft\\Ubisoft Game Launcher\\games\\g.exe",
+        "Ubisoft\\Ubisoft Game Launcher\\upc.exe"
+      ]
+    },
+    {
+      "Launcher": "EA app",
+      "ProfileFiles": [
+        "AppData\\Local\\Electronic Arts\\EA Desktop\\user_123.ini",
+        "AppData\\Local\\EADesktop\\cache\\x",
+        "AppData\\Roaming\\EA\\x"
+      ],
+      "InstallFiles": [],
+      "LibraryFiles": [ "EA Games\\Battlefield\\bf.exe" ]
+    },
+    {
+      "Launcher": "Epic",
+      "ProfileFiles": [
+        "AppData\\Local\\EpicGamesLauncher\\Saved\\Config\\Windows\\GameUserSettings.ini",
+        "AppData\\Local\\EpicGamesLauncher\\Saved\\webcache_4430\\Cookies"
+      ],
+      "InstallFiles": [],
+      "LibraryFiles": [ "Epic Games\\Fortnite\\FortniteGame\\Binaries\\Win64\\FortniteClient-Win64-Shipping.exe" ]
+    },
+    {
+      "Launcher": "Riot",
+      "ProfileFiles": [ "AppData\\Local\\Riot Games\\Riot Client\\Data\\RiotGamesPrivateSettings.yaml" ],
+      "InstallFiles": [],
+      "LibraryFiles": [ "Riot Games\\League of Legends\\LeagueClient.exe" ]
+    },
+    {
+      "Launcher": "BattleNet",
+      "ProfileFiles": [
+        "AppData\\Roaming\\Battle.net\\Battle.net.config",
+        "AppData\\Local\\Battle.net\\BrowserCaches\\Cookies"
+      ],
+      "InstallFiles": [],
+      "LibraryFiles": [ "Call of Duty\\_retail_\\cod.exe" ]
+    },
+    {
+      "Launcher": "Discord",
+      "ProfileFiles": [ "AppData\\Roaming\\discord\\Local Storage\\leveldb\\000003.log" ],
+      "InstallFiles": [],
+      "LibraryFiles": [ "Games\\readme.txt" ]
+    }
+  ]
+}

@@ -30,6 +30,7 @@ Il sistema ha due lati fisici e uno strato condiviso. Il server non apre conness
 | `Underdome.Server` | `net10.0` | `Contracts`, `Domain` | ASP.NET Core, SignalR, EF Core + SQLite, servizio di Windows |
 | `Underdome.Agent` | `net10.0-windows` | `Contracts`, `Domain` | Worker Service, servizio SYSTEM, P/Invoke solo API ammesse (AG-12) |
 | `Underdome.Shell` | `net10.0-windows` (WPF) | `Contracts` | Host WebView2 a schermo intero |
+| `Underdome.SessionHost` | `net10.0-windows` | — | Segnaposto senza finestra né P/Invoke, shell di Winlogon dell'utente cliente (piano 069, Q112); la shell vera la avvia sempre l'agente |
 | `Underdome.*.Tests` | come il progetto testato | — | xUnit, `[Trait("Req", "XX-NN")]` |
 
 ### Dipendenze ammesse
@@ -355,6 +356,14 @@ Tipi di supporto: `StationSnapshot(StationNumber, DisplayName, State, ServerOnli
 - **Cartelle in ProgramData.** La radice sta direttamente in `ProgramData` (Q94). Radice, `Agent`, `Cache` e `media` hanno ACL protette con proprietario SYSTEM o Administrators; il cliente ha solo RX su radice, `Cache` e `media`. Reparse point e proprietari non fidati portano al codice 3 per radice e `Agent`, e a cache disabilitata con avviso per `Cache` e `media` (Q89). Lo script d'installazione crea la radice con le stesse regole (piani 053 e 055).
 - **"Riprova pulizia".** L'agente lo accetta anche da Pronta e da Richiesta di accesso e ripete davvero la pulizia. Il server collega un `CleanupStarted` arrivato in Bloccata a un "Riprova pulizia" del gestore emesso dopo il blocco; se il comando è scaduto, vale solo se era stato consegnato (`Commands.DeliveredAt`) ed entro `Agents:RetryCleanupExpiredGraceSeconds` (piani 050 e 056).
 - **Copertine da URL.** Un rifiuto per troppi scaricamenti (429) scrive una sola voce `MediaFetchFailed` per operatore e finestra del limitatore. Sono vietati anche gli intervalli IPv6 `::/96` e `::ffff:0:0:0/96`.
+
+### Lockdown e pulizia della postazione (piani 069–081, M6)
+
+- **Shell del cliente.** Winlogon avvia `Underdome.SessionHost.exe` (impostato dal lockdown 072 nell'hive del profilo predefinito); l'agente avvia `Underdome.Shell.exe` con un descrittore ristretto di processo e thread (SYSTEM completo, cliente e OWNER RIGHTS solo SYNCHRONIZE e QUERY_LIMITED) e una DACL predefinita ristretta sul token (piano 077, ripiego `Agent:Shell:RestrictDefaultDacl`). La sorveglianza usa l'handle di creazione; l'adozione ricontrolla percorso, sessione e SID su un solo handle (069).
+- **Ambiente.** Le variabili legate al profilo si ricavano sempre da `HKLM\...\ProfileList` e dalla sessione; le altre ammesse passano solo con valori sicuri; le voci `=…` si scartano (070).
+- **Account cliente.** Deve stare in `UnderdomeClients` e non in Administrators (anche deny-only) né in `UnderdomeMaintainers`; controllo all'avvio (codice 3 se amministratore) e nella pulizia (`client-account-rejected`) (077).
+- **Pulizia a fine sessione (sei passi).** Controllo dei reindirizzamenti (solo variabili del profilo e cartelle di sistema; salto una tantum su richiesta del gestore, 076/078/081), logout di tutte le sessioni del cliente, eliminazione del profilo verificato (`DeleteProfileW`), pulizia mirata dei file dei launcher fuori dal profilo (radici non dentro ProgramData o profili, antenati senza collegamenti, nessuna sessione del cliente presente), attesa del nuovo accesso automatico con profilo nuovo. Se un passo fallisce la postazione va Bloccata con un solo avviso e il codice del motivo, mostrato tradotto nel pannello (071, 075).
+- **Script di sistema (`scripts/lockdown`).** `Set-`/`Test-`/`Remove-UnderdomeLockdown` (utente cliente, accesso automatico con segreto LSA, criteri e scorciatoie, Scancode Map, WebClient, schermata di accesso, soglia di blocco con `secedit`) e `Set-`/`Get-…Report`/`Remove-UnderdomeAppLocker` (Exe e Dll per `UnderdomeClients`, divieti per editore Microsoft, regole "tutto" per Administrators e `UnderdomeMaintainers`, prima Audit poi Enforce). Tutti con `-WhatIf`, backup e ripristino; mai eseguiti sul PC di sviluppo.
 
 ## 6. API REST e hub del pannello
 

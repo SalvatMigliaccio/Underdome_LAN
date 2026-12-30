@@ -124,7 +124,21 @@ Il piano è scritto con Q130 = A; se l'utente sceglie diversamente si rivedono �
 
 ## 11. Stato
 
-`approvato` (2026-12-30, decisioni dell'utente sotto), salvo Q130 da confermare prima dell'implementazione.
+`testato` (2026-12-30, `qa-engineer`). Verifica qa: criteri 1–7 coperti dai test esistenti più AwaitFreshClientSessionStepTests (passo 6 con client-account-rejected per i quattro esiti di rifiuto) e QaClientGroupNamesConsistencyTests (Agent:ClientGroups coerente con ClientGroupName/MaintainerGroupName di UnderdomeLockdown.psd1). Criterio 8 (guida §1, §4) presente. Prove con token e gruppi reali da collaudare sul PC pilota (guida §4 passi 7–11, skill pilot-pc-checklist).
+
+Prima: `implementato` (2026-12-30, `windows-agent-engineer`). In attesa di `qa-engineer` e `security-reviewer`.
+
+Prima: `approvato` (2026-12-30, decisioni dell'utente sotto; Q130 = A confermata).
+
+Nota d'implementazione:
+
+- **§5.1** `ProcessSecurity.DefaultDacl` (ACL binaria); `ShellProcessSecurity.Create(clientSid, restrictDefaultDacl)` con `DefaultDacl(client)` = `(A;;GA;;;SY)(A;;0x100000;;;<cliente>)(A;;0x100000;;;OW)`; `NativeSessions.SetDefaultDacl` chiama `SetTokenInformation(TokenDefaultDacl)` sul token duplicato prima di `CreateEnvironmentBlock`/`CreateProcessAsUserW` (errore = `Win32Exception` → `UserProcessStartException`). `Agent:Shell:RestrictDefaultDacl` (predefinita `true`, anche in `appsettings.json`), EventId 1764 `ShellDefaultDaclUnrestricted`, avviso `shell-default-dacl-unrestricted` una volta per avvio, testo in `ShellAlertTexts.DefaultDaclUnrestricted`. Con `RestrictProcessAccess = false` l'opzione si ignora (comportamento del 069).
+- **§5.2** `Identity/ClientGroupMembership.cs`: `IClientGroupMembership`, `ClientGroupCheck`, `ClientGroupChecks` (priorita' e motivi per il log), `ClientGroupMembership` con tre astrazioni testabili (`ILocalGroupReader`, `ITokenGroupReader`, `IGroupNameTranslator`) e le implementazioni native (`NativeLocalGroupReader` → `Interop/NetApi32.cs` `NativeLocalGroups`; `NativeTokenGroupReader` → `NativeSessions.QuerySessionTokenGroups`, `GetTokenInformation(TokenGroups)`, ogni attributo; `NtAccountGroupNameTranslator`), `AllowAllClientGroupMembership` per `CurrentUser`. Registrazione: implementazione nativa solo in `Wts`. Scelte non fissate dal piano: (a) il gruppo richiesto si verifica sui gruppi locali correnti, non sul token (fermo all'accesso); (b) un gruppo vietato che non esiste non ha membri, un gruppo richiesto che non esiste = `NotInRequiredGroup`; (c) token non leggibile o di un altro utente, o nome di gruppo locale non traducibile = `Unknown`; (d) il traduttore prova `COMPUTER\nome` e poi `BUILTIN\nome` (i gruppi predefiniti come Users/Utenti stanno in BUILTIN: con il solo nome del computer ogni controllo rischierebbe `Unknown`; da confermare sul pilota). Configurazione `Agent:ClientGroups` (`Required`, `Forbidden`): **scostamento** — i predefiniti stanno in `appsettings.json` (come le altre chiavi, NF-09) e nel codice sono vuoti, perche' un elenco con valori nel codice si fonderebbe con quello del file; il validatore (solo `Wts`, codice 3) rende obbligatorio `Required`.
+- **Guardia** `ClientSidGuard.ResolveAllowedClientSid(step, useClientSession)` → `ClientSidDecision(Sid, ErrorCode)`; passi 2 e 6 con `useClientSession: true` (ogni sessione del cliente presente, esito piu' grave), passi 3 e 4 senza. Rifiuti di forma invariati (`profile-delete-failed`, 1612); gruppi → `client-account-rejected` (`CommandErrorCodes.ClientAccountRejected`), EventId 1634 `CleanupClientAccountRejected` (Error, SID e motivo `administrator`/`forbidden-group`/`not-in-required-group`/`unverifiable`, mai nomi di gruppi). Descrizione nel log in `CleanupMessages`.
+- **Avvio**: `ClientAccountStartupCheck` (in `Hosting/AgentStartupChecks.cs`), primo passo di `AgentStartupChecks.StartAsync`; EventId 1015 `ClientAccountForbidden` (Critical, codice 3) e 1016 `ClientAccountNotVerified` (Warning). I test di criterio 5 (`AgentStartupChecksTests`) esercitano questa classe, non l'intero servizio di avvio (che richiede cartelle, CA e journal).
+- **§5.3** `src/Underdome.Shell/App.xaml.cs`: `InstanceMutex.TryAcquire(fabbrica)` (classe interna nello stesso file, per il test con fabbrica finta) tratta `UnauthorizedAccessException` come istanza gia' presente.
+- Test: `ShellProcessSecurityTests`, `UserProcessLauncherTests`, `ClientSidGuardTests`, `ClientGroupMembershipTests`, `DeleteClientProfileStepTests`, `LogoffClientSessionStepTests`, `Configuration/AgentStartupChecksTests`, `AgentOptionsTests`, `ArchitectureTests.SetTokenInformationAndLocalGroups_ReachableOnlyFromDeclaredCallers`, `NativeApiAllowlist` (tre voci), `Underdome.Shell.Tests/InstanceMutexTests`; `AgentTestHost.BaseSettings` con `Agent:ClientGroups`. `PanelReasonCodesTests` verde: i testi dei due codici risultano gia' in `web/panel/src/i18n/it.ts`.
+- Guida `docs/guides/pilot-m6-lockdown.md`: nota di §1 (Q130 = A) e §4 (opzione di ripiego, passi 7–11).
 
 ## Decisioni dell'utente (2026-12-30)
 
@@ -134,3 +148,9 @@ Il piano è scritto con Q130 = A; se l'utente sceglie diversamente si rivedono �
 - Correggere I-1..I-5 subito, in M6.
 
 Q130 = A confermata dall'utente (2026-12-30): la pulizia fallisce subito con `client-account-rejected`; aggiornamento dell'agente e lockdown 072 nella stessa finestra di manutenzione.
+
+## Decisione dell'utente dopo la revisione delle correzioni (2026-12-30)
+
+Se sul pilota WebView2 non parte con la DACL predefinita ristretta, si usa il ripiego `RestrictDefaultDacl=false` in modo permanente e si accetta il rischio residuo (thread secondari della shell raggiungibili da codice del cliente eseguito da una libreria, legato a SC-05 e mitigato dal profilo usa-e-getta). L'avviso `shell-default-dacl-unrestricted` nel pannello resta il segnale per il gestore. Si ripensa solo se diventa un problema reale.
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

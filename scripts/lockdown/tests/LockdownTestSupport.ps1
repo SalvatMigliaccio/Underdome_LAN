@@ -67,8 +67,11 @@ function Reset-LockdownState {
         Registry      = @{}
         Acl           = $acl
         User          = $null
+        # Altri utenti locali (gestore, amministratori di prova: piano 079).
+        OtherUsers    = [System.Collections.Generic.List[object]]::new()
         Group         = $null
-        Members       = @{ 'S-1-5-32-544' = [System.Collections.Generic.List[object]]::new(); 'S-1-5-32-545' = [System.Collections.Generic.List[object]]::new(); 'UnderdomeClients' = [System.Collections.Generic.List[object]]::new() }
+        MaintainerGroup = $null
+        Members       = @{ 'S-1-5-32-544' = [System.Collections.Generic.List[object]]::new(); 'S-1-5-32-545' = [System.Collections.Generic.List[object]]::new(); 'UnderdomeClients' = [System.Collections.Generic.List[object]]::new(); 'UnderdomeMaintainers' = [System.Collections.Generic.List[object]]::new() }
         Lsa           = 'Absent'
         LsaPasswords  = [System.Collections.Generic.List[securestring]]::new()
         WebClient     = [pscustomobject]@{ Name = 'WebClient'; StartType = 'Manual'; Status = 'Running' }
@@ -80,6 +83,12 @@ function Reset-LockdownState {
         Warnings      = [System.Collections.Generic.List[string]]::new()
         Information   = [System.Collections.Generic.List[string]]::new()
         FailOnHkuWrite = $false
+        # Criterio di sicurezza locale simulato (piano 080): soglia di blocco letta e scritta dal finto secedit.
+        AccountPolicy = [ordered]@{ LockoutBadCount = 0; ResetLockoutCount = 30; LockoutDuration = 30 }
+        Secedit       = [System.Collections.Generic.List[string]]::new()
+        SeceditInf    = [System.Collections.Generic.List[string]]::new()
+        FailSeceditConfigure = $false
+        FailSeceditExport = $false
         Created       = $null
         Captured      = $null
     }
@@ -143,6 +152,37 @@ function New-FakeProfile {
     $instance
 }
 
+function Add-FakeMaintainer {
+    <#
+    .SYNOPSIS
+      Utente locale finto per il gruppo dei manutentori (piano 079): amministratore, abilitato, membro del gruppo (che
+      viene creato se manca), salvo indicazione contraria.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [string]$Name = 'Gestore',
+        [string]$Sid = 'S-1-5-21-1000-2000-3000-1002',
+        [bool]$Administrator = $true,
+        [bool]$Enabled = $true,
+        [bool]$InGroup = $true
+    )
+    if (-not $PSCmdlet.ShouldProcess($Name, 'Manutentore finto')) {
+        return
+    }
+    $user = [pscustomobject]@{ Name = $Name; SID = $Sid; PasswordExpires = $null; UserMayChangePassword = $true; Enabled = $Enabled }
+    $script:Fake.OtherUsers.Add($user)
+    if ($Administrator) {
+        $script:Fake.Members['S-1-5-32-544'].Add([pscustomobject]@{ Name = "PILOTA\$Name"; SID = $Sid })
+    }
+    if ($InGroup) {
+        if ($null -eq $script:Fake.MaintainerGroup) {
+            $script:Fake.MaintainerGroup = [pscustomobject]@{ Name = 'UnderdomeMaintainers'; SID = 'S-1-5-21-1000-2000-3000-1020' }
+        }
+        $script:Fake.Members['UnderdomeMaintainers'].Add([pscustomobject]@{ Name = "PILOTA\$Name"; SID = $Sid })
+    }
+    $user
+}
+
 function Initialize-LockdownMock {
     <#
     .SYNOPSIS
@@ -155,7 +195,7 @@ function Initialize-LockdownMock {
     $module = 'UnderdomeLockdown'
 
     # Reti di sicurezza: le primitive vere non devono mai essere raggiunte.
-    foreach ($command in @('Set-ItemProperty', 'New-ItemProperty', 'Remove-ItemProperty', 'Set-Acl', 'reg.exe', 'Get-CimInstance', 'Initialize-UdlLsaInterop', 'net.exe')) {
+    foreach ($command in @('Set-ItemProperty', 'New-ItemProperty', 'Remove-ItemProperty', 'Set-Acl', 'reg.exe', 'Get-CimInstance', 'Initialize-UdlLsaInterop', 'net.exe', 'secedit.exe')) {
         Mock -ModuleName $module -CommandName $command -MockWith { throw "Test: chiamata reale vietata ($($MyInvocation.MyCommand.Name))." }
     }
 
@@ -188,7 +228,15 @@ function Initialize-LockdownMock {
     }
 
     # Utenti e gruppi
-    Mock -ModuleName $module Get-LocalUser { if ($null -ne $Fake.User -and $Fake.User.Name -eq $Name) { $Fake.User } }
+    Mock -ModuleName $module Get-LocalUser {
+        $all = @(@($Fake.User) + @($Fake.OtherUsers) | Where-Object { $null -ne $_ })
+        if ($PesterBoundParameters.ContainsKey('SID')) {
+            $wanted = [string]@($PesterBoundParameters['SID'])[0]
+            return @($all | Where-Object { [string]$_.SID -eq $wanted }) | Select-Object -First 1
+        }
+        $wanted = [string]@($PesterBoundParameters['Name'])[0]
+        @($all | Where-Object { $_.Name -eq $wanted }) | Select-Object -First 1
+    }
     Mock -ModuleName $module New-LocalUser {
         $Fake.Writes.Add("New-LocalUser $Name")
         $Fake.User = [pscustomobject]@{ Name = $Name; SID = 'S-1-5-21-1000-2000-3000-1001'; PasswordExpires = $null; UserMayChangePassword = $false; Enabled = $true }
@@ -197,20 +245,31 @@ function Initialize-LockdownMock {
     Mock -ModuleName $module Set-LocalUser { $Fake.Writes.Add("Set-LocalUser $Name") }
     Mock -ModuleName $module Remove-LocalUser { $Fake.Writes.Add("Remove-LocalUser $Name") }
     Mock -ModuleName $module Remove-LocalGroupMember { $Fake.Writes.Add('Remove-LocalGroupMember') }
-    Mock -ModuleName $module Get-LocalGroup { if ($Name -eq 'UnderdomeClients') { $Fake.Group } }
+    Mock -ModuleName $module Get-LocalGroup {
+        if ($Name -eq 'UnderdomeClients') { return $Fake.Group }
+        if ($Name -eq 'UnderdomeMaintainers') { return $Fake.MaintainerGroup }
+    }
     Mock -ModuleName $module New-LocalGroup {
         $Fake.Writes.Add("New-LocalGroup $Name")
+        if ($Name -eq 'UnderdomeMaintainers') {
+            $Fake.MaintainerGroup = [pscustomobject]@{ Name = $Name; SID = 'S-1-5-21-1000-2000-3000-1020'; Description = $Description }
+            return $Fake.MaintainerGroup
+        }
         $Fake.Group = [pscustomobject]@{ Name = $Name }
         $Fake.Group
     }
+    Mock -ModuleName $module Remove-LocalGroup { $Fake.Writes.Add("Remove-LocalGroup $Name") }
     Mock -ModuleName $module Get-LocalGroupMember {
         $key = if ($PesterBoundParameters.ContainsKey('SID')) { [string]$PesterBoundParameters['SID'] } else { [string]$PesterBoundParameters['Name'] }
         @($Fake.Members[$key])
     }
     Mock -ModuleName $module Add-LocalGroupMember {
         $key = if ($PesterBoundParameters.ContainsKey('SID')) { [string]$PesterBoundParameters['SID'] } else { [string]$PesterBoundParameters['Name'] }
-        $Fake.Writes.Add("Add-LocalGroupMember $key $Member")
-        $Fake.Members[$key].Add([pscustomobject]@{ Name = "PILOTA\$(@($Member)[0].Name)"; SID = [string]$Fake.User.SID })
+        $memberName = [string]@($Member)[0].Name
+        $Fake.Writes.Add("Add-LocalGroupMember $key $memberName")
+        $found = @(@(@($Fake.User) + @($Fake.OtherUsers)) | Where-Object { $null -ne $_ -and $_.Name -eq $memberName }) | Select-Object -First 1
+        $memberSid = if ($null -ne $found) { [string]$found.SID } else { '' }
+        $Fake.Members[$key].Add([pscustomobject]@{ Name = "PILOTA\$memberName"; SID = $memberSid })
     }
 
     # Segreto LSA
@@ -244,6 +303,32 @@ function Initialize-LockdownMock {
     Mock -ModuleName $module Set-UdlRegistryKeySddl {
         $Fake.Writes.Add("Acl $Path")
         $Fake.Acl[$Path] = $Sddl
+    }
+
+    # secedit finto (piano 080): /export scrive un INF Unicode con il criterio simulato, /configure legge l'INF e aggiorna
+    # il criterio simulato (e crea un database finto nella cartella temporanea, per controllarne la cancellazione).
+    Mock -ModuleName $module Invoke-UdlSeceditExe {
+        $Fake.Secedit.Add([string]$Arguments[0])
+        if ($Arguments[0] -eq '/export') {
+            if ($Fake.FailSeceditExport) { throw 'Test: secedit /export fallito.' }
+            $lines = [System.Collections.Generic.List[string]]::new()
+            foreach ($line in @('[Unicode]', 'Unicode=yes', '[System Access]', 'MinimumPasswordAge = 0', 'MaximumPasswordAge = 42')) { $lines.Add($line) }
+            foreach ($key in @($Fake.AccountPolicy.Keys)) {
+                if ($null -ne $Fake.AccountPolicy[$key]) { $lines.Add("$key = $($Fake.AccountPolicy[$key])") }
+            }
+            foreach ($line in @('[Event Audit]', 'LockoutBadCount = 99', '[Version]', 'signature="$CHICAGO$"', 'Revision=1')) { $lines.Add($line) }
+            Set-Content -LiteralPath $Arguments[2] -Value $lines -Encoding Unicode
+            return
+        }
+        Set-Content -LiteralPath $Arguments[2] -Value 'database finto' -Encoding utf8NoBOM
+        if ($Fake.FailSeceditConfigure) { throw 'Test: secedit /configure fallito.' }
+        $content = @(Get-Content -LiteralPath $Arguments[4] -Encoding Unicode)
+        $Fake.SeceditInf.Add(($content -join "`n"))
+        $Fake.Writes.Add('secedit /configure')
+        $values = ConvertFrom-UdlSeceditInf -Lines $content -Section 'System Access'
+        foreach ($key in @($values.Keys)) {
+            if ($null -ne $values[$key]) { $Fake.AccountPolicy[$key] = $values[$key] }
+        }
     }
 
     # Browser
@@ -282,6 +367,20 @@ function Invoke-RemoveLockdown {
     foreach ($key in $Extra.Keys) { $arguments[$key] = $Extra[$key] }
     if (-not $arguments.ContainsKey('WhatIf')) { $arguments['Confirm'] = $false }
     & $script:RemoveScript @arguments
+}
+
+function Get-SeceditWorkFolder {
+    <#
+    .SYNOPSIS
+      Cartelle temporanee di secedit rimaste nella cartella del backup simulata (piano 080: devono essere zero).
+    #>
+    [CmdletBinding()]
+    param()
+    $folder = Split-Path -Parent $script:Fake.BackupPath
+    if (-not (Test-Path -LiteralPath $folder)) {
+        return @()
+    }
+    @(Get-ChildItem -LiteralPath $folder -Directory -Filter "$($script:LockdownSettings.SeceditWorkFolderPrefix)*")
 }
 
 function Get-ScriptAst {

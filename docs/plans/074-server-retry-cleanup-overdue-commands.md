@@ -97,3 +97,5 @@ Scostamenti:
 ## Decisioni dell'utente (2026-12-30)
 
 Nessuna domanda aperta; approvato con il resto di M6.
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

@@ -263,6 +263,20 @@ public sealed class ArchitectureTests
         Assert.Equal([Path.Combine("Hosting", "AgentHostBuilder.cs")], FilesContaining("new WindowsProfileApi(", "new WindowsWtsSessions("));
     }
 
+    [Fact]
+    [Trait("Req", "AG-12")]
+    [Trait("Req", "AG-11")]
+    [Trait("Req", "SC-01")]
+    public void SetTokenInformationAndLocalGroups_ReachableOnlyFromDeclaredCallers()
+    {
+        // Piano 077, par. 5.1-5.2: SetTokenInformation solo da NativeSessions (token duplicato per la shell); NetUserGetLocalGroups
+        // solo da NativeLocalGroups, a sua volta solo dall'implementazione nativa di IClientGroupMembership, creata solo in Wts.
+        Assert.Equal([Path.Combine("Interop", "NativeSessions.cs")], FilesContaining("AdvApi32.SetTokenInformation"));
+        Assert.Equal([Path.Combine("Interop", "NetApi32.cs")], FilesContaining("NetApi32.NetUserGetLocalGroups", "NetApi32.NetApiBufferFree"));
+        Assert.Equal([Path.Combine("Identity", "ClientGroupMembership.cs")], FilesContaining("NativeLocalGroups.GetLocalGroupNames", "NativeSessions.QuerySessionTokenGroups"));
+        Assert.Equal([Path.Combine("Hosting", "AgentHostBuilder.cs")], FilesContaining("new NativeLocalGroupReader(", "new NativeTokenGroupReader("));
+    }
+
     private static List<string> FilesContaining(params string[] tokens) =>
         [.. AgentSourceFiles()
             .Where(file => tokens.Any(token => File.ReadAllText(file).Contains(token, StringComparison.Ordinal)))

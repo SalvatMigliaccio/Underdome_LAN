@@ -133,3 +133,5 @@ Nota d'implementazione:
 ## Decisioni dell'utente (2026-12-30)
 
 Q125 = A (AppLocker), Q126 = A, Q127 = A (Discord per tutta la macchina con regola per firma), Q128 = A (prima Audit, poi Enforce), Q129 = A. Edizione di Windows delle postazioni: Max la verifica; si sviluppa assumendo **Windows Pro**. Se risultasse Home, il piano va rivisto prima del collaudo.
+
+**Stato finale: `chiuso` (2026-12-30).** M6 chiusa nello sviluppo: QA "verificato", revisione di sicurezza approvata (con riserve annotate). Collaudo sul PC pilota: `docs/guides/pilot-m6-lockdown.md`.

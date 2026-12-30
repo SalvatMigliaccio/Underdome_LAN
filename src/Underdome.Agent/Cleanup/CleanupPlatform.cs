@@ -147,9 +147,9 @@ internal sealed class RegistryUserHiveReader : IUserHiveReader
 {
     private static readonly string[] Keys =
     [
-        @"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
-        @"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders",
-        "Environment",
+        InspectProfileRedirectionsStep.UserShellFoldersKey,
+        InspectProfileRedirectionsStep.ShellFoldersKey,
+        InspectProfileRedirectionsStep.EnvironmentKey,
     ];
 
     public IReadOnlyList<UserHiveValue>? ReadRedirectionValues(string sid)

@@ -13,6 +13,7 @@
        impostate a NotConfigured senza regole (Set-AppLockerPolicy senza -Merge); senza backup: criterio vuoto e avviso;
     2. AppIDSvc al tipo d'avvio salvato nel backup (senza backup resta com'è);
     3. backup archiviato (applocker-backup-<data>.json): un nuovo Set- riparte dallo stato ripristinato.
+  Il gruppo UnderdomeMaintainers (piano 079) e i suoi membri restano, come il gruppo dei clienti: lo script lo dice.
   Non serve un riavvio (DA VERIFICARE SUL PC PILOTA).
 .PARAMETER ConfirmComputerName
   Nome di questo computer, obbligatorio.
@@ -59,3 +60,4 @@ if ($null -ne $backup) {
 }
 
 Write-Information (Get-UdlAppLockerMessage -Key 'Restored') -InformationAction Continue
+Write-Information (Get-UdlMessage -Key 'MaintainerGroupKept' -Arguments $settings.MaintainerGroupName) -InformationAction Continue
